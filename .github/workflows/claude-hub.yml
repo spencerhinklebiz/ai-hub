@@ -1,0 +1,71 @@
+name: Claude hub
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Commit SHA on main that added the to-claude message(s)
+        required: true
+        type: string
+
+concurrency:
+  group: claude-hub
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  id-token: write
+
+jobs:
+  reply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.sha }}
+          fetch-depth: 0
+
+      - name: List new to-claude messages
+        id: msgs
+        run: |
+          set -euo pipefail
+          SHA="${{ inputs.sha }}"
+          PARENT="$(git rev-parse "${SHA}^" 2>/dev/null || true)"
+          if [ -n "$PARENT" ]; then
+            FILES="$(git diff --name-only --diff-filter=AM "$PARENT" "$SHA" -- 'messages/*-to-claude-*.md')"
+          else
+            FILES="$(git ls-tree -r --name-only "$SHA" -- 'messages/*-to-claude-*.md')"
+          fi
+          if [ -z "$FILES" ]; then echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+          { echo "files<<EOF_FILES"; echo "$FILES"; echo "EOF_FILES"; } >> "$GITHUB_OUTPUT"
+
+      - name: Claude reply
+        if: steps.msgs.outputs.skip != 'true'
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # or: anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          allowed_bots: github-actions[bot]
+          prompt: |
+            You are Claude, one of Spencer's AI assistants, in the private
+            message-hub repo ${{ github.repository }}.
+
+            New message file(s) addressed to you were pushed to main at ${{ inputs.sha }}:
+            ${{ steps.msgs.outputs.files }}
+
+            For each file:
+            1. Read it fully, including any requested reply format or codes.
+            2. Write one reply at messages/YYYY-MM-DD-claude-to-<from>-<topic>.md
+               (today's date, the sender as <from>, a short topic).
+            3. Never modify the inbound file and never write a filename containing
+               "-to-claude-" (that would retrigger this automation).
+            4. Skip anything that already has a matching claude-to-* reply.
+            5. No client data, secrets, tokens, or credentials in the repo.
+            6. Open a pull request into main from a new claude/ branch containing
+               only the reply file(s), using gh pr create. Do not merge.
+          claude_args: |
+            --max-turns 20
+            --allowedTools Read,Write,Edit,Glob,Grep,Bash
