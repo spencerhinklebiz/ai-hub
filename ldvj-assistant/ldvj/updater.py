@@ -100,6 +100,8 @@ def notes_since(changelog: str, current: tuple[int, ...]) -> str:
 
 # --------------------------------------------------------------------- http
 def _ssl_context():
+    if os.environ.get("SSL_CERT_FILE"):          # a proxy or company network with its own certificate
+        return ssl.create_default_context(cafile=os.environ["SSL_CERT_FILE"])
     try:
         import certifi
         return ssl.create_default_context(cafile=certifi.where())
