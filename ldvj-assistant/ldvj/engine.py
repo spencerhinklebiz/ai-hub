@@ -15,6 +15,8 @@ from .analysis import LiveAnalyzer
 from .clock import BeatClock, countdown
 from .connect import FeedbackState, OscInput, ResolumeAPI, playing_now
 from .director import Act, Director, Settings
+from .dmxwatch import SACNMonitor
+from .learn import Learner
 from .link import LinkSync
 from .outputs import MidiWatcher, Router, list_midi_ports
 from .profile import Profile
@@ -71,6 +73,8 @@ class Engine:
         self.resolume_status = "off" if not ra else "not reached yet"
         self.resolume_playing: dict[int, str] = {}
         self._lk_bpm_sent = 0.0
+        self.dmx = None                       # Lightkey's sACN output, to see the rig answer
+        self.learner = Learner(self)
         self.demo = demo
         self.analyzer: LiveAnalyzer | None = None
         self.audio_status = "not started"
@@ -103,6 +107,8 @@ class Engine:
         if port and not self.router.dry_run:
             self.osc_in = OscInput(int(port), lambda c: loop.call_soon_threadsafe(self.command, c))
         self._open_feedback()
+        if self.profile.inputs.get("sacn", True) and not self.router.dry_run:
+            self.dmx = SACNMonitor(tuple(self.profile.inputs.get("sacn_universes", (1, 2, 3, 4))))
         if self.resolume is not None and not self.router.dry_run:
             loop.create_task(self._resolume_loop())
 
@@ -111,6 +117,8 @@ class Engine:
         self._stop_audio()
         if self.osc_in:
             self.osc_in.close()
+        if self.dmx:
+            self.dmx.close()
         if self._feedback_port is not None:
             try:
                 self._feedback_port.close()
@@ -640,6 +648,8 @@ class Engine:
                     "resolume": self.resolume_status,
                     "resolume_playing": {str(k): v for k, v in self.resolume_playing.items()},
                     "osc_in": self.osc_in.status if self.osc_in else "off",
+                    "sacn": ("receiving Lightkey's DMX" if self.dmx and self.dmx.live else
+                             (self.dmx.status + " (no DMX yet)") if self.dmx else "off"),
                 },
                 "log": list(self.router.log)[:14],
                 "events": self.events_log[:12],

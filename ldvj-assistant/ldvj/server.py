@@ -201,6 +201,28 @@ def make_app(engine: Engine) -> web.Application:
                                                "Webserver, turn on the webserver (port 8080)."}, status=400)
         return web.json_response({"layers": layers})
 
+    # ---- automated learning
+    async def learn_start(request):
+        body = await request.json()
+        engine.learner.start(body.get("mode", "check"), body.get("ids"))
+        return web.json_response(engine.learner.status())
+
+    async def learn_answer(request):
+        body = await request.json()
+        engine.learner.answer(body.get("ok"))
+        return web.json_response(engine.learner.status())
+
+    async def learn_stop(_):
+        engine.learner.stop()
+        return web.json_response(engine.learner.status())
+
+    async def learn_status(_):
+        return web.json_response(engine.learner.status())
+
+    app.router.add_post("/api/learn/start", learn_start)
+    app.router.add_post("/api/learn/answer", learn_answer)
+    app.router.add_post("/api/learn/stop", learn_stop)
+    app.router.add_get("/api/learn/status", learn_status)
     app.router.add_get("/api/setup", setup_get)
     app.router.add_post("/api/setup/test", setup_test)
     app.router.add_post("/api/setup/save", setup_save)

@@ -864,14 +864,41 @@ class LiveAnalyzer:
         self._since_update = 0
         self._bpm_candidate = None
         self._bpm_votes = 0
+        self.auto_gain = True
+        self._level_ref = -18.0
+        self._gain_db = 0.0
+        self.input_db = -120.0
         self._ierr = 0.0
         self._good_updates = 0
         self._settled = 0
         self._off_count = 0
+        self._good_grid = None
+        self._holding = False
         self.resync_requested = False
+
+    def _agc(self, samples: np.ndarray) -> np.ndarray:
+        """Bring a quiet input up to a working level (a line input can sit 30 dB down).
+        Rises over ~2 s, falls back only over minutes, never boosts silence, at most +30 dB,
+        so a breakdown still sounds quieter than a drop."""
+        x = samples.mean(axis=1) if samples.ndim > 1 else samples
+        if not len(x):
+            return samples
+        db = 10 * math.log10(float(np.mean(x.astype(np.float64) ** 2)) + 1e-12)
+        self.input_db = db
+        if db > -75:                                   # only real signal moves the reference
+            # follow the LOUD parts: up within seconds, down only over minutes, so a breakdown
+            # never gets turned up (the sections are told apart by how loud they are)
+            tau = 2.0 if db > self._level_ref else 300.0
+            a = len(x) / self.sr / tau
+            self._level_ref += a * (db - self._level_ref)
+        want = float(np.clip(-18.0 - self._level_ref, 0.0, 30.0))
+        self._gain_db += 0.05 * (want - self._gain_db)  # glide, no steps
+        return samples * (10 ** (self._gain_db / 20)) if self._gain_db > 0.1 else samples
 
     def feed(self, samples: np.ndarray, t0: float) -> list:
         events = []
+        if self.auto_gain:
+            samples = self._agc(samples)
         for f in self.fx.feed(samples, t0):
             self.frames.append(f)
             self.level_db = f.rms_db
@@ -885,6 +912,7 @@ class LiveAnalyzer:
                     # a new song: its tempo isn't known yet (unless Link or a person set it)
                     self._good_updates = 0
                     self._settled = 0
+                    self._good_grid = None
                     self._ierr = 0.0
                     self._bpm_votes = 0
             events += ev
@@ -899,8 +927,16 @@ class LiveAnalyzer:
             return events   # nothing playing: hold the grid where it is
         if st.kick_seen and st.section in (BREAKDOWN, BUILD, END):
             # no kick to follow: snare rolls and hats would drag the phase. A track doesn't
-            # change tempo in a breakdown, so hold the grid until the kick is back.
+            # change tempo in a breakdown, so hold the grid until the kick is back - the last
+            # grid the kicks agreed with, not whatever a fill bar just did to it.
+            if not self._holding and self._good_grid is not None:
+                anchor, bpm, trim = self._good_grid
+                clk = self.clock
+                clk.bpm = bpm
+                clk.anchor = anchor + (clk.phase_trim - trim)   # keep any nudge made since
+            self._holding = True
             return events
+        self._holding = False
         fr = list(self.frames)
         # only listen to this song (not the silence before it)
         start = self.structure.state.song_start_t or 0.0
@@ -972,6 +1008,11 @@ class LiveAnalyzer:
                 else:
                     c.anchor += 0.5 * err
             self._good_updates += 1
+            # remember a grid the kicks agree with (to hold through the next breakdown)
+            recent = low_pow[-int(self.fps * 2):]
+            if self._settled >= 4 and float(recent.max()) > 4 * float(np.median(recent)):
+                if kick_fit(recent, self.fps, c.bpm, hit_rate=True) >= 0.8 and abs(err) < 0.02:
+                    self._good_grid = (c.anchor, c.bpm, c.phase_trim)
             if self._good_updates >= 6:
                 events += self.structure.anchor_to_song_start()
         else:

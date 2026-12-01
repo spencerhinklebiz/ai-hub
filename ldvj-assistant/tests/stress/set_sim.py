@@ -52,8 +52,6 @@ def build_set(minutes: float, sr: int, seed: int = 3, bpm: float = 126.0):
         bar_len = 4 * 60 / bpm
         n_bars = sum(n for _, n in layout)
         y = y[: int(n_bars * bar_len * sr)]
-        for bar0, name, _ in info["sections"]:
-            nb = dict(layout)[name] if False else None
         b = 0
         for name, n in layout:
             for k in range(n):
@@ -139,7 +137,7 @@ def run(minutes=20.0, sr=44100, noise=0.0, gain=1.0, bpm=126.0, verbose=True):
                         fired_drops.append(clock.time_of_beat(a.beat))
                 max_accents = max(max_accents, len(d.accents))
             last = max(last, b)
-        except Exception as ex:   # the show must go on: count, keep going
+        except Exception:   # the show must go on: count, keep going
             errors += 1
             if errors < 3:
                 import traceback
@@ -150,7 +148,6 @@ def run(minutes=20.0, sr=44100, noise=0.0, gain=1.0, bpm=126.0, verbose=True):
             if tr[2] != "waiting" and la.structure.state.song_active:
                 # beat grid error: distance from a true beat (true beats every 60/bpm from song start grid)
                 period = 60 / bpm
-                bpos = clock.beat_at(ts)
                 k = round((ts - tr[0]) / period)
                 true_beat_t = tr[0] + k * period
                 b_true = clock.beat_at(true_beat_t)

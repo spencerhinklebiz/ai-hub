@@ -167,9 +167,10 @@ class Router:
             client.send_message(addr, [float(fade)] if fade is not None else [])
         return f"OSC lightkey {addr}"
 
-    def fire(self, cue: Cue, why: str = "") -> None:
+    def fire(self, cue: Cue, why: str = "", force_midi: bool = False) -> None:
         with self.lock:
-            sent = [self.lightkey_send(cue, True)] if self.lightkey_by_osc(cue) else [self.send_action(a) for a in cue.on]
+            by_osc = self.lightkey_by_osc(cue) and not force_midi
+            sent = [self.lightkey_send(cue, True)] if by_osc else [self.send_action(a) for a in cue.on]
             self.log.appendleft({"t": time.time(), "cue": cue.id, "name": cue.name, "kind": "on",
                                  "why": why, "sent": sent})
         if cue.pulse_beats:
@@ -178,9 +179,9 @@ class Router:
             t.daemon = True
             t.start()
 
-    def release(self, cue: Cue, why: str = "") -> None:
+    def release(self, cue: Cue, why: str = "", force_midi: bool = False) -> None:
         with self.lock:
-            if self.lightkey_by_osc(cue):
+            if self.lightkey_by_osc(cue) and not force_midi:
                 sent = [self.lightkey_send(cue, False)]
             elif cue.off:
                 sent = [self.send_action(a) for a in cue.off]

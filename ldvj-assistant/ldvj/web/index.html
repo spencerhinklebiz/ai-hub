@@ -241,6 +241,15 @@
     <p class="muted">In Lightkey: Settings → External Control → <b>Enable OSC</b> (port 21600). Then type each cue's name as it is in Lightkey, or paste its address
       (control-click the cue in the Live view → External Control → Copy OSC Address). <b>Test</b> lights it for 1.5 s so you can watch the rig.
       The assistant switches cues with explicit on/off, so it never has to guess whether a toggle is lit.</p>
+    <div class="row" style="background:#1d2029;border-radius:8px;padding:8px">
+      <b>Automatic:</b>
+      <button class="b" id="learn-check" title="Fires every cue by name and checks the rig answered">Auto-check every cue</button>
+      <button class="b" id="learn-midi" title="For MIDI: sends each cue's note while you click MIDI Learn in Lightkey">Auto-learn (MIDI)</button>
+      <button class="b hidden" id="learn-yes">✓ it's on</button><button class="b hidden" id="learn-no">✗ nothing</button>
+      <button class="b hidden" id="learn-next">Next</button><button class="b hidden" id="learn-stop">Stop</button>
+      <span id="learn-msg" class="muted"></span>
+    </div>
+    <div class="muted" style="margin:4px 0 8px">Best with Lightkey's DMX going out over <b>sACN</b> too (Lightkey's DMX output settings → add sACN): then the assistant sees each cue change the lights and needs nobody watching.</div>
     <div class="row">
       <button class="b" id="setup-walk">Test all, one by one</button>
       <button class="b primary" id="setup-save" style="font-size:15px;padding:10px 16px">Save to my-rig.yaml</button>
@@ -475,7 +484,7 @@ function render(s) {
     const c = s.connections;
     $('#conn').innerHTML = `Lightkey: <b>${c.lightkey}</b> · feedback: ${esc(c.lightkey_feedback)}<br>Resolume API: ${esc(c.resolume)}` +
       (Object.keys(c.resolume_playing).length ? ' · playing: ' + Object.entries(c.resolume_playing).map(([l, n]) => `L${l} ${esc(n)}`).join(', ') : '') +
-      `<br>OSC in: ${esc(c.osc_in)}`;
+      `<br>OSC in: ${esc(c.osc_in)} · Lightkey DMX (sACN): ${esc(c.sacn || 'off')}`;
     document.querySelectorAll('[data-row]').forEach(r => r.querySelector('.lit').style.background = c.lit.includes(r.dataset.row) ? 'var(--ok)' : '#333');
   }
 }
@@ -560,6 +569,37 @@ $('#res-read').onclick = async () => {
   window.resPick = () => ({bg_layer: +$('#rp-bg').value || null, top_layer: +$('#rp-top').value || null,
     top: {blinder: +$('#rp-blinder').value || null, strobe: +$('#rp-strobe').value || null, blackout: +$('#rp-blackout').value || null}});
 };
+
+// ---------------- automated learning
+let learnTimer = null;
+async function learnPost(path, body) {
+  const r = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})});
+  showLearn(await r.json());
+}
+function showLearn(st) {
+  const on = st.running;
+  ['learn-stop'].forEach(i => $('#' + i).classList.toggle('hidden', !on));
+  ['learn-yes', 'learn-no'].forEach(i => $('#' + i).classList.toggle('hidden', !(on && st.waiting_for_you && st.mode === 'check')));
+  $('#learn-next').classList.toggle('hidden', !(on && st.mode === 'midi'));
+  $('#learn-msg').textContent = (on ? `(${st.index + 1}/${st.rows.length}, confirming by ${st.confirm_by}) ` : '') + (st.message || '');
+  for (const r of st.rows || []) {
+    const row = document.querySelector(`[data-row="${r.id}"]`); if (!row) continue;
+    let tag = row.querySelector('.learn-res');
+    if (!tag) { tag = document.createElement('span'); tag.className = 'learn-res muted'; tag.style.width = '220px'; row.appendChild(tag); }
+    tag.textContent = r.result ? (r.result === 'works' ? '✓ ' : '✗ ') + (r.detail || '') : '';
+    tag.style.color = r.result === 'works' ? 'var(--ok)' : r.result ? 'var(--hot)' : '';
+  }
+  const cur = st.rows && st.rows[st.index];
+  document.querySelectorAll('[data-row]').forEach(r => r.style.outline = cur && r.dataset.row === cur.id ? '2px solid var(--accent)' : '');
+  clearTimeout(learnTimer);
+  if (on) learnTimer = setTimeout(async () => showLearn(await (await fetch('/api/learn/status')).json()), 400);
+}
+$('#learn-check').onclick = () => learnPost('/api/learn/start', {mode: 'check'});
+$('#learn-midi').onclick = () => learnPost('/api/learn/start', {mode: 'midi'});
+$('#learn-yes').onclick = () => learnPost('/api/learn/answer', {ok: true});
+$('#learn-no').onclick = () => learnPost('/api/learn/answer', {ok: false});
+$('#learn-next').onclick = () => learnPost('/api/learn/answer', {ok: null});
+$('#learn-stop').onclick = () => learnPost('/api/learn/stop');
 
 // ---------------- updates
 let myVersion = null;
