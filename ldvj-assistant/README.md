@@ -90,6 +90,8 @@ The same buttons can be mapped to a hardware controller. Use the `controls:` sec
 
 ## Steering
 
+- **DROP NOW** (`Enter`): it drops right now. The drop fires on the nearest beat, and that beat becomes the top of a phrase.
+- **Start buildup** (`U`): build look now, with the drop aimed at the next phrase top (at least 2 bars away). The strobe runs for the last 2 bars and the blackout on the last beat, then the drop. The build holds until the drop.
 - **Drop at next phrase** (`D`), or **in 1, 2, 4 or 8 bars**: tells it a drop is coming. It counts down in bars.beats (`3.4 3.3 3.2 3.1 2.4 … 1.1`, or `2.3 2.2 2.1 …` in 3/4) and fires on the drop.
 - **How big** (`1` to `5`): the size of the next drop. 5 means everything, including the blinder hit and a blackout on the beat before. In Opener mode the size is capped at 3.
 - **Bigger / Smaller** (`↑` `↓`): moves the ceiling for the rest of the set.

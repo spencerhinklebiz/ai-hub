@@ -1,5 +1,10 @@
 # What's new
 
+## v0.7.0
+- **DROP NOW** (Enter): it drops right now. The drop look, blinders and big-moment cues fire on the nearest beat, and that beat becomes the top of a phrase, so the 8-bar count is set from here.
+- **Start buildup** (U): the build look comes in now and the drop is aimed at the next phrase top, at least 2 bars away. The strobe comes in for the last 2 bars and the blackout on the last beat, then the drop fires on the beat. The build holds until then; the analysis can't flip it back to groove. Use "in 4 / in 8" or ◀ ONE ▶ to move the drop.
+- Both can be mapped to MIDI buttons (notes 12 and 13 on channel 16).
+
 ## v0.6.1
 - Your ONE and phrase corrections hold for the rest of the song, through DJ blends too, since those stay on the phrase. When a new song starts after silence, it's counted fresh from its own start. Grid nudges always stay.
 

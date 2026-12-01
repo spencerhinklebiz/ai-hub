@@ -394,6 +394,31 @@ class Engine:
                            + (f", size {c.get('size')}" if c.get("size") else ""))
             elif cmd == "drop_size":
                 d.steer.drop_size = int(c["size"]) if c.get("size") else None
+            elif cmd == "drop_now":
+                # it dropped, right now: fire the drop and take this beat as the top of a phrase
+                b = self.clock.mark_phrase(now)
+                if self.link.mode == "follow":
+                    self.link.shift = (self.clock.downbeat_offset - self.link.base_offset) % self.clock.beats_per_bar
+                if self.analyzer:
+                    self.analyzer.structure.force_drop(b)
+                d.request_drop(None, d.steer.drop_size)
+                d.drop_fired_beat = None
+                self.apply(d._fire_drop(b, self._struct(), now, "drop (by hand)"))
+                self._note(f"drop by hand at {self.clock.position(b).label()}")
+            elif cmd == "build_now":
+                # the build starts now; aim the drop at the next phrase top (at least 2 bars away)
+                b = round(self.clock.beat_at(now))
+                target = self.clock.next_boundary_beat(b, self.clock.phrase_bars)
+                if target - b < 2 * self.clock.beats_per_bar:
+                    target += self.clock.phrase_bars * self.clock.beats_per_bar
+                if self.analyzer:
+                    self.analyzer.structure.force_build(b, target)
+                d.request_drop(target, c.get("size") or d.steer.drop_size)
+                if d.mode in ("opener", "headliner"):
+                    size = d.drop_size(now, self._struct())
+                    self.apply(d._look("build", min(d.ceiling(now), 4, max(size, 3)), b, "build (by hand)", change=True))
+                    d.last_look_bar = self.clock.position(b).bar
+                self._note(f"build by hand: drop at {self.clock.position(target).label()}")
             elif cmd == "cancel_drop":
                 d.request_drop(None, None)
             elif cmd == "bigger":

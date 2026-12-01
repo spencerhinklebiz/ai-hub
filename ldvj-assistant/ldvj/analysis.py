@@ -247,6 +247,7 @@ class StructureTracker:
         self._drop_watch = None                       # (drop beat, section before it) until confirmed
         self.anchored = False                         # phrase/ONE set from the song start or a drop
         self.fresh_grid_per_song = True               # live: a new song (after silence) clears corrections
+        self.hold_until_beat: int | None = None       # a section a person set holds until here
         self.auto_downbeat = True
         self.auto_phrase = True
         if meter in (3, 4):
@@ -345,6 +346,26 @@ class StructureTracker:
         self.anchored = True
         return [("phrase_lock", beat)]
 
+    def force_build(self, beat: int, drop_beat: int) -> None:
+        """A person says the build starts now and drops at drop_beat."""
+        s = self.state
+        s.section, s.section_since_bar = BUILD, self.clock.position(beat).bar
+        s.build_bars = max(s.build_bars, 1)
+        s.drop_expected_beat, s.drop_confidence = drop_beat, 1.0
+        self.hold_until_beat = drop_beat
+        self._disagree = 0
+
+    def force_drop(self, beat: int) -> None:
+        """A person says it dropped on this beat (already marked as the top of a phrase)."""
+        s = self.state
+        s.section, s.section_since_bar = DROP, self.clock.position(beat).bar
+        s.last_drop_beat, s.drop_expected_beat, s.build_bars = beat, None, 0
+        s.kick_seen = True
+        self._drop_watch = None
+        self._disagree = 0
+        self.hold_until_beat = None
+        self.anchored = True
+
     def on_frame(self, f: Frame) -> list:
         events = self._song_detect(f)
         self._recent_frames.append(f)
@@ -400,6 +421,7 @@ class StructureTracker:
         s.last_drop_beat = beat
         s.build_bars = 0
         self._drop_watch = (beat, prev, before)
+        self.hold_until_beat = None
         return lock + [("drop", beat, f.t), ("section", DROP, pos.bar)]
 
     # -- per beat --------------------------------------------------------
@@ -662,7 +684,10 @@ class StructureTracker:
             s.section, s.section_since_bar = sec, at_bar
             events.append(("section", sec, at_bar))
 
-        if getattr(self, "_skip_bar", None) is not None and bar <= self._skip_bar:
+        held = self.hold_until_beat is not None and bar * c.beats_per_bar + c.downbeat_offset < self.hold_until_beat
+        if held:
+            self._disagree = 0                 # a person set this section: it holds until its moment
+        elif getattr(self, "_skip_bar", None) is not None and bar <= self._skip_bar:
             pass                               # bars around a cancelled drop don't vote
         elif self._early_bar == bar and raw == GROOVE and old == BREAKDOWN:
             commit(GROOVE, bar, "the missing kick on the ONE was a one-off")

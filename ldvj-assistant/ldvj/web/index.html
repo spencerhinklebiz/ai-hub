@@ -173,7 +173,11 @@
       <button class="b size" data-size="5">5</button><button class="b size" data-size="">auto</button>
     </div>
     <div class="row">
-      <button class="b primary" id="drop-next" title="D">Drop at next phrase</button>
+      <button class="b primary" data-cmd="drop_now" title="Enter: it drops right now (this beat becomes the top of a phrase)" style="font-size:22px;padding:18px 26px">DROP NOW</button>
+      <button class="b" data-cmd="build_now" title="U: the build starts now; the drop is aimed at the next phrase top" style="font-size:18px;padding:16px 22px;background:var(--warm);color:#111;border-color:var(--warm)">Start buildup</button>
+    </div>
+    <div class="row">
+      <button class="b" id="drop-next" title="D">Drop at next phrase</button>
     </div>
     <div class="row">
       <button class="b" data-drop="1">in 1 bar</button>
@@ -345,6 +349,8 @@ document.addEventListener('keydown', e => {
   else if (k === ']') send({cmd: 'nudge_ms', ms: 5});
   else if (k === 'r' || k === 'R') send({cmd: 'resync'});
   else if (k === 'n' || k === 'N') send({cmd: 'new_song'});
+  else if (k === 'Enter') { e.preventDefault(); send({cmd: 'drop_now'}); }
+  else if (k === 'u' || k === 'U') send({cmd: 'build_now'});
   else if (k === 'ArrowLeft') send({cmd: 'one_earlier'});
   else if (k === 'ArrowRight') send({cmd: 'one_later'});
 });

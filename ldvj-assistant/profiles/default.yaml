@@ -73,6 +73,8 @@ controls:
   blackout:      {note: 7,  ch: 16}
   cull:          {note: 8,  ch: 16}
   new_song:      {note: 11, ch: 16}   # a new song is playing (it also spots DJ blends by itself)
+  drop_now:      {note: 12, ch: 16}   # it drops right now
+  build_now:     {note: 13, ch: 16}   # the build starts now
 
 cues:
   # ---------- Lightkey colour looks (ch1) ----------
