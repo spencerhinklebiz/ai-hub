@@ -249,3 +249,16 @@ def test_fingerprint_survives_a_meter_change():
     for bar in range(40):
         n = 32 if bar < 20 else 24                      # 4/4 rhythm vectors, then 3/4 ones
         s.on_bar(bar, np.ones(12), np.random.default_rng(bar).random(n), np.ones(8), True)
+
+
+def test_all_off_resets_the_rig(profile):
+    from ldvj.engine import Engine
+    e = Engine(profile, dry_run=True)
+    e.director.active["lk_color"] = (profile.cue("col_red"), 0)
+    e.command({"cmd": "all_off"})
+    sent = [x for l in e.router.log for x in l["sent"]]
+    assert "OSC lightkey /live/*/cue/Red/deactivate" in sent                # every Lightkey cue off by name
+    assert any("/composition/layers/4/clips/3/connect [0]" in x for x in sent)   # Resolume piano clips let go
+    assert any(x.startswith("MIDI cc ch2 #123") for x in sent)              # all notes off
+    assert not e.director.active
+    assert osc_to_command("/ldvj/all_off", []) == {"cmd": "all_off"}

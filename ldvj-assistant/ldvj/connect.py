@@ -5,7 +5,7 @@ OSC commands the assistant listens for (default UDP 9000):
   /ldvj/drop_now  /ldvj/build_now  /ldvj/drop_next  /ldvj/drop_in <bars>  /ldvj/size <1-5>
   /ldvj/one  /ldvj/phrase  /ldvj/one_earlier  /ldvj/one_later  /ldvj/nudge <ms>  /ldvj/resync
   /ldvj/tap  /ldvj/bpm <bpm>  /ldvj/new_song  /ldvj/bigger  /ldvj/smaller  /ldvj/hold
-  /ldvj/blackout <0|1>  /ldvj/cull  /ldvj/mode <opener|headliner|copilot|off>  /ldvj/fire <cue id>
+  /ldvj/blackout <0|1>  /ldvj/cull  /ldvj/all_off  /ldvj/mode <opener|headliner|copilot|off>  /ldvj/fire <cue id>
 Status it sends (if outputs.osc.status is set), every beat:
   /ldvj/status/bpm f, /ldvj/status/position s ("8.4"), /ldvj/status/section s,
   /ldvj/status/countdown s ("3.4", "" when none), /ldvj/status/song s ("song 2 · A min")
@@ -43,6 +43,8 @@ OSC_COMMANDS = {
     "hold": lambda a: {"cmd": "hold"},
     "blackout": lambda a: {"cmd": "blackout", **({"on": bool(a[0])} if a else {})},
     "cull": lambda a: {"cmd": "cull"},
+    "all_off": lambda a: {"cmd": "all_off"},
+    "record": lambda a: {"cmd": "record", **({"on": bool(a[0])} if a else {})},
     "mode": lambda a: {"cmd": "mode", "mode": str(a[0])},
     "fire": lambda a: {"cmd": "fire", "cue": str(a[0])},
 }

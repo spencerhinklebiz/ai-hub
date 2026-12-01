@@ -48,6 +48,11 @@ def main(argv=None) -> None:
 
     sub.add_parser("ports", help="list MIDI and audio devices")
 
+    rp = sub.add_parser("replay", help="play a recorded set back through the analysis and compare with your corrections")
+    rp.add_argument("folder", help="a recordings/<date_time> folder (or an audio file)")
+    rp.add_argument("--bpm", type=float, default=128)
+    rp.add_argument("--json", action="store_true", help="print the full report as JSON")
+
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
     from .profile import load_profile
@@ -75,6 +80,22 @@ def main(argv=None) -> None:
         for b, s in res.sections:
             print(f"  bar {b + 1:>4}  {s}")
         print(f"{len(res.acts)} cue actions\n  {mid}\n  {csvp}")
+
+    elif args.cmd == "replay":
+        from .recorder import replay
+        rep = replay(args.folder, args.bpm)
+        if args.json:
+            print(json.dumps(rep, indent=2))
+        else:
+            print(f"{rep['seconds']} s, ended at {rep['bpm_end']} BPM")
+            for x in rep["timeline"]:
+                print(f"  {x['t']:8.1f}  {x['event']:<12} {x['detail']}")
+            if rep["corrections"]:
+                print("your corrections, and where the replayed analysis stood at that moment:")
+                for c in rep["corrections"]:
+                    print(f"  {c['t']:8.1f}  {c['you']:<12} you saw {c['you_saw']}  replay {c['replay_pos']} "
+                          f"({c['replay_beat_offset_ms']:+} ms, {c['replay_section']}, {c['replay_bpm']} BPM)")
+                print("  totals:", rep["summary"])
 
     elif args.cmd == "ports":
         from .outputs import list_midi_ports

@@ -8,6 +8,7 @@ import math
 import queue
 import threading
 import time
+from collections import deque
 from pathlib import Path
 
 from . import __version__
@@ -20,6 +21,7 @@ from .learn import Learner
 from .link import LinkSync
 from .outputs import MidiWatcher, Router, list_midi_ports
 from .profile import Profile
+from .recorder import Recorder
 
 log = logging.getLogger("ldvj.engine")
 SETTINGS = Path(__file__).resolve().parent.parent / ".ldvj-settings.json"   # kept across updates
@@ -63,6 +65,7 @@ class Engine:
         self.audio_channels = saved.get("audio_channels")       # [first, second] (1-based) or None
         self._demo_on = False
         self.errors = 0                 # problems caught and survived (shown on the page)
+        self._lateness = deque(maxlen=512)     # ms each beat went out after its moment
         self.profile_path = profile_path
         self.osc_in = None
         self.feedback = FeedbackState(profile)
@@ -74,6 +77,7 @@ class Engine:
         self.resolume_playing: dict[int, str] = {}
         self._lk_bpm_sent = 0.0
         self.dmx = None                       # Lightkey's sACN output, to see the rig answer
+        self.recorder = Recorder()
         self.learner = Learner(self)
         self.demo = demo
         self.analyzer: LiveAnalyzer | None = None
@@ -114,6 +118,7 @@ class Engine:
 
     def stop(self) -> None:
         self.running = False
+        self.recorder.stop()
         self._stop_audio()
         if self.osc_in:
             self.osc_in.close()
@@ -230,6 +235,44 @@ class Engine:
         if pos.is_phrase_start and self._struct().song_active:
             self.router.send_raw_osc("lightkey", "/beat/syncDownbeat")
 
+    def record(self, on: bool, audio: bool = True) -> dict:
+        if on and not self.recorder.on:
+            sr = self.analyzer.sr if self.analyzer else 0
+            folder = self.recorder.start(sr, audio=audio)
+            self._note(f"recording the set to {folder.name}")
+        elif not on and self.recorder.on:
+            summary = self.recorder.stop()
+            self._note(f"recording saved ({summary['seconds']} s)")
+        return {"ok": True}
+
+    def all_off(self) -> None:
+        """Reset the rig: every Lightkey cue off by name, MIDI all-notes-off, Resolume's piano
+        clips let go, and the assistant forgets what it thought was up. The cure for "the rig
+        and the assistant disagree"."""
+        d = self.director
+        d.active.clear()
+        d.accents.clear()
+        d.user_open.clear()
+        d.steer.blackout = False
+        for cue in self.profile.cues:
+            if self.router.lightkey_by_osc(cue):
+                self.router.release(cue, "all off")
+            elif any("osc" in a and "off_args" in a["osc"] for a in cue.on):
+                self.router.release(cue, "all off")
+        chans = {int(a["midi"].get("ch", 1)) for c in self.profile.cues for a in c.on if "midi" in a}
+        sent = [self.router.send_action({"midi": {"cc": 123, "ch": ch, "value": 0}})   # all notes off
+                for ch in sorted(chans)]
+        self.router.log.appendleft({"t": time.time(), "cue": "all_off", "name": "All off", "kind": "off",
+                                    "why": "all notes off", "sent": sent})
+        self._note("all off: rig reset")
+
+    def timing(self) -> dict:
+        """How late cues go out after their beat (ms): typical, 95th percentile, worst."""
+        if not self._lateness:
+            return {}
+        v = sorted(self._lateness)
+        return {"p50": round(v[len(v) // 2], 1), "p95": round(v[int(len(v) * 0.95)], 1), "max": round(v[-1], 1)}
+
     def reload_profile(self, path) -> None:
         """Use a newly saved rig (Setup tab) without restarting the show."""
         from .profile import load_profile
@@ -312,6 +355,8 @@ class Engine:
                 block, t0 = self.q.get(timeout=0.2)
             except queue.Empty:
                 continue
+            if self.recorder.on:
+                self.recorder.audio(block, t0)
             with self.lock:
                 if self.analyzer is None:
                     continue
@@ -326,6 +371,10 @@ class Engine:
 
     def _on_analysis_event(self, e) -> None:
         kind = e[0]
+        if self.recorder.on and kind != "drop_expected":
+            now = time.monotonic()
+            self.recorder.event("analysis", {"event": kind, "detail": list(e[1:]),
+                                             "pos": self.clock.position_at(now).label()}, now)
         if kind == "section":
             now = time.monotonic()
             pos = self.clock.position_at(now)
@@ -382,9 +431,18 @@ class Engine:
                 for beat in range(max(self.last_beat + 1, b), b + 1):
                     struct = self._struct()
                     pos = self.clock.position(beat)
+                    # how late we are versus where the beat (minus "fire early") should be
+                    self._lateness.append((now - (self.clock.time_of_beat(beat) - self.latency)) * 1000)
                     self.apply(self.director.on_beat(pos, struct, now))
                     self._send_status(pos)
                     self._lightkey_beat(pos)
+                    if self.recorder.on and pos.is_downbeat:
+                        self.recorder.event("bar", {
+                            "bar": pos.bar, "pos": pos.label(), "bpm": round(self.clock.bpm, 3),
+                            "section": struct.section, "energy": round(struct.energy, 2),
+                            "song": struct.song_number, "key": struct.key,
+                            "grid_conf": round(struct.grid_conf, 2), "trim_ms": round(self.clock.phase_trim * 1000, 1),
+                            "input_db": round(getattr(self.analyzer, "input_db", -120), 1)}, now)
                 self.last_beat = b
 
     def _struct(self):
@@ -427,6 +485,12 @@ class Engine:
     def command(self, c: dict) -> dict:
         cmd = c.get("cmd")
         now = time.monotonic()
+        if cmd == "record":
+            return self.record(bool(c.get("on", not self.recorder.on)), bool(c.get("audio", True)))
+        if self.recorder.on:
+            # every correction, with where the assistant thought it was at that moment
+            self.recorder.event("you", {**c, "pos": self.clock.position_at(now).label(),
+                                        "section": self._struct().section, "bpm": round(self.clock.bpm, 3)}, now)
         d = self.director
         with self.lock:
             beat = round(self.clock.beat_at(now))
@@ -567,6 +631,8 @@ class Engine:
                 d.steer.hold = bool(c.get("on", not d.steer.hold))
             elif cmd == "blackout":
                 self.apply(d.set_blackout(bool(c.get("on", not d.steer.blackout)), beat))
+            elif cmd == "all_off":
+                self.all_off()
             elif cmd == "cull":
                 self.apply(d.cull_all(beat))
             elif cmd == "cull_one":
@@ -655,6 +721,8 @@ class Engine:
                 "events": self.events_log[:12],
                 "latency_ms": round(self.latency * 1000),
                 "errors": self.errors,
+                "timing_ms": self.timing(),
+                "recording": self.recorder.status(),
             }
 
     def info(self) -> dict:

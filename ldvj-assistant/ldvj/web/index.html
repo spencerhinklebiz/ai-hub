@@ -75,6 +75,7 @@
     <button data-mode="timecoder">TimeCoder</button>
     <button data-mode="setup">Setup</button>
   </div>
+  <button class="b" id="rec-btn" style="padding:6px 12px;font-size:13px" title="Record the set (audio + what the assistant heard + your corrections) to tune it on real music">● Record set</button>
   <button class="b" id="upd-btn" style="padding:6px 12px;font-size:13px">Check for updates</button>
   <div class="pills">
     <span class="pill" id="p-audio">audio</span>
@@ -201,6 +202,7 @@
         <button class="b" id="hold" title="H">Hold look</button>
         <button class="b" id="blackout" title="B">Blackout</button>
         <button class="b" data-cmd="cull" title="C">Cull</button>
+        <button class="b" data-cmd="all_off" title="Every cue off, all notes off: when the rig and the assistant disagree">All off</button>
       </div>
       <div class="row muted" id="ceiling"></div>
       <div class="row">
@@ -480,6 +482,9 @@ function render(s) {
   $('#active').innerHTML = act.join('<br>') || 'Nothing yet.';
   $('#log').innerHTML = s.log.map(l => `<div>${l.kind === 'on' ? '▶' : '■'} ${l.name} <span style="opacity:.6">— ${l.why}</span></div>`).join('');
   $('#events').innerHTML = s.events.map(e => `<div>${e}</div>`).join('');
+  const rec = s.recording || {}, rb = $('#rec-btn');
+  rb.textContent = rec.on ? `■ Stop recording (${Math.floor(rec.seconds / 60)}:${String(rec.seconds % 60).padStart(2, '0')})` : '● Record set';
+  rb.style.background = rec.on ? 'var(--hot)' : ''; rb.style.color = rec.on ? '#fff' : '';
   if (s.connections && uiMode === 'setup') {
     const c = s.connections;
     $('#conn').innerHTML = `Lightkey: <b>${c.lightkey}</b> · feedback: ${esc(c.lightkey_feedback)}<br>Resolume API: ${esc(c.resolume)}` +
@@ -624,6 +629,7 @@ async function checkUpdates(open) {
     if (open) showUpdate(r);
   } catch (e) { if (open) $('#upd-body').textContent = 'Couldn\'t check right now.'; }
 }
+$('#rec-btn').onclick = () => send({cmd: 'record'});
 $('#upd-btn').onclick = () => checkUpdates(true);
 $('#upd-close').onclick = () => $('#upd').classList.add('hidden');
 $('#upd-save').onclick = async () => {
