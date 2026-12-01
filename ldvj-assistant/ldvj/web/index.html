@@ -135,6 +135,7 @@
       <button class="b hold" data-hold="-1" title="[ : click to nudge, hold to keep pushing">◀ Earlier</button>
       <button class="b hold" data-hold="1" title="] : click to nudge, hold to keep pushing">Later ▶</button>
       <button class="b" data-cmd="resync" title="R : forget nudges and snap onto the beat it hears now">Resync</button>
+      <button class="b" data-cmd="new_song" title="N : a new song is playing (it also spots DJ blends by itself)">New song</button>
       <span class="muted" id="trim"></span>
     </div>
     <div class="row">
@@ -343,6 +344,7 @@ document.addEventListener('keydown', e => {
   else if (k === '[') send({cmd: 'nudge_ms', ms: -5});
   else if (k === ']') send({cmd: 'nudge_ms', ms: 5});
   else if (k === 'r' || k === 'R') send({cmd: 'resync'});
+  else if (k === 'n' || k === 'N') send({cmd: 'new_song'});
   else if (k === 'ArrowLeft') send({cmd: 'one_earlier'});
   else if (k === 'ArrowRight') send({cmd: 'one_later'});
 });
@@ -382,7 +384,10 @@ function render(s) {
   const sec = $('#section');
   sec.textContent = s.section === 'waiting' ? 'no song' : s.section; sec.className = 'section-badge ' + s.section;
   $('#trim').textContent = s.trim_ms ? `grid ${s.trim_ms > 0 ? '+' : ''}${s.trim_ms} ms` : '';
-  if (s.song.playing) $('#gridinfo').dataset.song = `song ${Math.floor(s.song.seconds / 60)}:${String(s.song.seconds % 60).padStart(2, '0')}`;
+  if (s.song.playing) {
+    const drift = s.song.change >= 2 ? ` · sounds different (${s.song.change})` : '';
+    $('#gridinfo').dataset.song = `song ${s.song.number}${s.song.key ? ' · ' + s.song.key : ''} · ${Math.floor(s.song.seconds / 60)}:${String(s.song.seconds % 60).padStart(2, '0')}${drift}`;
+  }
   else $('#gridinfo').dataset.song = 'waiting for a song';
   $('#gridinfo').textContent = [$('#gridinfo').dataset.song, `${s.meter}/4${s.meter_locked ? '' : ' (auto)'}`,
     s.grid.tempo_locked ? 'tempo locked' : `tempo ${Math.round(s.grid.tempo_conf * 100)}%`,

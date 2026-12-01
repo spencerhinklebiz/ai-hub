@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from .clock import BeatClock
+from .songid import SongTracker
 
 HOP = 512
 WIN = 2048
@@ -30,6 +31,7 @@ class Frame:
     rms_db: float
     low_share: float = 0.0      # share of the frame's power in the kick band (kicks are mostly low end)
     chroma: np.ndarray | None = None  # 12 pitch classes, for chord changes (where bars start)
+    bands: np.ndarray | None = None   # 8 coarse log bands: the overall sound (for telling songs apart)
 
 
 class FeatureExtractor:
@@ -42,6 +44,7 @@ class FeatureExtractor:
         tonal = (freqs >= 100.0) & (freqs <= 2000.0)
         self.tonal = np.flatnonzero(tonal)
         self.pc = (np.round(12 * np.log2(freqs[tonal] / 440.0)).astype(int)) % 12
+        self.band_idx = np.searchsorted(freqs, np.geomspace(40.0, 12000.0, 9))
         self.buf = np.zeros(0, dtype=np.float32)
         self.buf_t = None            # time of buf[0]
         self.prev_log = None
@@ -66,6 +69,7 @@ class FeatureExtractor:
             eps = 1e-12
             lo_p = float(p[self.low].sum())
             chroma = np.bincount(self.pc, weights=mag[self.tonal], minlength=12)
+            bands = np.log10(np.add.reduceat(p, self.band_idx)[:8] + 1e-10)
             out.append(Frame(
                 t=self.buf_t + (WIN / 2) / self.sr,
                 flux=float(d.sum()),
@@ -75,6 +79,7 @@ class FeatureExtractor:
                 rms_db=10 * math.log10(float(np.mean(self.buf[:WIN] ** 2)) + eps),
                 low_share=lo_p / (float(p[1:].sum()) + eps),
                 chroma=chroma,
+                bands=bands,
             ))
             self.buf = self.buf[HOP:]
             self.buf_t += HOP / self.sr
@@ -204,6 +209,9 @@ class StructureState:
     grid_conf: float = 1.0            # how sure the beat grid is (live: from the phase lock)
     song_active: bool = False
     song_start_t: float | None = None
+    song_number: int = 0              # songs heard so far (silence-separated or blended)
+    key: str = ""                     # the current song's key, e.g. "A min"
+    change_score: float = 0.0         # how far the music has drifted from this song (4+ = new song)
     events: list = field(default_factory=list)
 
 
@@ -217,7 +225,9 @@ class StructureTracker:
         self._cur_beat: int | None = None
         self._beats: deque = deque(maxlen=64)        # (beat, low, high, rms, onsets, kick)
         self._bars: deque[BarStats] = deque(maxlen=128)
-        self._recent_frames: deque[Frame] = deque(maxlen=200)
+        self._recent_frames: deque[Frame] = deque(maxlen=400)
+        self.songs = SongTracker(clock.phrase_bars)
+        self._bar_chroma: list = []
         self._down_acc = np.zeros(ACC)
         self._phrase_acc = np.zeros(32)
         self._rms_hist: deque = deque(maxlen=2048)
@@ -287,6 +297,8 @@ class StructureTracker:
                 self._loud_run = []
                 bar = self.clock.position_at(s.song_start_t).bar
                 s.section, s.section_since_bar = INTRO, bar
+                self.songs.new_song(bar)
+                s.song_number, s.key, s.change_score = self.songs.count, "", 0.0
                 return [("song_start", s.song_start_t), ("section", INTRO, bar)]
             return []
         if f.rms_db < quiet_level:
@@ -429,6 +441,8 @@ class StructureTracker:
             a2 = float(np.maximum(spec - self._chroma_hist[-2], 0).sum())
             harm = min(a1, a2)
         self._chroma_hist.append(spec)
+        if spec is not None:
+            self._bar_chroma.append(spec)
         dlow = max(0.0, low - self._prev_low) if self._prev_low is not None else 0.0
         self._prev_low = low
         bt = self.clock.time_of_beat(beat)
@@ -517,6 +531,44 @@ class StructureTracker:
                 events.append(("downbeat_auto", j))
         return events
 
+    def _fingerprint(self, bar: int, bs: BarStats) -> list:
+        """Feed this bar to the song tracker; a DJ blend into a new song shows up here."""
+        c, s = self.clock, self.state
+        chroma, self._bar_chroma = self._bar_chroma, []
+        if bs.rms_db < SILENCE_DB:
+            return []
+        first = bar * c.beats_per_bar + c.downbeat_offset
+        t0, t1 = c.time_of_beat(first), c.time_of_beat(first + c.beats_per_bar)
+        fr = [f for f in self._recent_frames if t0 <= f.t < t1]
+        if len(fr) < 8:
+            return []
+        harmony = np.mean(chroma, axis=0) if chroma else None
+        # rhythm: where in the bar the kick and the rest of the percussion hit (16ths)
+        steps = 4 * c.beats_per_bar
+        rhythm = np.zeros(2 * steps)
+        for f in fr:
+            k = int((c.beat_at(f.t) - first) / c.beats_per_bar * steps) % steps
+            rhythm[k] += f.low_flux
+            rhythm[steps + k] += max(f.flux - f.low_flux, 0.0) / 50.0
+        bands = [f.bands for f in fr if f.bands is not None]
+        sound = (np.mean(bands, axis=0) - np.mean(bands)) if bands else None
+        began = self.songs.on_bar(bar, harmony, rhythm, sound, bs.kick, c.phrase_offset)
+        key, conf = self.songs.key()
+        s.key = key if conf > 0.2 else s.key
+        s.change_score = self.songs.score
+        if began is None:
+            return []
+        # a new song came in under the old one: same tempo and grid (the DJ beatmatched),
+        # but its own song clock, level and drop history
+        s.song_number = self.songs.count
+        s.song_start_t = c.time_of_beat(began * c.beats_per_bar + c.downbeat_offset)
+        self._song_rms = []
+        s.last_drop_beat = None
+        s.drop_expected_beat = None
+        key, _ = self.songs.key()
+        s.key = key
+        return [("song_change", began, s.song_start_t)]
+
     def _close_bar(self, bar: int) -> list:
         beats = [x for x in self._beats if self.clock.position(x[0]).bar == bar]
         if len(beats) < 2:
@@ -531,7 +583,7 @@ class StructureTracker:
                       kick=kick_beats >= (2 if self.clock.beats_per_bar >= 4 else 1))
         self._bars.append(bs)
         s = self.state
-        events = []
+        events = self._fingerprint(bar, bs)
         if bar < s.section_since_bar:
             return events          # a bar from before the kick/drop the fast path already heard
         if bs.rms_db < -60 or (len(self._rms_hist) > 32 and bs.rms_db < np.median(self._rms_hist) - 25):
@@ -774,6 +826,7 @@ class TrackAnalysis:
     sections: list[tuple[int, str]]          # (bar, section) changes
     drops: list[int]                         # beat indices
     events: list
+    songs: list[int] = field(default_factory=list)   # bars where a new song began (blends included)
 
 
 def analyze_track(samples: np.ndarray, sr: int, center_bpm: float = 128.0,
@@ -821,11 +874,12 @@ def analyze_track(samples: np.ndarray, sr: int, center_bpm: float = 128.0,
     for f in frames:
         events += st.on_frame(f)
     sections = [(e[2], e[1]) for e in events if e[0] == "section"]
+    songs = [e[1] for e in events if e[0] == "song_change"]
     cancelled = {e[1] for e in events if e[0] == "drop_cancel"}
     drops = [e[1] for e in events if e[0] == "drop" and e[1] not in cancelled]
     return TrackAnalysis(bpm=bpm, first_beat=first_beat, duration=len(samples) / sr,
                          clock=clock, bars=list(st._bars), sections=sections,
-                         drops=drops, events=events)
+                         drops=drops, events=events, songs=songs)
 
 
 def _refine_bpm(env: np.ndarray, fps: float, bpm: float) -> float:

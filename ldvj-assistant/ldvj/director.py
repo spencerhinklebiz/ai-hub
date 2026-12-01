@@ -74,6 +74,7 @@ class Director:
         self.alerts: list[str] = []
         self.last_look_bar = -999
         self.last_look_kind = None
+        self.new_song_pending = False
         self.drop_size_used: int | None = None
         self._copilot_pending: int | None = None
 
@@ -367,7 +368,13 @@ class Director:
         # rotate looks at phrase tops while grooving (not straight after a drop)
         if pos.is_downbeat and struct.section in (GROOVE, DROP):
             bars_since = pos.bar - self.last_look_bar
-            if (pos.is_phrase_start and bars_since >= self.settings.look_change_bars) or bars_since >= 2 * self.clock.phrase_bars:
+            if self.new_song_pending and pos.is_phrase_start:
+                self.new_song_pending = False
+                self.recent.clear()           # the new song gets fresh colours, not the last song's
+                acts += self._look("groove", self._groove_target(struct, ceiling), pos.beat, "new song", change=True)
+                self.last_look_bar = pos.bar
+                self.last_look_kind = "groove"
+            elif (pos.is_phrase_start and bars_since >= self.settings.look_change_bars) or bars_since >= 2 * self.clock.phrase_bars:
                 acts += self._look("groove", self._groove_target(struct, ceiling), pos.beat, "new phrase")
                 self.last_look_bar = pos.bar
                 self.last_look_kind = "groove"
@@ -393,6 +400,11 @@ class Director:
         self.pending_section = None
         self.last_look_bar = pos.bar
         return acts + self._look(("waiting", "ambient", "intro"), 1, pos.beat, "waiting for a song", cap=1)
+
+    def on_song_change(self) -> None:
+        """A new song is playing (blended in, or a person said so): give it its own look at
+        the next phrase top."""
+        self.new_song_pending = True
 
     def shift_targets(self, beats: int) -> None:
         """The ONE moved by a person: a called drop moves with it."""

@@ -77,6 +77,7 @@ Every guess the analysis makes can be overruled. Once you correct something, it 
 | THIS IS THE ONE | `Space` | the beat you hit is beat 1 |
 | ◀ Earlier / Later ▶ | `[` `]` | click to nudge the grid 5 ms, hold to keep pushing. The nudge sticks. |
 | Resync | `R` | forget the nudges and snap onto the beat it hears right now |
+| New song | `N` | a new song is playing (it also spots DJ blends by itself) |
 | −0.1 / +0.1 BPM | | fine tempo |
 | ◀ ONE / ONE ▶ | `←` `→` | the ONE is really a beat earlier/later. Use it when a drop is coming and it's too late to tap. A called drop moves with it. Also in the Drop panel. |
 | Phrase starts here | `Shift+Space` | the beat you hit is the top of a phrase |
@@ -98,6 +99,7 @@ The same buttons can be mapped to a hardware controller. Use the `controls:` sec
 ## How it reads the music
 
 - **Songs:** silence is **no song**: the lights settle on one calm look (cues tagged `waiting`). Sound after silence starts a song in its **intro**. When the tempo is found, it counts bars from the moment the song started, so the phrase is right early. A drop, or the kick coming in after the intro, locks the phrase start in. A winding-down outro with no kick is the **end** (cues tagged `end`), and silence goes back to no song.
+- **DJ blends:** every song gets a fingerprint: harmony and key, its 16th-note kick and percussion pattern, and its overall sound, learned from its groove bars. When the music moves away from it and stays away for a few bars, a new song is playing. It's counted from the phrase where the blend started, and it gets fresh colours at the next phrase top. The page shows `song N · key`. The **New song** button (`N`) tells it yourself. It's most sure when the two tracks have different drums or a different sound. Two tracks with near-identical drums and the same feel may not be told apart until a breakdown or drop of the new one.
 - **Phrases hold:** a groove, breakdown or build is decided at the top of a phrase and kept for the phrase. A fill can't flip it. Half a phrase of steady disagreement means the phrase count was off, and it re-counts from where the change began. A lone kick in a breakdown isn't treated as a drop.
 - **Position:** the big number is bar.beat in the phrase (`8.4` is the last beat of an 8-bar phrase).
 

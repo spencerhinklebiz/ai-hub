@@ -72,6 +72,7 @@ controls:
   hold:          {note: 6,  ch: 16}
   blackout:      {note: 7,  ch: 16}
   cull:          {note: 8,  ch: 16}
+  new_song:      {note: 11, ch: 16}   # a new song is playing (it also spots DJ blends by itself)
 
 cues:
   # ---------- Lightkey colour looks (ch1) ----------

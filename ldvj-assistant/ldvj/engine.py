@@ -213,6 +213,10 @@ class Engine:
             self.apply(self.director.on_drop_detected(e[1], self.analyzer.structure.state, time.monotonic()))
         elif kind == "song_start":
             self._note("song started")
+        elif kind == "song_change":
+            st = self.analyzer.structure.state
+            self._note(f"new song blended in (song {st.song_number}{', ' + st.key if st.key else ''})")
+            self.director.on_song_change()
         elif kind == "song_end":
             self._note("song ended: waiting for the next one")
         elif kind == "anchored":
@@ -341,6 +345,18 @@ class Engine:
             elif cmd == "nudge_ms":
                 # the beat follower keeps this nudge instead of pulling the grid back
                 self.clock.nudge(float(c.get("ms", 0)) / 1000.0)
+            elif cmd == "new_song":
+                # a person says a new song is playing: new fingerprint and song clock, same grid
+                if self.analyzer:
+                    stt = self.analyzer.structure
+                    bar = self.clock.position_at(now).bar
+                    stt.songs.new_song(bar)
+                    stt.state.song_number = stt.songs.count
+                    stt.state.song_start_t = now
+                    stt.state.key = ""
+                    stt._song_rms = []
+                d.on_song_change()
+                self._note("new song (by hand)")
             elif cmd == "resync":
                 # forget nudges and snap the grid onto the beat we hear right now
                 self.clock.phase_trim = 0.0
@@ -448,7 +464,8 @@ class Engine:
                          "phase_conf": round(a.phase_conf, 2) if a else 0},
                 "audio": {"status": self.audio_status, "level_db": round(a.level_db, 1) if a else -90,
                           "device": self.audio_device, "channels": self.audio_channels},
-                "song": {"playing": st.song_active,
+                "song": {"playing": st.song_active, "number": st.song_number, "key": st.key,
+                         "change": round(st.change_score, 1),
                          "seconds": round(now - st.song_start_t) if st.song_active and st.song_start_t else 0},
                 "trim_ms": round(self.clock.phase_trim * 1000),
                 "section": st.section, "energy": round(st.energy, 2),
