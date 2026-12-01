@@ -37,7 +37,28 @@ Feed it the same audio the crowd hears: a mixer send, the DJ's booth out, or a m
 
 The default profile (`profiles/default.yaml`) follows a layered workflow. `profiles/simple.yaml` is the earlier flat version.
 
-**Lightkey (MIDI from the "LDVJ Assistant" port).** Lightkey's own priority does the layering: GLOBAL > mover effects > chase effects > baselines > colour looks.
+**Lightkey by name (recommended).** In Lightkey: Settings → External Control → **Enable OSC** (port 21600). On the assistant's **Setup** tab:
+1. Type each cue's Lightkey name, or paste its address (control-click the cue → External Control → Copy OSC Address).
+2. Press **Test** to see it on the rig, or **Test all** to walk through every cue.
+3. **Save**.
+
+The assistant then sends explicit activate/deactivate by name, so there's no MIDI-learn and no guessing whether a toggle is lit. For live state, set Lightkey's External Control → **Send Feedback To → LDVJ Assistant Feedback**. If Lightkey sends feedback, the Setup tab shows what's lit, and the assistant keeps its picture of the rig true even when you press cues by hand.
+
+**Resolume by name.** In Resolume: Preferences → **Webserver** on (port 8080). On the Setup tab, **Read from Resolume**, pick the backgrounds layer and the blinder, strobe and blackout clips, then Save.
+
+**Talking back to the assistant.** It listens for OSC on UDP 9000:
+
+| Address | Does |
+|---|---|
+| `/ldvj/drop_now`, `/ldvj/build_now` | DROP NOW / Start buildup |
+| `/ldvj/drop_next`, `/ldvj/drop_in <bars>`, `/ldvj/size <1-5>` | call a drop |
+| `/ldvj/one`, `/ldvj/phrase`, `/ldvj/one_earlier`, `/ldvj/one_later` | fix the ONE and phrase |
+| `/ldvj/nudge <ms>`, `/ldvj/resync`, `/ldvj/tap`, `/ldvj/bpm <bpm>` | the grid |
+| `/ldvj/new_song`, `/ldvj/bigger`, `/ldvj/smaller`, `/ldvj/hold`, `/ldvj/blackout <0/1>`, `/ldvj/cull`, `/ldvj/mode <name>`, `/ldvj/fire <cue id>` | everything else |
+
+Set `outputs: osc: status:` to get `/ldvj/status/bpm`, `/position`, `/section`, `/countdown` and `/song` every beat.
+
+**Lightkey (MIDI, if you prefer it: `lightkey: via: midi`).** Lightkey's own priority does the layering: GLOBAL > mover effects > chase effects > baselines > colour looks.
 
 | Channel | Lightkey group | Type | How the assistant uses it |
 |---|---|---|---|

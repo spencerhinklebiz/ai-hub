@@ -21,6 +21,7 @@ class Cue:
     hold_beats: int | None = None    # auto-release after this many beats (accents)
     exclusive: bool = True           # releasing the previous cue in the group
     pulse_beats: float | None = None  # piano cues used as strikes/pulses: let go after this many beats
+    lightkey: dict | None = None     # {cue: "Name in Lightkey", page: "*"}: drive it over OSC by name
 
     def has(self, tag: str) -> bool:
         return tag in self.tags
@@ -107,7 +108,7 @@ def load_profile(path: str | Path) -> Profile:
             energy=int(c.get("energy", 3)), tags=list(c.get("tags", [])),
             zone=c.get("zone", "core"), on=list(c.get("on", [])), off=list(c.get("off", [])),
             hold_beats=c.get("hold_beats"), exclusive=bool(c.get("exclusive", True)),
-            pulse_beats=c.get("pulse_beats"),
+            pulse_beats=c.get("pulse_beats"), lightkey=c.get("lightkey"),
         ))
     return Profile(
         name=data.get("name", Path(path).stem), cues=cues,

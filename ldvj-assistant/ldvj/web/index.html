@@ -73,6 +73,7 @@
     <button data-mode="headliner">Headliner</button>
     <button data-mode="copilot">Co-Pilot</button>
     <button data-mode="timecoder">TimeCoder</button>
+    <button data-mode="setup">Setup</button>
   </div>
   <button class="b" id="upd-btn" style="padding:6px 12px;font-size:13px">Check for updates</button>
   <div class="pills">
@@ -234,6 +235,34 @@
   </section>
 </main>
 
+<div id="setup" class="hidden" style="padding:12px">
+  <section class="card">
+    <h2>Lightkey: the assistant's own assignments</h2>
+    <p class="muted">In Lightkey: Settings → External Control → <b>Enable OSC</b> (port 21600). Then type each cue's name as it is in Lightkey, or paste its address
+      (control-click the cue in the Live view → External Control → Copy OSC Address). <b>Test</b> lights it for 1.5 s so you can watch the rig.
+      The assistant switches cues with explicit on/off, so it never has to guess whether a toggle is lit.</p>
+    <div class="row">
+      <button class="b" id="setup-walk">Test all, one by one</button>
+      <button class="b primary" id="setup-save" style="font-size:15px;padding:10px 16px">Save to my-rig.yaml</button>
+      <span class="muted" id="setup-msg"></span>
+    </div>
+    <div id="setup-rows"></div>
+  </section>
+  <section class="card" style="margin-top:12px">
+    <h2>Resolume: read the real layers and clips</h2>
+    <p class="muted">In Resolume: Preferences → Webserver, turn it on (port 8080). Then read the composition and say which layer is which.</p>
+    <div class="row"><button class="b" id="res-read">Read from Resolume</button><span class="muted" id="res-msg"></span></div>
+    <div id="res-pick"></div>
+  </section>
+  <section class="card" style="margin-top:12px">
+    <h2>Connections</h2>
+    <div id="conn" class="muted"></div>
+    <p class="muted">Anything that sends OSC can drive the assistant on UDP 9000: <code>/ldvj/drop_now</code>, <code>/ldvj/build_now</code>, <code>/ldvj/one</code>,
+      <code>/ldvj/nudge 5</code>, <code>/ldvj/new_song</code>, <code>/ldvj/drop_in 8</code>, <code>/ldvj/size 4</code>, <code>/ldvj/mode headliner</code>…
+      For Lightkey's state, in Lightkey's External Control settings choose <b>Send Feedback To → LDVJ Assistant Feedback</b>; if Lightkey sends it, lit cues show a green dot here.</p>
+  </section>
+</div>
+
 <div id="tc" class="hidden">
   <section class="card">
     <h2>TimeCoder</h2>
@@ -322,12 +351,14 @@ $('#autocull').onchange = e => send({cmd: 'autocull', on: e.target.checked});
 $('#tabs').onclick = e => {
   const m = e.target.dataset.mode; if (!m) return;
   uiMode = m;
-  if (m !== 'timecoder') send({cmd: 'mode', mode: m}); else send({cmd: 'mode', mode: 'off'});
+  if (m === 'setup') { loadSetup(); }
+  else if (m !== 'timecoder') send({cmd: 'mode', mode: m}); else send({cmd: 'mode', mode: 'off'});
   layout();
 };
 function layout() {
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.mode === uiMode));
-  $('#live').classList.toggle('hidden', uiMode === 'timecoder');
+  $('#live').classList.toggle('hidden', uiMode === 'timecoder' || uiMode === 'setup');
+  $('#setup').classList.toggle('hidden', uiMode !== 'setup');
   $('#tc').classList.toggle('hidden', uiMode !== 'timecoder');
   $('#auto-panel').classList.toggle('hidden', uiMode === 'copilot');
   $('#copilot-panel').classList.toggle('hidden', uiMode !== 'copilot');
@@ -440,6 +471,13 @@ function render(s) {
   $('#active').innerHTML = act.join('<br>') || 'Nothing yet.';
   $('#log').innerHTML = s.log.map(l => `<div>${l.kind === 'on' ? '▶' : '■'} ${l.name} <span style="opacity:.6">— ${l.why}</span></div>`).join('');
   $('#events').innerHTML = s.events.map(e => `<div>${e}</div>`).join('');
+  if (s.connections && uiMode === 'setup') {
+    const c = s.connections;
+    $('#conn').innerHTML = `Lightkey: <b>${c.lightkey}</b> · feedback: ${esc(c.lightkey_feedback)}<br>Resolume API: ${esc(c.resolume)}` +
+      (Object.keys(c.resolume_playing).length ? ' · playing: ' + Object.entries(c.resolume_playing).map(([l, n]) => `L${l} ${esc(n)}`).join(', ') : '') +
+      `<br>OSC in: ${esc(c.osc_in)}`;
+    document.querySelectorAll('[data-row]').forEach(r => r.querySelector('.lit').style.background = c.lit.includes(r.dataset.row) ? 'var(--ok)' : '#333');
+  }
 }
 
 $('#tc-go').onclick = async () => {
@@ -458,6 +496,69 @@ $('#tc-go').onclick = async () => {
     <div class="row muted">${j.sections.map(x => `bar ${x.bar}: <b>${x.section}</b>`).join(' · ')}</div>
     <table><tr><th>bar.beat</th><th>time</th><th></th><th>cue</th><th>why</th></tr>
     ${j.cues.filter(c => c.kind === 'on').map(c => `<tr><td>${c.label}</td><td>${c.time.toFixed(2)}</td><td>▶</td><td>${c.name}</td><td class="muted">${c.why}</td></tr>`).join('')}</table>`;
+};
+
+// ---------------- setup
+let setupRows = [];
+const groupNames = {lk_color: 'Colour looks', lk_stage: 'Stage dimmer', lk_blinders: 'Blinders dimmer', lk_floods: 'Floods dimmer',
+  lk_washes: 'Washes dimmer', lk_movers: 'Movers dimmer', lk_moves: 'Mover movements', lk_chase: 'Chase effects',
+  lk_hits: 'Strikes & pulses', lk_global: 'GLOBAL', lk_big: 'Big-moment globals'};
+async function loadSetup() {
+  const j = await (await fetch('/api/setup')).json();
+  setupRows = j.rows;
+  $('#setup-msg').textContent = j.via === 'osc' ? '' : 'Lightkey is set to MIDI in the profile (lightkey: via: midi); names are used once it is set to osc.';
+  let html = '', g = null;
+  for (const r of j.rows) {
+    if (r.group !== g) { g = r.group; html += `<h2 style="margin-top:14px">${groupNames[g] || g} <span class="muted" style="text-transform:none">(${r.mode})</span></h2>`; }
+    html += `<div class="row" data-row="${r.id}"><span class="lit" style="width:10px;height:10px;border-radius:5px;background:#333;display:inline-block"></span>
+      <span style="width:190px">${esc(r.name)}</span>
+      <input data-lk="${r.id}" value="${esc(r.lightkey)}" placeholder="name in Lightkey" style="flex:1;min-width:220px">
+      <button class="b" data-test="${r.id}">Test</button></div>`;
+  }
+  $('#setup-rows').innerHTML = html;
+}
+async function testCue(id) {
+  const input = document.querySelector(`[data-lk="${id}"]`);
+  const r = await (await fetch('/api/setup/test', {method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({cue: id, text: input.value})})).json();
+  $('#setup-msg').textContent = r.error || ('sent ' + (r.sent || []).join(', '));
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-test]'); if (b) testCue(b.dataset.test); });
+$('#setup-walk').onclick = async () => {
+  for (const r of setupRows) {
+    const row = document.querySelector(`[data-row="${r.id}"]`); row.style.background = '#2a2f3d';
+    await testCue(r.id); await new Promise(res => setTimeout(res, 2000)); row.style.background = '';
+  }
+  $('#setup-msg').textContent = 'Walk-through done.';
+};
+$('#setup-save').onclick = async () => {
+  const lightkey = {};
+  document.querySelectorAll('[data-lk]').forEach(i => lightkey[i.dataset.lk] = i.value);
+  const body = {lightkey};
+  if (window.resPick) body.resolume = window.resPick();
+  const r = await (await fetch('/api/setup/save', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})).json();
+  $('#setup-msg').textContent = r.error || `Saved to ${r.saved}. In use now.`;
+};
+$('#res-read').onclick = async () => {
+  const r = await fetch('/api/resolume/layers'); const j = await r.json();
+  if (j.error) { $('#res-msg').textContent = j.error; return; }
+  const layers = j.layers; $('#res-msg').textContent = `${layers.length} layers found.`;
+  const opt = (sel) => '<option value="">-</option>' + layers.map(l => `<option value="${l.index}" ${l.index === sel ? 'selected' : ''}>${l.index}: ${esc(l.name)}</option>`).join('');
+  const guess = (words) => (layers.find(l => words.some(w => l.name.toLowerCase().includes(w))) || {}).index;
+  $('#res-pick').innerHTML = `<div class="row"><label>Backgrounds layer</label><select id="rp-bg">${opt(guess(['bg', 'back']) || 1)}</select>
+    <label>Top layer</label><select id="rp-top">${opt(guess(['top', 'blind', 'fx hit']) || layers.length)}</select></div><div id="rp-clips"></div>
+    <p class="muted">Backgrounds go from gentle (first clip) to peak (last clip). Then Save on the Lightkey card above saves both.</p>`;
+  const clipsOf = i => ((layers.find(l => String(l.index) === String(i)) || {}).clips || []).filter(c => !c.empty);
+  const fillTop = () => {
+    const cs = clipsOf($('#rp-top').value);
+    const o = (w) => '<option value="">-</option>' + cs.map(c => `<option value="${c.index}" ${c.name.toLowerCase().includes(w) ? 'selected' : ''}>${c.index}: ${esc(c.name)}</option>`).join('');
+    $('#rp-clips').innerHTML = `<div class="row"><label>Blinder clip</label><select id="rp-blinder">${o('blind')}</select>
+      <label>Strobe blinder</label><select id="rp-strobe">${o('strob')}</select><label>Blackout</label><select id="rp-blackout">${o('black')}</select></div>
+      <div class="muted">Background clips: ${clipsOf($('#rp-bg').value).map(c => esc(c.name)).join(' → ') || 'none'}</div>`;
+  };
+  $('#rp-top').onchange = fillTop; $('#rp-bg').onchange = fillTop; fillTop();
+  window.resPick = () => ({bg_layer: +$('#rp-bg').value || null, top_layer: +$('#rp-top').value || null,
+    top: {blinder: +$('#rp-blinder').value || null, strobe: +$('#rp-strobe').value || null, blackout: +$('#rp-blackout').value || null}});
 };
 
 // ---------------- updates

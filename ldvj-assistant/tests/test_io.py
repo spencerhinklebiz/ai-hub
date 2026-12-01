@@ -28,6 +28,7 @@ def test_osc_reaches_resolume(profile):
 
 
 def test_router_release_sends_note_off(profile):
+    profile.outputs["lightkey"] = {"via": "midi"}
     r = Router(profile, dry_run=True)
     r.release(profile.cue("chase_fast"), "x")        # a piano chase: let go
     assert r.log[0]["sent"] == ["MIDI note_off ch4 note 38 vel 0"]

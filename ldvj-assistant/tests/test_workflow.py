@@ -95,6 +95,7 @@ def test_fx_fades_in_and_out(profile):
 
 
 def test_toggle_groups_press_again_to_turn_off(profile):
+    profile.outputs["lightkey"] = {"via": "midi"}        # (the MIDI route; OSC uses activate/deactivate)
     r = Router(profile, dry_run=True)
     r.release(profile.cue("move_fan"))                      # toggle group: press it again
     assert r.log[0]["sent"] == ["MIDI note_on ch3 note 38 vel 127"]

@@ -1,5 +1,19 @@
 # What's new
 
+## v0.9.0
+- **Lightkey by name, no MIDI-learn.** The assistant drives Lightkey over OSC with each cue's name (`/live/*/cue/<Name>/activate` and `/deactivate`). Turn it on in Lightkey: Settings → External Control → Enable OSC.
+- **No more guessing toggle state.** Every switch is an explicit on or off, so it doesn't matter whether a toggle was already lit.
+- **Setup tab: the assistant makes its own assignments.**
+  - For each Lightkey cue, type the name or paste the address copied from Lightkey, then press **Test** to light it on the rig.
+  - **Test all** walks through every cue, one by one.
+  - **Read from Resolume** pulls your real layers and clip names (turn on Preferences → Webserver). You pick the backgrounds layer and the blinder, strobe and blackout clips.
+  - **Save** writes everything to `profiles/my-rig.yaml` and it's in use straight away.
+- **Live state.**
+  - Lightkey: if it sends MIDI feedback to the "LDVJ Assistant Feedback" port (External Control → Send Feedback To), the assistant follows what's really lit, including cues you press by hand.
+  - Resolume: shows which clip is playing on each layer.
+- **Two-way OSC.** Anything that sends OSC can drive the assistant on UDP 9000 (`/ldvj/drop_now`, `/ldvj/build_now`, `/ldvj/one`, `/ldvj/nudge 5`, `/ldvj/new_song`, …). It can also send its status (bpm, position, section, countdown, song) every beat.
+- **Lightkey's beat follows ours:** tempo and the ONE, over OSC.
+
 ## v0.8.0
 - **Your Lightkey show file, as wired:**
   - Colour looks and the five dimmer groups (Stage, Blinders, Floods, Washes, Movers) are toggles. Each dimmer group has a baseline fade and a beat-synced party mode. The assistant presses only the new cue, since Lightkey turns the old one off.

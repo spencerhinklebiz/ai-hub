@@ -11,11 +11,14 @@ from pathlib import Path
 from aiohttp import WSMsgType, web
 
 from . import updater
+from .connect import resolume_cues_from_layers, save_assignments
 from .engine import Engine
+from .outputs import lightkey_address, parse_lightkey_address
 from .timecoder import export_csv, export_midi, load_audio, timecode
 
 log = logging.getLogger("ldvj.server")
 WEB = Path(__file__).parent / "web"
+MY_RIG = Path(__file__).resolve().parent.parent / "profiles" / "my-rig.yaml"
 
 
 def make_app(engine: Engine) -> web.Application:
@@ -134,6 +137,74 @@ def make_app(engine: Engine) -> web.Application:
         asyncio.get_running_loop().call_later(1.0, relaunch)
         return web.json_response({**res, "restarting": True})
 
+    # ---- Setup: the assistant makes (and tests) its own assignments
+    def _setup_rows():
+        prof = engine.profile
+        rows = []
+        for c in prof.cues:
+            if not c.group.startswith("lk_"):
+                continue
+            lk = c.lightkey or {}
+            rows.append({"id": c.id, "name": c.name, "group": c.group, "mode": prof.group_mode(c.group),
+                         "lightkey": lk.get("cue") or lk.get("palette") or "", "page": lk.get("page", "*"),
+                         "address": lightkey_address(lk, "activate") if lk else ""})
+        return rows
+
+    async def setup_get(_):
+        lk = engine.profile.outputs.get("lightkey") or {}
+        return web.json_response({"via": lk.get("via", "osc"), "rows": _setup_rows(),
+                                  "profile": str(engine.profile_path or "")})
+
+    async def setup_test(request):
+        body = await request.json()
+        cue = engine.profile.cue(body.get("cue", ""))
+        if cue is None:
+            return web.json_response({"error": "no such cue"}, status=400)
+        trial = parse_lightkey_address(body.get("text", "")) if body.get("text") is not None else None
+        saved = cue.lightkey
+        if trial:
+            cue.lightkey = trial
+        engine.router.fire(cue, "setup test")
+        sent = engine.router.log[0]["sent"]
+
+        def let_go():
+            engine.router.release(cue, "setup test")
+            cue.lightkey = saved
+        asyncio.get_running_loop().call_later(float(body.get("seconds", 1.5)), let_go)
+        return web.json_response({"sent": sent})
+
+    async def setup_save(request):
+        body = await request.json()
+        assign = {cid: parse_lightkey_address(text) for cid, text in (body.get("lightkey") or {}).items()}
+        res = None
+        r = body.get("resolume")
+        if r:
+            try:
+                layers = await asyncio.get_running_loop().run_in_executor(None, engine.resolume.layers)
+            except Exception as e:
+                return web.json_response({"error": f"couldn't read Resolume: {e}"}, status=400)
+            res = resolume_cues_from_layers(layers, r.get("bg_layer"), {k: v for k, v in (r.get("top") or {}).items() if v},
+                                            r.get("top_layer"))
+        src = Path(engine.profile_path) if engine.profile_path else MY_RIG.parent / "default.yaml"
+        out = save_assignments(src, MY_RIG, assign, res)
+        engine.reload_profile(out)
+        return web.json_response({"saved": str(out), "rows": _setup_rows()})
+
+    async def resolume_layers(_):
+        if engine.resolume is None:
+            return web.json_response({"error": "Resolume's API isn't set up in the profile (outputs: resolume_api)"},
+                                     status=400)
+        try:
+            layers = await asyncio.get_running_loop().run_in_executor(None, engine.resolume.layers)
+        except Exception as e:
+            return web.json_response({"error": f"couldn't reach Resolume ({e}). In Resolume: Preferences > "
+                                               "Webserver, turn on the webserver (port 8080)."}, status=400)
+        return web.json_response({"layers": layers})
+
+    app.router.add_get("/api/setup", setup_get)
+    app.router.add_post("/api/setup/test", setup_test)
+    app.router.add_post("/api/setup/save", setup_save)
+    app.router.add_get("/api/resolume/layers", resolume_layers)
     app.router.add_get("/api/update/check", update_check)
     app.router.add_post("/api/update/token", update_token)
     app.router.add_post("/api/update/install", update_install)

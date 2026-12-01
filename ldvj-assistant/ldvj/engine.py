@@ -13,6 +13,7 @@ from pathlib import Path
 from . import __version__
 from .analysis import LiveAnalyzer
 from .clock import BeatClock, countdown
+from .connect import FeedbackState, OscInput, ResolumeAPI, playing_now
 from .director import Act, Director, Settings
 from .link import LinkSync
 from .outputs import MidiWatcher, Router, list_midi_ports
@@ -41,7 +42,8 @@ def save_settings(changes: dict) -> None:
 class Engine:
     def __init__(self, profile: Profile, mode: str = "headliner", dry_run: bool = False,
                  link_mode: str = "off", set_minutes: float = 60.0, center_bpm: float = 128.0,
-                 audio_device=None, demo: str | None = None, meter: str | int | None = None):
+                 audio_device=None, demo: str | None = None, meter: str | int | None = None,
+                 profile_path: str | None = None):
         self.profile = profile
         self.lock = threading.RLock()
         self.clock = BeatClock(bpm=center_bpm, anchor=time.monotonic(), phrase_bars=profile.phrase_bars)
@@ -58,6 +60,16 @@ class Engine:
                              else saved.get("audio_device", profile.inputs.get("audio_device")))
         self.audio_channels = saved.get("audio_channels")       # [first, second] (1-based) or None
         self._demo_on = False
+        self.profile_path = profile_path
+        self.osc_in = None
+        self.feedback = FeedbackState(profile)
+        self._feedback_port = None
+        self.feedback_status = "off"
+        ra = profile.outputs.get("resolume_api")
+        self.resolume = ResolumeAPI(ra.get("host", "127.0.0.1"), int(ra.get("port", 8080))) if ra else None
+        self.resolume_status = "off" if not ra else "not reached yet"
+        self.resolume_playing: dict[int, str] = {}
+        self._lk_bpm_sent = 0.0
         self.demo = demo
         self.analyzer: LiveAnalyzer | None = None
         self.audio_status = "not started"
@@ -83,11 +95,26 @@ class Engine:
         self._threads.append(t)
         names = list(self.profile.inputs.get("midi_in") or [])
         self.watcher = MidiWatcher(names, self._on_midi)
-        asyncio.get_running_loop().create_task(self._beat_loop())
+        loop = asyncio.get_running_loop()
+        loop.create_task(self._beat_loop())
+        # two-way: OSC commands in, Lightkey's MIDI feedback in, Resolume's state in
+        port = self.profile.inputs.get("osc_port", 9000)
+        if port and not self.router.dry_run:
+            self.osc_in = OscInput(int(port), lambda c: loop.call_soon_threadsafe(self.command, c))
+        self._open_feedback()
+        if self.resolume is not None and not self.router.dry_run:
+            loop.create_task(self._resolume_loop())
 
     def stop(self) -> None:
         self.running = False
         self._stop_audio()
+        if self.osc_in:
+            self.osc_in.close()
+        if self._feedback_port is not None:
+            try:
+                self._feedback_port.close()
+            except Exception:
+                pass
         if self.watcher:
             self.watcher.close()
         self.router.close()
@@ -122,6 +149,88 @@ class Engine:
             self.audio_status = f"listening: {info['name']} (in {ch_txt}) @ {sr} Hz"
         except Exception as e:
             self.audio_status = f"audio input failed: {e}"
+
+    # ------------------------------------------------------------ connections
+    def _open_feedback(self) -> None:
+        """A MIDI port Lightkey can send its cue feedback to ("Send Feedback To")."""
+        name = self.profile.inputs.get("lightkey_feedback", "LDVJ Assistant Feedback")
+        if not name or self.router.dry_run:
+            return
+        try:
+            import mido
+            existing = next((n for n in mido.get_input_names() if name.lower() in n.lower()), None)
+            cb = lambda m: self._on_feedback(m.dict())  # noqa: E731
+            self._feedback_port = (mido.open_input(existing, callback=cb) if existing
+                                   else mido.open_input(name, virtual=True, callback=cb))
+            self.feedback_status = f"waiting for Lightkey on '{name}'"
+        except Exception as e:
+            self.feedback_status = f"unavailable ({e})"
+
+    def _on_feedback(self, msg: dict) -> None:
+        """Lightkey says a cue went on or off: keep our picture of the rig true."""
+        res = self.feedback.handle(msg)
+        if res is None:
+            return
+        cue_id, on = res
+        self.feedback_status = "Lightkey feedback: live"
+        cue = self.profile.cue(cue_id)
+        d = self.director
+        with self.lock:
+            beat = round(self.clock.beat_at(time.monotonic()))
+            mode = self.profile.group_mode(cue.group)
+            if mode in ("look", "layer"):
+                cur = d.active.get(cue.group)
+                if on:
+                    d.active[cue.group] = (cue, beat)
+                elif cur and cur[0].id == cue_id:
+                    del d.active[cue.group]
+            if d.mode == "copilot":
+                d.note_user_cue(cue, on, beat)
+
+    async def _resolume_loop(self) -> None:
+        loop = asyncio.get_running_loop()
+        while self.running:
+            try:
+                layers = await loop.run_in_executor(None, self.resolume.layers)
+                self.resolume_playing = playing_now(layers)
+                self.resolume_status = "connected"
+            except Exception as e:
+                self.resolume_status = f"not reachable ({type(e).__name__}); turn on Preferences > Webserver"
+            await asyncio.sleep(2.0)
+
+    def _send_status(self, pos) -> None:
+        """Beat-by-beat status for Companion / TouchOSC / anything listening (outputs.osc.status)."""
+        st = self._struct()
+        d = self.director
+        drop_beat, conf = d.drop_target(st)
+        cd = countdown(drop_beat - pos.beat, self.clock.beats_per_bar) if drop_beat and drop_beat > pos.beat else ""
+        song = f"song {st.song_number}" + (f" · {st.key}" if st.key else "") if st.song_active else "no song"
+        for addr, val in (("/ldvj/status/bpm", float(round(self.clock.bpm, 2))), ("/ldvj/status/position", pos.label()),
+                          ("/ldvj/status/section", st.section), ("/ldvj/status/countdown", cd),
+                          ("/ldvj/status/song", song)):
+            self.router.send_raw_osc("status", addr, val)
+
+    def _lightkey_beat(self, pos) -> None:
+        """Keep Lightkey's own beat engine on our tempo and ONE (outputs.lightkey.sync_beat)."""
+        lk = self.profile.outputs.get("lightkey") or {}
+        if not lk.get("sync_beat", True) or "lightkey" not in self.router.osc:
+            return
+        if abs(self.clock.bpm - self._lk_bpm_sent) > 0.1:
+            self.router.send_raw_osc("lightkey", "/beat/tempo", float(round(self.clock.bpm, 2)))
+            self._lk_bpm_sent = self.clock.bpm
+        if pos.is_phrase_start and self._struct().song_active:
+            self.router.send_raw_osc("lightkey", "/beat/syncDownbeat")
+
+    def reload_profile(self, path) -> None:
+        """Use a newly saved rig (Setup tab) without restarting the show."""
+        from .profile import load_profile
+        new = load_profile(path)
+        with self.lock:
+            self.profile = new
+            self.director.profile = new
+            self.router.profile = new
+            self.feedback = FeedbackState(new)
+            self.profile_path = str(path)
 
     def _stop_audio(self) -> None:
         if self._stream is not None:
@@ -250,7 +359,10 @@ class Engine:
                     # after a stall only catch up the last beat; never machine-gun old cues
                     for beat in range(max(self.last_beat + 1, b), b + 1):
                         struct = self._struct()
-                        self.apply(self.director.on_beat(self.clock.position(beat), struct, now))
+                        pos = self.clock.position(beat)
+                        self.apply(self.director.on_beat(pos, struct, now))
+                        self._send_status(pos)
+                        self._lightkey_beat(pos)
                     self.last_beat = b
             await asyncio.sleep(0.002)
 
@@ -507,6 +619,15 @@ class Engine:
                 if d.mode == "copilot" else [],
                 "link": self.link.info(),
                 "midi": {"out": self.router.midi_status, "in": self.watcher.status if self.watcher else []},
+                "connections": {
+                    "lightkey": ("OSC by name" if (self.profile.outputs.get("lightkey") or {}).get("via", "osc") == "osc"
+                                 else "MIDI notes"),
+                    "lightkey_feedback": self.feedback_status,
+                    "lit": sorted(k for k, v in self.feedback.lit.items() if v),
+                    "resolume": self.resolume_status,
+                    "resolume_playing": {str(k): v for k, v in self.resolume_playing.items()},
+                    "osc_in": self.osc_in.status if self.osc_in else "off",
+                },
                 "log": list(self.router.log)[:14],
                 "events": self.events_log[:12],
                 "latency_ms": round(self.latency * 1000),

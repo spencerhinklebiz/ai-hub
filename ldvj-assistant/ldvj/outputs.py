@@ -37,6 +37,34 @@ def _find_port(names: list[str], want: str) -> str | None:
     return next((n for n in names if want_l in n.lower()), None)
 
 
+def osc_name(name: str) -> str:
+    return "/".join(part.strip().replace(" ", "_") for part in str(name).split("/"))
+
+
+def lightkey_address(lk: dict, action: str) -> str:
+    """The OSC address of a Lightkey cue (or palette preset) for an action."""
+    if lk.get("palette"):
+        return f"/palette/{osc_name(lk['palette'])}/{action}"
+    return f"/live/{osc_name(lk.get('page', '*'))}/cue/{osc_name(lk['cue'])}/{action}"
+
+
+def parse_lightkey_address(text: str) -> dict | None:
+    """Accept a cue name, or an address pasted from Lightkey's External Control > Copy OSC Address."""
+    text = (text or "").strip()
+    if not text:
+        return None
+    if text.startswith("/live/"):
+        parts = text.split("/")
+        # /live/<page>/cue/<cue>/<action>  or  /live/<page>/frame/<n>/cue/<cue>/<action>
+        if "cue" in parts:
+            i = parts.index("cue")
+            return {"page": parts[2], "cue": parts[i + 1].replace("_", " ")}
+    if text.startswith("/palette/"):
+        path = text[len("/palette/"):].rsplit("/", 1)[0] if text.count("/") > 2 else text[len("/palette/"):]
+        return {"palette": path.replace("_", " ")}
+    return {"page": "*", "cue": text}
+
+
 class Router:
     """Sends cue on/off actions to MIDI and OSC, and keeps a short log."""
 
@@ -124,9 +152,24 @@ class Router:
             desc = f"? {action}"
         return desc
 
+    # ---- Lightkey by name (OSC) ------------------------------------------
+    def lightkey_by_osc(self, cue: Cue) -> bool:
+        lk = self.profile.outputs.get("lightkey") or {}
+        return bool(cue.lightkey and cue.lightkey.get("cue")) and lk.get("via", "osc") == "osc"
+
+    def lightkey_send(self, cue: Cue, on: bool) -> str:
+        """/live/<page>/cue/<Cue_Name>/activate|deactivate: explicit on and off, so the assistant
+        never has to know whether a Lightkey toggle is lit."""
+        addr = lightkey_address(cue.lightkey, "activate" if on else "deactivate")
+        client = self.osc.get("lightkey")
+        if client is not None:
+            fade = cue.lightkey.get("fade")
+            client.send_message(addr, [float(fade)] if fade is not None else [])
+        return f"OSC lightkey {addr}"
+
     def fire(self, cue: Cue, why: str = "") -> None:
         with self.lock:
-            sent = [self.send_action(a) for a in cue.on]
+            sent = [self.lightkey_send(cue, True)] if self.lightkey_by_osc(cue) else [self.send_action(a) for a in cue.on]
             self.log.appendleft({"t": time.time(), "cue": cue.id, "name": cue.name, "kind": "on",
                                  "why": why, "sent": sent})
         if cue.pulse_beats:
@@ -137,7 +180,9 @@ class Router:
 
     def release(self, cue: Cue, why: str = "") -> None:
         with self.lock:
-            if cue.off:
+            if self.lightkey_by_osc(cue):
+                sent = [self.lightkey_send(cue, False)]
+            elif cue.off:
                 sent = [self.send_action(a) for a in cue.off]
             else:
                 # default release: note-offs for note cues, the off value for piano-mode clips
@@ -172,7 +217,10 @@ class Router:
     def send_raw_osc(self, target: str, address: str, *args) -> None:
         client = self.osc.get(target)
         if client is not None:
-            client.send_message(address, list(args) if len(args) != 1 else args[0])
+            try:
+                client.send_message(address, list(args) if len(args) != 1 else args[0])
+            except OSError:
+                pass        # nobody listening is fine
 
 
 class MidiWatcher:

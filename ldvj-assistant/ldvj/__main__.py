@@ -60,7 +60,8 @@ def main(argv=None) -> None:
         from .server import make_app
         engine = Engine(profile, mode=args.mode, dry_run=args.dry_run, link_mode=args.link,
                         set_minutes=args.set_minutes, center_bpm=args.bpm,
-                        audio_device=args.audio_device, demo=args.demo, meter=args.meter)
+                        audio_device=args.audio_device, demo=args.demo, meter=args.meter,
+                        profile_path=args.profile)
         print(f"\n  LD/VJ Assistant: open http://localhost:{args.port}\n")
         web.run_app(make_app(engine), host=args.host, port=args.port, print=None)
 
