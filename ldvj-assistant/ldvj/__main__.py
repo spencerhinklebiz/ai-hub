@@ -13,7 +13,9 @@ import json
 import logging
 from pathlib import Path
 
-DEFAULT_PROFILE = Path(__file__).resolve().parent.parent / "profiles" / "default.yaml"
+PROFILES = Path(__file__).resolve().parent.parent / "profiles"
+# your own rig lives in profiles/my-rig.yaml: updates never ship that file, so it survives them
+DEFAULT_PROFILE = PROFILES / "my-rig.yaml" if (PROFILES / "my-rig.yaml").exists() else PROFILES / "default.yaml"
 
 
 def main(argv=None) -> None:

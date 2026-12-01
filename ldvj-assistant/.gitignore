@@ -5,3 +5,4 @@ __pycache__/
 .ruff_cache/
 *.cues.mid
 *.cues.csv
+profiles/my-rig.yaml

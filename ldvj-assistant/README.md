@@ -133,3 +133,13 @@ The tests use generated dance tracks with a known grid (`ldvj/synth.py`). They c
 - **Real music.** Everything has been tested on generated tracks. Real mixes, long DJ blends, half-time sections and genres without four-on-the-floor kicks will need tuning (the thresholds in `analysis.py`).
 - **Real ports.** The virtual MIDI port, CoreMIDI controllers and Link with real peers were not tested on a Mac. Run `python -m ldvj ports` first to check them.
 - **Lightkey's side.** How Lightkey releases a cue (note-off or toggle) depends on how you set up each cue. If a cue doesn't release, add an explicit `off:` to it in the profile.
+
+## Updating
+
+Your own settings go in `profiles/my-rig.yaml`. To make it, copy `profiles/default.yaml` and rename the copy. The assistant uses `my-rig.yaml` automatically when it's there, and updates never include that file, so they can't overwrite your edits.
+
+To update:
+1. Unzip the new `ldvj-assistant.zip`.
+2. Copy `profiles/my-rig.yaml` from your old folder into the new folder's `profiles` folder.
+3. Optional: also copy the hidden `.venv` folder (press Cmd+Shift+. in Finder to show it). That skips the setup on the first launch.
+4. Delete the old folder.
