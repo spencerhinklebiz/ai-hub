@@ -45,8 +45,12 @@ def test_called_drop_fires_on_the_beat_with_a_breath_first(profile):
     d.request_drop(64, 5)
     acts = run_beats(d, clock, StructureState(section=BUILD), range(56, 66))
     on = [(a.beat, a.cue.id) for a in acts if a.kind == "on"]
-    assert (63, "blackout") in on
-    assert (64, "drop_all") in on and (64, "blinder_hit") in on
+    assert (63, "lk_blackout") in on and (63, "res_blackout") in on      # the breath: lights and video
+    assert (64, "big_look") in on and (64, "lk_blinders") in on and (64, "res_blinder") in on
+    # strobe blinder through the last two bars, let go on the drop
+    assert (56, "res_strobe") in on and (56, "lk_strobe") in on
+    off = [(a.beat, a.cue.id) for a in acts if a.kind == "off"]
+    assert (64, "res_strobe") in off
     # the drop was heard right after: no double fire
     assert d.on_drop_detected(64, StructureState(section=BUILD), 0) == []
 
@@ -71,7 +75,7 @@ def test_copilot_safety_net(profile):
     assert any(a.cue.has("drop") for a in acts)
     # the person fired their own drop cue: hands off
     d2 = Director(profile, clock, "copilot")
-    d2.note_user_cue(profile.cue("drop_full"), True, 64)
+    d2.note_user_cue(profile.cue("chase_drop"), True, 64)
     assert d2.on_drop_detected(64, st, 0) == []
     d3 = Director(profile, clock, "copilot", Settings(copilot_safety="warn"))
     assert d3.on_drop_detected(64, st, 0) == []
@@ -81,11 +85,11 @@ def test_copilot_safety_net(profile):
 def test_copilot_flags_stale_cues_and_autoculls(profile):
     clock = BeatClock(128, anchor=0.0)
     d = Director(profile, clock, "copilot", Settings(copilot_autocull=True))
-    d.note_user_cue(profile.cue("build_strobe"), True, 40)
-    d.note_user_cue(profile.cue("strobe_hit"), True, 40)
+    d.note_user_cue(profile.cue("chase_build"), True, 40)
+    d.note_user_cue(profile.cue("res_blinder"), True, 40)
     acts = run_beats(d, clock, StructureState(section=GROOVE), range(60, 65))
     culled = {a.cue.id for a in acts if a.kind == "off"}
-    assert {"build_strobe", "strobe_hit"} <= culled
+    assert {"chase_build", "res_blinder"} <= culled
     assert not d.user_open
 
 

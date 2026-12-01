@@ -119,33 +119,50 @@ class Director:
         return self.mode != "opener" or cue.zone == "core"
 
     # --------------------------------------------------------------- choosing
-    def pick(self, group: str, tag: str, target: int, cap: int | None = None) -> Cue | None:
+    def pick(self, group: str, tag: str, target: int, cap: int | None = None,
+             change: bool = False) -> Cue | None:
         cap = self.mode_max() if cap is None else cap
         cands = [c for c in self.profile.cues
                  if c.group == group and c.has(tag) and self.zone_ok(c) and c.energy <= cap]
         if not cands:
             return None
-        best_e = max((c.energy for c in cands if c.energy <= target), default=min(c.energy for c in cands))
+        fitting = [c.energy for c in cands if c.energy <= target]
+        if not fitting and self.profile.group_mode(group) == "layer":
+            return None                  # a layer only comes up when it fits the moment
+        best_e = max(fitting, default=min(c.energy for c in cands))
         pool = [c for c in cands if c.energy == best_e]
+        current = self.active.get(group)
+        if change and current and all(c.id == current[0].id for c in pool):
+            # a new section should look new: step down to another fitting cue rather than stay put
+            others = [c for c in cands if c.id != current[0].id and c.energy <= max(best_e, 1)]
+            if others:
+                e2 = max(c.energy for c in others)
+                pool = [c for c in others if c.energy == e2]
         recent = self.recent.get(group, [])
         fresh = [c for c in pool if c.id not in recent[-2:]] or pool
-        current = self.active.get(group)
         if current and len(fresh) > 1:
             fresh = [c for c in fresh if c.id != current[0].id] or fresh
         return self.rng.choice(fresh)
 
-    def _look(self, tag: str | tuple, target: int, beat: int, why: str, cap: int | None = None) -> list[Act]:
+    def _look(self, tag: str | tuple, target: int, beat: int, why: str, cap: int | None = None,
+              change: bool = False) -> list[Act]:
         acts = []
         tags = (tag,) if isinstance(tag, str) else tag      # first tag that has cues in the group wins
         for group in self.profile.groups():
-            if group == "accent":
+            mode = self.profile.group_mode(group)
+            if mode in ("accent", "manual"):
                 continue
             cue = None
             for tg in tags:
-                cue = self.pick(group, tg, target, cap)
+                cue = self.pick(group, tg, target, cap, change)
                 if cue is not None:
                     break
             if cue is None:
+                # a layer (chase over the base, big look, FX) that doesn't fit any more lets go
+                cur = self.active.get(group)
+                if mode == "layer" and cur:
+                    acts.append(Act("off", cur[0], f"{why}: layer down", beat))
+                    del self.active[group]
                 continue
             acts += self._activate(cue, beat, why)
         return acts
@@ -163,14 +180,27 @@ class Director:
         self.recent[cue.group] = self.recent[cue.group][-6:]
         return acts
 
-    def _accent(self, tag: str, size: int, beat: int, why: str, hold: int | None = None) -> list[Act]:
-        cands = [c for c in self.profile.cues if c.has(tag) and self.zone_ok(c) and c.energy <= max(size, 1)]
-        if not cands:
-            return []
-        cue = max(cands, key=lambda c: c.energy)
-        rel = None if hold == 0 else beat + (hold or cue.hold_beats or 1)
-        self.accents.append((cue, rel))
-        return [Act("on", cue, why, beat)]
+    def _accent(self, tag: str, size: int, beat: int, why: str, hold: int | None = None,
+                until: int | None = None) -> list[Act]:
+        """Fire the biggest fitting cue with this tag in each group (lights and video together).
+        hold=0 keeps it up until released; until=beat releases it on that beat."""
+        acts = []
+        held = {c.id for c, _ in self.accents}
+        for group in self.profile.groups():
+            if self.profile.group_mode(group) == "manual":
+                continue
+            cands = [c for c in self.profile.cues if c.group == group and c.has(tag)
+                     and self.zone_ok(c) and c.energy <= max(size, 1) and c.id not in held]
+            if not cands:
+                continue
+            cue = max(cands, key=lambda c: c.energy)
+            if until is not None:
+                rel = until
+            else:
+                rel = None if hold == 0 else beat + (hold or cue.hold_beats or 1)
+            self.accents.append((cue, rel))
+            acts.append(Act("on", cue, why, beat))
+        return acts
 
     # ---------------------------------------------------------------- steering
     def request_drop(self, beat: int | None, size: int | None) -> None:
@@ -243,9 +273,9 @@ class Director:
         if sec == INTRO:
             acts += self._intro_look(pos, struct, "intro: safe look")
         elif sec == BREAKDOWN:
-            acts += self._look("breakdown", max(1, min(2, ceiling - 1)), pos.beat, "breakdown")
+            acts += self._look("breakdown", max(1, min(2, ceiling - 1)), pos.beat, "breakdown", change=True)
         elif sec == BUILD:
-            acts += self._look("build", min(ceiling, 4), pos.beat, "build starts")
+            acts += self._look("build", min(ceiling, 4), pos.beat, "build starts", change=True)
         elif sec == GROOVE and struct.section == GROOVE and self.last_look_bar != pos.bar:
             acts += self._look("groove", self._groove_target(struct, ceiling), pos.beat, "groove back")
         self.last_look_bar = pos.bar
@@ -288,6 +318,9 @@ class Director:
         # fire a predicted drop on the beat only when the grid is trustworthy; otherwise wait to hear it
         sure = conf >= self.settings.prefire_confidence and struct.grid_conf >= 0.4
         if drop_beat is not None and (sure or self.steer.drop_beat is not None):
+            # strobe blinder through the last two bars of the build, let go on the drop
+            if pos.beat == drop_beat - 2 * self.clock.beats_per_bar and size >= 3:
+                acts += self._accent("build_strobe", size, pos.beat, "build strobe", until=drop_beat)
             # blackout on the last beat before a big drop
             if pos.beat == drop_beat - 1 and size >= 4:
                 acts += self._accent("pre_drop", size, pos.beat, "breath before the drop")
@@ -364,7 +397,7 @@ class Director:
                 out.append((cue, "build cue still up after the drop"))
             elif cue.has("drop") and struct.section in (BREAKDOWN, BUILD):
                 out.append((cue, "drop cue still up in the breakdown"))
-            elif cue.group == "accent" and age_bars >= 2:
+            elif self.profile.group_mode(cue.group) == "accent" and age_bars >= 2:
                 out.append((cue, "accent held too long"))
             elif not cue.exclusive and age_bars >= self.settings.cull_after_bars:
                 out.append((cue, f"layered effect open {age_bars:.0f} bars"))
@@ -394,7 +427,7 @@ class Director:
 
     # ------------------------------------------------------------------- manual
     def fire_manual(self, cue: Cue, beat: int) -> list[Act]:
-        if cue.group == "accent" or not cue.exclusive:
+        if self.profile.group_mode(cue.group) == "accent" or not cue.exclusive:
             return self._accent_cue(cue, beat)
         return self._activate(cue, beat, "manual")
 
@@ -404,14 +437,11 @@ class Director:
 
     def set_blackout(self, on: bool, beat: int) -> list[Act]:
         self.steer.blackout = on
-        cue = next((c for c in self.profile.cues if c.has("blackout")), None)
-        if cue is None:
-            return []
         if on:
-            self.accents.append((cue, None))
-            return [Act("on", cue, "blackout", beat)]
-        self.accents = [(c, r) for c, r in self.accents if c.id != cue.id]
-        return [Act("off", cue, "blackout off", beat)]
+            return self._accent("blackout", 5, beat, "blackout", hold=0)
+        cues = [c for c, _ in self.accents if c.has("blackout")]
+        self.accents = [(c, r) for c, r in self.accents if not c.has("blackout")]
+        return [Act("off", c, "blackout off", beat) for c in cues]
 
     def cull_all(self, beat: int) -> list[Act]:
         acts = [Act("off", c, "cull", beat) for c, _ in self.accents]

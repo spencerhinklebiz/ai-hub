@@ -1,24 +1,58 @@
-# LD/VJ Assistant rig profile
+# LD/VJ Assistant rig profile: layered Lightkey + Resolume workflow
 #
-# Every cue says how big it is (energy 1-5), when it fits (tags), whether the
-# opener may use it (zone: core) or only the headliner (zone: full), and what
-# to send. Lights go to Lightkey over MIDI; video goes to Resolume over OSC.
+# How the assistant drives it
+#   look    something is always up in the group; a new one replaces the old
+#           (Lightkey colour looks, Lightkey base dimmers, Resolume backgrounds)
+#   layer   only up when a cue fits the moment, otherwise released so what's
+#           underneath shows again (Lightkey chases over the base dimmer, big-moment
+#           looks, Resolume's audio-reactive FX layer)
+#   accent  fired for moments and let go on their own (blinders, blackout,
+#           build strobe)
+#   manual  never touched by the assistant; fire it from the cue list (live camera)
 #
-# Lightkey: Preferences > MIDI, pick the "LDVJ Assistant" input, then MIDI-learn
-#   each cue (right-click a cue > MIDI Learn) and fire it from this app's cue
-#   list (the "Fire" buttons) to teach it the note.
-# Resolume Arena: Preferences > OSC, enable OSC input on port 7000.
-# Ableton / Resolume / Lightkey tempo: turn on Ableton Link in each one.
+# Tags say when a cue fits: intro, ambient, breakdown, groove, build, drop,
+#   drop_hit (on the drop), pre_drop (the beat before a big drop),
+#   blackout (the Blackout button), build_strobe (last two bars of a build).
+# energy 1-5 says how big it is; zone core = the opener may use it, full = headliner only.
+#
+# ---------------- Lightkey ----------------
+# Preferences > MIDI: enable the "LDVJ Assistant" input. MIDI-learn each cue by
+# clicking its button in the assistant's cue list. Channels:
+#   ch1 colour looks   ch2 base dimmers   ch3 chases (higher priority than the base)
+#   ch4 big-moment global looks/chases    ch5 global BLINDERS / BLACKOUT / strobe
+# Set BLINDERS, BLACKOUT and the strobe to flash (on while held): the assistant
+# holds the note for as long as the moment lasts.
+# If your Lightkey cues toggle on each press instead of releasing on note-off,
+# set midi_release: toggle below (or `release: toggle` on a single cue's midi action).
+#
+# ---------------- Resolume Arena ----------------
+# Preferences > OSC: OSC input on port 7000. Layers (1 = bottom):
+#   layer 1  backgrounds, clips 1-5 from gentle to biggest
+#   layer 2  live camera of the artist (clip 1)
+#   layer 3  audio-reactive FX layer; the assistant fades its opacity in and out
+#   layer 4  top: clip 1 blinder, clip 2 strobe blinder, clip 3 blackout,
+#            all in piano mode (they play while held)
 
-name: Default rig (Lightkey + Resolume)
+name: Lightkey + Resolume (layered)
 phrase_bars: 8
 meter: auto                       # auto, 4 (also use for 12/8) or 3
 
+groups:
+  lk_color:  {mode: look}
+  lk_dimmer: {mode: look}
+  lk_chase:  {mode: layer}
+  lk_big:    {mode: layer}
+  lk_global: {mode: accent}
+  res_bg:    {mode: look}
+  res_cam:   {mode: manual}
+  res_fx:    {mode: layer}
+  res_top:   {mode: accent}
+
 outputs:
   midi_out: "LDVJ Assistant"      # created as a virtual port (macOS); or the name of an existing port, e.g. "IAC Driver Bus 1"
+  midi_release: note_off          # note_off, or toggle if your Lightkey cues toggle on each press
   osc:
     resolume: {host: 127.0.0.1, port: 7000}
-    lightkey: {host: 127.0.0.1, port: 8000}    # set to the OSC port shown in Lightkey's settings (unused by default cues)
   output_latency_ms: 0            # fire this many ms early to cover downstream latency
 
 inputs:
@@ -28,11 +62,11 @@ inputs:
 # Hardware buttons for the assistant itself (notes on channel 16 by default)
 controls:
   downbeat:      {note: 0,  ch: 16}   # "this is the ONE"
-  one_earlier:   {note: 9,  ch: 16}   # the ONE is really a beat earlier (no need to wait for it)
+  one_earlier:   {note: 9,  ch: 16}   # the ONE is really a beat earlier
   one_later:     {note: 10, ch: 16}   # the ONE is really a beat later
-  phrase:        {note: 1,  ch: 16}   # "this is the top of a phrase"
+  phrase:        {note: 1,  ch: 16}
   tap:           {note: 2,  ch: 16}
-  drop_next:     {note: 3,  ch: 16}   # drop at the next phrase
+  drop_next:     {note: 3,  ch: 16}
   bigger:        {note: 4,  ch: 16}
   smaller:       {note: 5,  ch: 16}
   hold:          {note: 6,  ch: 16}
@@ -40,28 +74,60 @@ controls:
   cull:          {note: 8,  ch: 16}
 
 cues:
-  # ---------------- Lights (Lightkey, MIDI ch 1) ----------------
-  - {id: wash_warm,   name: Ambient wash,        group: lights, energy: 1, zone: core, tags: [intro, breakdown, ambient], on: [{midi: {note: 36, ch: 1}}]}
-  - {id: color_fade,  name: Slow colour fade,    group: lights, energy: 2, zone: core, tags: [intro, groove, breakdown], on: [{midi: {note: 37, ch: 1}}]}
-  - {id: groove_chase,name: Groove chase,        group: lights, energy: 3, zone: core, tags: [groove],             on: [{midi: {note: 38, ch: 1}}]}
-  - {id: mover_pulse, name: Mover pulse,         group: lights, energy: 3, zone: full, tags: [groove],             on: [{midi: {note: 39, ch: 1}}]}
-  - {id: peak_groove, name: Peak groove,         group: lights, energy: 4, zone: full, tags: [groove],             on: [{midi: {note: 45, ch: 1}}]}
-  - {id: build_rise,  name: Build riser,         group: lights, energy: 3, zone: core, tags: [build],              on: [{midi: {note: 40, ch: 1}}]}
-  - {id: build_strobe,name: Build strobe ramp,   group: lights, energy: 4, zone: full, tags: [build],              on: [{midi: {note: 41, ch: 1}}]}
-  - {id: drop_punch,  name: Drop - punchy,       group: lights, energy: 3, zone: core, tags: [drop],               on: [{midi: {note: 42, ch: 1}}]}
-  - {id: drop_full,   name: Drop - full rig,     group: lights, energy: 4, zone: full, tags: [drop],               on: [{midi: {note: 43, ch: 1}}]}
-  - {id: drop_all,    name: Drop - everything,   group: lights, energy: 5, zone: full, tags: [drop],               on: [{midi: {note: 44, ch: 1}}]}
+  # ---------- Lightkey colour looks (ch1) ----------
+  - {id: col_amber,  name: "Colour: amber",       group: lk_color, energy: 1, zone: core, tags: [intro, ambient, breakdown, groove], on: [{midi: {note: 36, ch: 1}}]}
+  - {id: col_blue,   name: "Colour: deep blue",   group: lk_color, energy: 2, zone: core, tags: [intro, breakdown, groove],          on: [{midi: {note: 37, ch: 1}}]}
+  - {id: col_purple, name: "Colour: purple",      group: lk_color, energy: 3, zone: core, tags: [groove, build],                    on: [{midi: {note: 38, ch: 1}}]}
+  - {id: col_cyan,   name: "Colour: cyan",        group: lk_color, energy: 3, zone: core, tags: [groove, drop],                     on: [{midi: {note: 39, ch: 1}}]}
+  - {id: col_red,    name: "Colour: red",         group: lk_color, energy: 4, zone: core, tags: [build, drop, groove],              on: [{midi: {note: 40, ch: 1}}]}
+  - {id: col_white,  name: "Colour: white",       group: lk_color, energy: 5, zone: core, tags: [drop],                             on: [{midi: {note: 41, ch: 1}}]}
 
-  # ---------------- Accents (auto-release) ----------------
-  - {id: strobe_hit,  name: Strobe hit,          group: accent, energy: 3, zone: core, tags: [drop_hit], hold_beats: 2, exclusive: false, on: [{midi: {note: 48, ch: 1}}]}
-  - {id: blinder_hit, name: Blinder hit,         group: accent, energy: 5, zone: full, tags: [drop_hit], hold_beats: 1, exclusive: false, on: [{midi: {note: 49, ch: 1}}]}
-  - {id: blackout,    name: Blackout,            group: accent, energy: 4, zone: core, tags: [blackout, pre_drop], hold_beats: 1, exclusive: false, on: [{midi: {note: 50, ch: 1}}]}
+  # ---------- Lightkey base dimmers (ch2): stay on under the chases ----------
+  - {id: dim_wash,   name: "Dimmer: low wash",    group: lk_dimmer, energy: 1, zone: core, tags: [intro, ambient, breakdown], on: [{midi: {note: 36, ch: 2}}]}
+  - {id: dim_fb,     name: "Dimmer: front + back", group: lk_dimmer, energy: 2, zone: core, tags: [intro, groove, breakdown], on: [{midi: {note: 37, ch: 2}}]}
+  - {id: dim_base,   name: "Dimmer: base on",     group: lk_dimmer, energy: 3, zone: core, tags: [groove, build, drop],      on: [{midi: {note: 38, ch: 2}}]}
+  - {id: dim_full,   name: "Dimmer: full rig",    group: lk_dimmer, energy: 4, zone: full, tags: [groove, drop],             on: [{midi: {note: 39, ch: 2}}]}
 
-  # ---------------- Video (Resolume, OSC) ----------------
-  # Columns: build your Resolume composition so column 1 is gentle and column 6 is the biggest.
-  - {id: vid_ambient, name: "Video: ambient (col 1)", group: video, energy: 1, zone: core, tags: [intro, breakdown, ambient], on: [{osc: {target: resolume, address: /composition/columns/1/connect, args: [1]}}]}
-  - {id: vid_groove,  name: "Video: groove (col 2)",  group: video, energy: 2, zone: core, tags: [groove],             on: [{osc: {target: resolume, address: /composition/columns/2/connect, args: [1]}}]}
-  - {id: vid_groove2, name: "Video: groove+ (col 3)", group: video, energy: 3, zone: core, tags: [groove],             on: [{osc: {target: resolume, address: /composition/columns/3/connect, args: [1]}}]}
-  - {id: vid_build,   name: "Video: build (col 4)",   group: video, energy: 3, zone: core, tags: [build],              on: [{osc: {target: resolume, address: /composition/columns/4/connect, args: [1]}}]}
-  - {id: vid_drop,    name: "Video: drop (col 5)",    group: video, energy: 4, zone: core, tags: [drop],               on: [{osc: {target: resolume, address: /composition/columns/5/connect, args: [1]}}]}
-  - {id: vid_peak,    name: "Video: peak (col 6)",    group: video, energy: 5, zone: full, tags: [drop, groove],       on: [{osc: {target: resolume, address: /composition/columns/6/connect, args: [1]}}]}
+  # ---------- Lightkey chases (ch3): higher priority, pushed over the base ----------
+  - {id: chase_slow,  name: "Chase: slow sweep",  group: lk_chase, energy: 3, zone: core, tags: [groove],        on: [{midi: {note: 36, ch: 3}}]}
+  - {id: chase_pulse, name: "Chase: pulse",       group: lk_chase, energy: 3, zone: core, tags: [groove, build], on: [{midi: {note: 37, ch: 3}}]}
+  - {id: chase_build, name: "Chase: build ramp",  group: lk_chase, energy: 3, zone: core, tags: [build],         on: [{midi: {note: 38, ch: 3}}]}
+  - {id: chase_fast,  name: "Chase: fast",        group: lk_chase, energy: 4, zone: full, tags: [groove, drop],  on: [{midi: {note: 39, ch: 3}}]}
+  - {id: chase_drop,  name: "Chase: drop",        group: lk_chase, energy: 4, zone: core, tags: [drop],          on: [{midi: {note: 40, ch: 3}}]}
+
+  # ---------- Lightkey big-moment globals (ch4) ----------
+  - {id: big_chase,  name: "Global chase (big)",  group: lk_big, energy: 4, zone: full, tags: [drop], on: [{midi: {note: 36, ch: 4}}]}
+  - {id: big_look,   name: "Big moment look",     group: lk_big, energy: 5, zone: full, tags: [drop], on: [{midi: {note: 37, ch: 4}}]}
+
+  # ---------- Lightkey global accents (ch5, set to flash in Lightkey) ----------
+  - {id: lk_blinders, name: "BLINDERS (all on)",  group: lk_global, energy: 4, zone: full, tags: [drop_hit],           hold_beats: 1, exclusive: false, on: [{midi: {note: 36, ch: 5}}]}
+  - {id: lk_blackout, name: "BLACKOUT (all off)", group: lk_global, energy: 4, zone: core, tags: [blackout, pre_drop], hold_beats: 1, exclusive: false, on: [{midi: {note: 37, ch: 5}}]}
+  - {id: lk_strobe,   name: "Global strobe",      group: lk_global, energy: 3, zone: full, tags: [build_strobe],       exclusive: false, on: [{midi: {note: 38, ch: 5}}]}
+
+  # ---------- Resolume backgrounds (layer 1) ----------
+  - {id: bg_1, name: "Background 1 (gentle)", group: res_bg, energy: 1, zone: core, tags: [intro, ambient, breakdown], on: [{osc: {target: resolume, address: /composition/layers/1/clips/1/connect, args: [1]}}]}
+  - {id: bg_2, name: "Background 2",          group: res_bg, energy: 2, zone: core, tags: [intro, groove, breakdown],  on: [{osc: {target: resolume, address: /composition/layers/1/clips/2/connect, args: [1]}}]}
+  - {id: bg_3, name: "Background 3",          group: res_bg, energy: 3, zone: core, tags: [groove, build],             on: [{osc: {target: resolume, address: /composition/layers/1/clips/3/connect, args: [1]}}]}
+  - {id: bg_4, name: "Background 4",          group: res_bg, energy: 4, zone: core, tags: [groove, drop],              on: [{osc: {target: resolume, address: /composition/layers/1/clips/4/connect, args: [1]}}]}
+  - {id: bg_5, name: "Background 5 (peak)",   group: res_bg, energy: 5, zone: full, tags: [drop],                      on: [{osc: {target: resolume, address: /composition/layers/1/clips/5/connect, args: [1]}}]}
+
+  # ---------- Resolume live camera (layer 2): yours to run ----------
+  - id: cam
+    name: "Live camera"
+    group: res_cam
+    energy: 1
+    on:  [{osc: {target: resolume, address: /composition/layers/2/clips/1/connect, args: [1]}}]
+    off: [{osc: {target: resolume, address: /composition/layers/2/clear, args: [1]}}]
+
+  # ---------- Resolume audio-reactive FX (layer 3): faded in for energy, out for breakdowns ----------
+  # To bypass a single effect instead, use e.g. /composition/layers/1/video/effects/<effect>/bypassed with args [0] / off_args [1].
+  - {id: fx_react, name: "Audio-reactive FX", group: res_fx, energy: 3, zone: core, tags: [groove, build, drop],
+     on: [{osc: {target: resolume, address: /composition/layers/3/video/opacity, fade: {from: 0, to: 1, beats: 4}}}]}
+
+  # ---------- Resolume top layer (layer 4, piano mode: 1 while held, 0 to let go) ----------
+  - {id: res_blinder,  name: "Video blinder",        group: res_top, energy: 3, zone: core, tags: [drop_hit], hold_beats: 1, exclusive: false,
+     on: [{osc: {target: resolume, address: /composition/layers/4/clips/1/connect, args: [1], off_args: [0]}}]}
+  - {id: res_strobe,   name: "Video strobe blinder", group: res_top, energy: 3, zone: core, tags: [build_strobe], exclusive: false,
+     on: [{osc: {target: resolume, address: /composition/layers/4/clips/2/connect, args: [1], off_args: [0]}}]}
+  - {id: res_blackout, name: "Video blackout",       group: res_top, energy: 3, zone: core, tags: [blackout, pre_drop], hold_beats: 1, exclusive: false,
+     on: [{osc: {target: resolume, address: /composition/layers/4/clips/3/connect, args: [1], off_args: [0]}}]}

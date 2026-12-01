@@ -35,15 +35,36 @@ Feed it the same audio the crowd hears: a mixer send, the DJ's booth out, or a m
 
 ## Wiring
 
-**Lightkey (lights, MIDI).** On a Mac the assistant creates a virtual MIDI port called **LDVJ Assistant**. In Lightkey, enable that port as a MIDI input. For each cue, use Lightkey's MIDI learn and then click that cue's button in the assistant's **Cues** panel, so Lightkey learns the note. Out of the box, notes 36 to 50 on channel 1 go to the cues in `profiles/default.yaml`.
+The default profile (`profiles/default.yaml`) follows a layered workflow. `profiles/simple.yaml` is the earlier flat version.
 
-**Resolume Arena (video, OSC).** Turn on OSC input on port 7000 (Preferences → OSC). Out of the box, the video cues trigger composition **columns 1 to 6**, from gentle (1) to biggest (6). Build your deck that way, or edit the addresses in the profile.
+**Lightkey (MIDI from the "LDVJ Assistant" port).** Colour and dimmer are separate:
+
+| Channel | What | How the assistant uses it |
+|---|---|---|
+| 1 | Colour looks | Always one up. It changes with the section and the energy. |
+| 2 | Base dimmer looks | Always one up, and it stays on under the chases. |
+| 3 | Chase looks (higher priority) | Pushed over the base when the energy calls for it. Released in breakdowns and intros so the base shows through. |
+| 4 | Big-moment global chase / look | Up for big drops (size 4 or 5), released after the drop's phrase. |
+| 5 | BLINDERS, BLACKOUT, global strobe | Moments: BLINDERS on the drop, BLACKOUT on the beat before a big drop and while the Blackout button is held, the strobe through the last two bars of a build. Set these to flash in Lightkey. |
+
+MIDI-learn each cue in Lightkey, then click its button in the assistant's cue list. Cues are released with a note-off. If your cues toggle on each press instead, set `midi_release: toggle`.
+
+**Resolume Arena (OSC, port 7000).**
+
+| Layer | What | How the assistant uses it |
+|---|---|---|
+| 1 | Backgrounds, clips 1–5 (gentle → peak) | Always one up. It follows the section and the energy. |
+| 2 | Live camera | Yours. The assistant never touches it; you can fire it from the cue list. |
+| 3 | Audio-reactive FX | Opacity fades in over 4 beats for grooves, builds and drops, and fades out for breakdowns and intros. |
+| 4 (top) | Blinder (clip 1), strobe blinder (clip 2), blackout (clip 3), all in **piano mode** | Held for exactly as long as the moment: it sends 1 to start, 0 to let go. |
+
+To switch a single effect on or off instead of fading a layer, point a cue at that effect's `bypassed` parameter. There's an example in the profile.
 
 **Ableton Link.** Turn Link on in Ableton, Resolume and Lightkey, then pick one of these:
 - `lead`: the assistant sets Link's tempo and bar from what it hears, so everything locks to the DJ.
-- `follow`: Ableton is the master. The assistant takes its tempo, phase and bar from Link and uses the audio only to read builds and drops. Use this when the music comes out of Ableton.
+- `follow`: Ableton is the master. The assistant takes its tempo, phase and bar from Link and uses the audio only to read builds and drops.
 
-**Ableton (TimeCoder).** Drag the `.cues.mid` file onto a MIDI track, start it at the song's first downbeat (the page shows that time), and set the track's MIDI To to the **LDVJ Assistant** or IAC port feeding Lightkey and Resolume. Light cues use their own notes. Resolume's OSC cues are written as notes 60 and up on channel 2, so MIDI-map Resolume's columns to those notes. The CSV lists every note.
+**Ableton (TimeCoder).** Drag the `.cues.mid` file onto a MIDI track, start it at the song's first downbeat (the page shows that time), and set the track's MIDI To to the **LDVJ Assistant** or IAC port feeding Lightkey and Resolume. Light cues use their own notes and channels. Resolume's OSC cues are written as notes 60 and up on **channel 10**, so MIDI-map Resolume's clips to those notes. The CSV lists every note.
 
 To record a live run into Ableton instead, arm a MIDI track that takes its input from **LDVJ Assistant** and let Opener or Headliner play.
 
@@ -88,12 +109,13 @@ Copy `profiles/default.yaml`, edit it, and run with `--profile myrig.yaml`. Each
 ```yaml
 - id: drop_full
   name: Drop - full rig
-  group: lights        # cues in a group replace each other
+  group: lk_chase      # its group's mode (look / layer / accent / manual) is set under groups:
   energy: 4            # 1 gentle .. 5 everything
   zone: full           # core = Opener may use it; full = Headliner only
-  tags: [drop]         # intro, ambient, breakdown, groove, build, drop, drop_hit, pre_drop, blackout
+  tags: [drop]         # intro, ambient, breakdown, groove, build, drop, drop_hit, pre_drop, blackout, build_strobe
   on:  [{midi: {note: 43, ch: 1}}]                 # or {midi: {cc: 20, ch: 1, value: 127}}
-  # on: [{osc: {target: resolume, address: /composition/layers/2/clips/3/connect, args: [1]}}]
+  # on: [{osc: {target: resolume, address: /composition/layers/4/clips/1/connect, args: [1], off_args: [0]}}]   # piano clip
+  # on: [{osc: {target: resolume, address: /composition/layers/3/video/opacity, fade: {from: 0, to: 1, beats: 4}}}]
   # off: [...]         # optional; note cues release with a note-off by default
   # hold_beats: 2      # accents let go on their own
 ```

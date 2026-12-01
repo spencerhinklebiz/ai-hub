@@ -173,6 +173,7 @@ class Engine:
                 b = math.floor(self.clock.beat_at(now + self.latency))
                 if self.last_beat is None or b < self.last_beat - 8:
                     self.last_beat = b
+                self.router.beat_seconds = self.clock.period
                 if b > self.last_beat:
                     # after a stall only catch up the last beat; never machine-gun old cues
                     for beat in range(max(self.last_beat + 1, b), b + 1):
@@ -383,5 +384,6 @@ class Engine:
             "profile": self.profile.name,
             "cues": [{"id": c.id, "name": c.name, "group": c.group, "energy": c.energy,
                       "zone": c.zone, "tags": c.tags} for c in self.profile.cues],
+            "groups": [{"name": g, "mode": self.profile.group_mode(g)} for g in self.profile.groups()],
             "ports": list_midi_ports(),
         }

@@ -19,6 +19,7 @@ from .director import Director, Settings
 from .profile import Cue, Profile
 
 TPB = 480
+VIDEO_CH = 10       # OSC-only (Resolume) cues ride on this MIDI channel in exported clips
 
 
 @dataclass
@@ -116,12 +117,12 @@ def timecode(samples: np.ndarray, sr: int, profile: Profile, mode: str = "headli
 # ---------------------------------------------------------------------------
 
 def _fallback_notes(profile: Profile) -> dict[str, tuple[int, int]]:
-    """OSC-only cues (Resolume) get a MIDI note on channel 2 so they fit in a clip."""
+    """OSC-only cues (Resolume) get a MIDI note on channel 10 so they fit in a clip."""
     out, n = {}, 60
     for c in profile.cues:
         if not any("midi" in a for a in c.on):
             explicit = c.on[0].get("timecode_note") if c.on else None
-            out[c.id] = (2, int(explicit) if explicit is not None else n)
+            out[c.id] = (VIDEO_CH, int(explicit) if explicit is not None else n)
             n += 1
     return out
 

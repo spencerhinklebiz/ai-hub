@@ -25,15 +25,15 @@ def test_timecode_writes_a_clip_on_the_grid(profile, tmp_path):
             notes.append((tick, msg.channel, msg.note))
     assert all(t % TPB == 0 for t, _, _ in notes)
     nm = note_map(profile)
-    drop_ticks = [t for t, ch, n in notes if (ch + 1, n) in {nm[c] for c in ("drop_all", "drop_full", "drop_punch")}]
+    drop_ticks = [t for t, ch, n in notes if (ch + 1, n) in {nm[c] for c in ("chase_drop", "big_look", "big_chase")}]
     first_one_time = res.first_downbeat_time
     drop_time = info["offset"] + 24 * 4 * 60 / 128
     assert abs(first_one_time + drop_ticks[0] / TPB * 60 / 128 - drop_time) < 0.03
-    # Resolume's OSC cues get a channel-2 note so they fit in the clip
-    assert any(ch == 1 for _, ch, _ in notes)
+    # Resolume's OSC cues get a channel-10 note so they fit in the clip
+    assert any(ch == 9 for _, ch, _ in notes)
     rows = list(csv.DictReader(csvp.open()))
     assert rows and {"bar.beat", "seconds", "timecode_30fps", "cue"} <= set(rows[0])
-    assert any(r["cue_id"] == "blackout" for r in rows)
+    assert any(r["cue_id"] == "lk_blackout" for r in rows)
 
 
 def test_opener_timecode_stays_small(profile, tmp_path):

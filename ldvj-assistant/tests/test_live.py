@@ -16,7 +16,7 @@ def test_live_locks_to_the_kick_and_hits_the_drop(profile):
     b = clock.beat_at(info["offset"] + 100 * period)
     assert abs(b - round(b)) * period < 0.03       # on the kick, not the offbeat
     drop_time = info["offset"] + 32 * 4 * period
-    drop_on = [(t, a) for t, a in acts if a.kind == "on" and a.cue.has("drop")]
+    drop_on = [(t, a) for t, a in acts if a.kind == "on" and a.why.startswith("drop")]
     assert drop_on, "no drop cue fired"
     first_drop_beat_time = clock.time_of_beat(drop_on[0][1].beat)
     assert abs(first_drop_beat_time - drop_time) < 0.06
@@ -41,7 +41,7 @@ def test_live_intro_stays_safe_then_builds_and_drops(profile):
     assert all(a.cue.energy <= 2 and a.cue.zone == "core" for a in intro_on)
     assert any(a.why.startswith("build") for t, a in acts if a.kind == "on")
     drop_time = info["offset"] + 24 * 4 * period
-    drops = [clock.time_of_beat(a.beat) for t, a in acts if a.kind == "on" and a.cue.has("drop")]
+    drops = [clock.time_of_beat(a.beat) for t, a in acts if a.kind == "on" and a.why.startswith("drop")]
     assert drops and abs(drops[0] - drop_time) < 0.06
 
 

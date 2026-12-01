@@ -34,6 +34,16 @@ class Profile:
     controls: dict
     phrase_bars: int = 8
     raw: dict = field(default_factory=dict)
+    group_modes: dict = field(default_factory=dict)
+
+    def group_mode(self, group: str) -> str:
+        """look: something is always up (colour, base dimmer, background)
+        layer: only up when a cue fits the moment, otherwise released (chases, big looks, FX)
+        accent: fired for moments by tag (blinders, blackout, strobe)
+        manual: never touched by the assistant (camera)"""
+        if group in self.group_modes:
+            return self.group_modes[group]
+        return "accent" if group == "accent" else "look"
 
     def cue(self, cue_id: str) -> Cue | None:
         return next((c for c in self.cues if c.id == cue_id), None)
@@ -91,4 +101,6 @@ def load_profile(path: str | Path) -> Profile:
         outputs=data.get("outputs", {}), inputs=data.get("inputs", {}),
         controls=data.get("controls", {}), phrase_bars=int(data.get("phrase_bars", 8)),
         raw=data,
+        group_modes={g: (v.get("mode", "look") if isinstance(v, dict) else str(v))
+                     for g, v in (data.get("groups") or {}).items()},
     )

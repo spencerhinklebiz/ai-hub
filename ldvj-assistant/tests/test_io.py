@@ -20,17 +20,17 @@ def test_osc_reaches_resolume(profile):
     sock.settimeout(2)
     profile.outputs = {"osc": {"resolume": {"host": "127.0.0.1", "port": sock.getsockname()[1]}}}
     r = Router(profile)
-    r.fire(profile.cue("vid_drop"), "test")
+    r.fire(profile.cue("bg_4"), "test")
     msg = OscMessage(sock.recv(1024))
-    assert msg.address == "/composition/columns/5/connect"
+    assert msg.address == "/composition/layers/1/clips/4/connect"
     assert msg.params == [1]
-    assert r.log[0]["sent"] == ["OSC resolume /composition/columns/5/connect [1]"]
+    assert r.log[0]["sent"] == ["OSC resolume /composition/layers/1/clips/4/connect [1]"]
 
 
 def test_router_release_sends_note_off(profile):
     r = Router(profile, dry_run=True)
-    r.release(profile.cue("drop_full"), "x")
-    assert r.log[0]["sent"] == ["MIDI note_off ch1 note 43 vel 0"]
+    r.release(profile.cue("dim_full"), "x")
+    assert r.log[0]["sent"] == ["MIDI note_off ch2 note 39 vel 0"]
 
 
 def test_server_commands_state_and_timecode(profile):
@@ -44,7 +44,7 @@ def test_server_commands_state_and_timecode(profile):
             ws = await client.ws_connect("/ws")
             await ws.send_str(json.dumps({"cmd": "mode", "mode": "copilot"}))
             await ws.send_str(json.dumps({"cmd": "drop_next", "size": 4}))
-            await ws.send_str(json.dumps({"cmd": "fire", "cue": "strobe_hit"}))
+            await ws.send_str(json.dumps({"cmd": "fire", "cue": "res_blinder"}))
             state = None
             for _ in range(20):
                 m = json.loads((await ws.receive()).data)
@@ -54,7 +54,7 @@ def test_server_commands_state_and_timecode(profile):
                         break
             assert state["director"]["mode"] == "copilot"
             assert state["drop"]["requested"] and state["drop"]["size"] == 4
-            assert any(l["cue"] == "strobe_hit" for l in state["log"])
+            assert any(l["cue"] == "res_blinder" for l in state["log"])
             await ws.send_str(json.dumps({"cmd": "nope"}))
             m = json.loads((await ws.receive()).data)
             while m["type"] == "state":
@@ -81,4 +81,4 @@ def test_server_commands_state_and_timecode(profile):
 def test_profile_keeps_on_and_off_keys(profile):
     # YAML 1.1 would turn `on:` into True and every cue would send nothing
     assert all(c.on for c in profile.cues)
-    assert profile.cue("drop_full").on == [{"midi": {"note": 43, "ch": 1}}]
+    assert profile.cue("dim_full").on == [{"midi": {"note": 39, "ch": 2}}]
