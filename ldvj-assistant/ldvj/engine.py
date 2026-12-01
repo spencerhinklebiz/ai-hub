@@ -8,6 +8,7 @@ import queue
 import threading
 import time
 
+from . import __version__
 from .analysis import LiveAnalyzer
 from .clock import BeatClock, countdown
 from .director import Act, Director, Settings
@@ -382,6 +383,7 @@ class Engine:
     def info(self) -> dict:
         return {
             "profile": self.profile.name,
+            "version": __version__,
             "cues": [{"id": c.id, "name": c.name, "group": c.group, "energy": c.energy,
                       "zone": c.zone, "tags": c.tags} for c in self.profile.cues],
             "groups": [{"name": g, "mode": self.profile.group_mode(g)} for g in self.profile.groups()],

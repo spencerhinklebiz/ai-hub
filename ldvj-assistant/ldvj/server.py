@@ -10,6 +10,7 @@ from pathlib import Path
 
 from aiohttp import WSMsgType, web
 
+from . import updater
 from .engine import Engine
 from .timecoder import export_csv, export_midi, load_audio, timecode
 
@@ -100,6 +101,42 @@ def make_app(engine: Engine) -> web.Application:
     app.router.add_get("/ws", ws)
     app.router.add_post("/api/timecode", timecode_upload)
     app.router.add_get("/files/{name}", files)
+
+    # ---- check for updates
+    async def update_check(_):
+        res = await asyncio.get_running_loop().run_in_executor(None, updater.check)
+        return web.json_response(res)
+
+    async def update_token(request):
+        body = await request.json()
+        token = (body.get("token") or "").strip()
+        if not token:
+            return web.json_response({"error": "Paste a token first."}, status=400)
+        try:
+            updater.save_token(token)
+        except Exception as e:
+            return web.json_response({"error": f"Couldn't save the token: {e}"}, status=500)
+        res = await asyncio.get_running_loop().run_in_executor(None, updater.check)
+        return web.json_response(res)
+
+    async def update_install(_):
+        try:
+            res = await asyncio.get_running_loop().run_in_executor(None, updater.install)
+        except updater.UpdateError as e:
+            return web.json_response({"error": str(e)}, status=400)
+        except Exception as e:
+            log.exception("update failed")
+            return web.json_response({"error": f"The update failed: {e}"}, status=500)
+
+        def relaunch():
+            engine.stop()          # let go of the MIDI port and audio before the new version opens them
+            updater.restart()
+        asyncio.get_running_loop().call_later(1.0, relaunch)
+        return web.json_response({**res, "restarting": True})
+
+    app.router.add_get("/api/update/check", update_check)
+    app.router.add_post("/api/update/token", update_token)
+    app.router.add_post("/api/update/install", update_install)
     app.router.add_static("/static", WEB)
 
     async def on_start(_):

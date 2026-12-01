@@ -6,3 +6,5 @@ __pycache__/
 *.cues.mid
 *.cues.csv
 profiles/my-rig.yaml
+.update.json
+.update-token

@@ -71,12 +71,33 @@
     <button data-mode="copilot">Co-Pilot</button>
     <button data-mode="timecoder">TimeCoder</button>
   </div>
+  <button class="b" id="upd-btn" style="padding:6px 12px;font-size:13px">Check for updates</button>
   <div class="pills">
     <span class="pill" id="p-audio">audio</span>
     <span class="pill" id="p-midi">midi</span>
     <span class="pill" id="p-link">link</span>
   </div>
 </header>
+
+<div id="upd" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:10;display:flex;align-items:flex-start;justify-content:center;padding-top:80px">
+  <section class="card" style="width:560px;max-width:92vw">
+    <h2>Updates</h2>
+    <div id="upd-body" class="muted">Checking…</div>
+    <div id="upd-token" class="hidden">
+      <p class="muted">Your app lives in a private GitHub repo, so it needs a read-only key to look for updates. You only do this once; it's kept in your Mac's Keychain.</p>
+      <ol class="muted" style="padding-left:18px">
+        <li>On github.com: your picture → Settings → Developer settings → Personal access tokens → <b>Fine-grained tokens</b> → Generate new token.</li>
+        <li>Repository access: <b>Only select repositories</b> → <b>ai-hub</b>. Permissions → Repository → <b>Contents: Read-only</b>. Generate, then copy it.</li>
+        <li>Paste it here.</li>
+      </ol>
+      <div class="row"><input id="upd-tok" type="password" placeholder="github_pat_…" style="flex:1"><button class="b" id="upd-save">Save</button></div>
+    </div>
+    <div class="row" style="justify-content:flex-end">
+      <button class="b hidden" id="upd-install" style="background:var(--ok);color:#111;border-color:var(--ok)">Install update</button>
+      <button class="b" id="upd-close">Close</button>
+    </div>
+  </section>
+</div>
 
 <main id="live">
   <!-- clock -->
@@ -371,6 +392,54 @@ $('#tc-go').onclick = async () => {
     <table><tr><th>bar.beat</th><th>time</th><th></th><th>cue</th><th>why</th></tr>
     ${j.cues.filter(c => c.kind === 'on').map(c => `<tr><td>${c.label}</td><td>${c.time.toFixed(2)}</td><td>▶</td><td>${c.name}</td><td class="muted">${c.why}</td></tr>`).join('')}</table>`;
 };
+
+// ---------------- updates
+let myVersion = null;
+const esc = t => t.replace(/[&<>]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;'})[c]);
+const md = t => esc(t).replace(/^## (.*)$/gm, '<b>$1</b>').replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+  .replace(/^- (.*)$/gm, '• $1').replace(/\n/g, '<br>');
+function showUpdate(r) {
+  const body = $('#upd-body');
+  $('#upd-token').classList.toggle('hidden', !r.needs_token);
+  $('#upd-install').classList.add('hidden');
+  if (r.needs_token) { body.innerHTML = `You have v${r.current}.`; return; }
+  if (r.error) { body.innerHTML = `You have v${r.current}. <span style="color:var(--hot)">${esc(r.error)}</span>`; $('#upd-token').classList.remove('hidden'); return; }
+  if (!r.newer) { body.innerHTML = `You're up to date (v${r.current}).`; return; }
+  body.innerHTML = `<b style="color:var(--ok)">v${r.latest} is ready</b> (you have v${r.current}). Your rig file and settings are kept; the app restarts itself.<div style="margin-top:10px;max-height:260px;overflow:auto">${md(r.notes || '')}</div>`;
+  $('#upd-install').classList.remove('hidden');
+}
+async function checkUpdates(open) {
+  if (open) { $('#upd').classList.remove('hidden'); $('#upd-body').textContent = 'Checking…'; }
+  try {
+    const r = await (await fetch('/api/update/check')).json();
+    if (r.newer) { const b = $('#upd-btn'); b.textContent = `Update available: v${r.latest}`; b.style.background = 'var(--ok)'; b.style.color = '#111'; }
+    if (open) showUpdate(r);
+  } catch (e) { if (open) $('#upd-body').textContent = 'Couldn\'t check right now.'; }
+}
+$('#upd-btn').onclick = () => checkUpdates(true);
+$('#upd-close').onclick = () => $('#upd').classList.add('hidden');
+$('#upd-save').onclick = async () => {
+  const r = await (await fetch('/api/update/token', {method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({token: $('#upd-tok').value})})).json();
+  $('#upd-tok').value = '';
+  if (r.error && !r.current) { $('#upd-body').textContent = r.error; return; }
+  showUpdate(r);
+};
+$('#upd-install').onclick = async () => {
+  $('#upd-install').classList.add('hidden');
+  $('#upd-body').textContent = 'Downloading and installing… (the show keeps running until the restart)';
+  const r = await (await fetch('/api/update/install', {method: 'POST'})).json();
+  if (r.error) { $('#upd-body').innerHTML = `<span style="color:var(--hot)">${esc(r.error)}</span>`; return; }
+  $('#upd-body').textContent = `Installed v${r.version}. Restarting…`;
+  const t0 = Date.now();
+  const poll = async () => {
+    try { const j = await (await fetch('/api/info')).json(); if (j.version === r.version) { location.reload(); return; } } catch (e) {}
+    if (Date.now() - t0 < 60000) setTimeout(poll, 1000); else $('#upd-body').textContent = 'Close the app window and start it again to finish.';
+  };
+  setTimeout(poll, 2000);
+};
+fetch('/api/info').then(r => r.json()).then(j => { myVersion = j.version; $('#upd-btn').title = `v${j.version}`; });
+setTimeout(() => checkUpdates(false), 4000);
 
 connect();
 </script>

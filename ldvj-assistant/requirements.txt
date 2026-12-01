@@ -7,3 +7,4 @@ python-osc>=1.8      # OSC to Resolume / Lightkey
 aiohttp>=3.9         # local control surface
 aalink>=0.2          # Ableton Link
 PyYAML>=6.0          # rig profiles
+certifi>=2023.0     # trusted certificates for update checks
