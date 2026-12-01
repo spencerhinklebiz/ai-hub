@@ -1,5 +1,17 @@
 # What's new
 
+## v0.8.0
+- **Your Lightkey show file, as wired:**
+  - Colour looks and the five dimmer groups (Stage, Blinders, Floods, Washes, Movers) are toggles. Each dimmer group has a baseline fade and a beat-synced party mode. The assistant presses only the new cue, since Lightkey turns the old one off.
+  - Mover movements are toggles.
+  - The chase effects and the mover/dimmer effects are piano, as are the GLOBAL effects (top priority).
+- **Strikes and pulses:**
+  - A strike on the ONE of every bar in a drop, and on phrase tops in big grooves. Strikes rotate between your chase and mover-combo effects.
+  - Pulses on every beat through the last 2 bars of a build.
+- Opener mode keeps the Blinders and Movers dimmer groups, the mover movements and the big globals for the headliner.
+- Co-Pilot understands toggles: pressing a lit cue again turns it off.
+- TimeCoder clips press toggles with short notes instead of holding them.
+
 ## v0.7.0
 - **DROP NOW** (Enter): it drops right now. The drop look, blinders and big-moment cues fire on the nearest beat, and that beat becomes the top of a phrase, so the 8-bar count is set from here.
 - **Start buildup** (U): the build look comes in now and the drop is aimed at the next phrase top, at least 2 bars away. The strobe comes in for the last 2 bars and the blackout on the last beat, then the drop fires on the beat. The build holds until then; the analysis can't flip it back to groove. Use "in 4 / in 8" or ◀ ONE ▶ to move the drop.

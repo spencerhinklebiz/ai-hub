@@ -20,6 +20,7 @@ class Cue:
     off: list[dict] = field(default_factory=list)
     hold_beats: int | None = None    # auto-release after this many beats (accents)
     exclusive: bool = True           # releasing the previous cue in the group
+    pulse_beats: float | None = None  # piano cues used as strikes/pulses: let go after this many beats
 
     def has(self, tag: str) -> bool:
         return tag in self.tags
@@ -35,6 +36,17 @@ class Profile:
     phrase_bars: int = 8
     raw: dict = field(default_factory=dict)
     group_modes: dict = field(default_factory=dict)
+    group_opts: dict = field(default_factory=dict)
+
+    def replaces(self, group: str) -> bool:
+        """True when the software itself turns the previous cue off when a new one in the group
+        comes on (Lightkey toggle groups): then the assistant must NOT release the old one, or the
+        toggle would turn it back on."""
+        return bool(self.group_opts.get(group, {}).get("replaces", False))
+
+    def release_style(self, group: str) -> str | None:
+        """'toggle' (press it again to turn it off) or 'note_off' (piano: let go)."""
+        return self.group_opts.get(group, {}).get("release")
 
     def group_mode(self, group: str) -> str:
         """look: something is always up (colour, base dimmer, background)
@@ -95,6 +107,7 @@ def load_profile(path: str | Path) -> Profile:
             energy=int(c.get("energy", 3)), tags=list(c.get("tags", [])),
             zone=c.get("zone", "core"), on=list(c.get("on", [])), off=list(c.get("off", [])),
             hold_beats=c.get("hold_beats"), exclusive=bool(c.get("exclusive", True)),
+            pulse_beats=c.get("pulse_beats"),
         ))
     return Profile(
         name=data.get("name", Path(path).stem), cues=cues,
@@ -103,4 +116,5 @@ def load_profile(path: str | Path) -> Profile:
         raw=data,
         group_modes={g: (v.get("mode", "look") if isinstance(v, dict) else str(v))
                      for g, v in (data.get("groups") or {}).items()},
+        group_opts={g: v for g, v in (data.get("groups") or {}).items() if isinstance(v, dict)},
     )

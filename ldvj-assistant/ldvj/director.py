@@ -174,8 +174,8 @@ class Director:
         cur = self.active.get(cue.group)
         if cur and cur[0].id == cue.id:
             return acts
-        if cur and cue.exclusive:
-            acts.append(Act("off", cur[0], "replaced", beat))
+        if cur and cue.exclusive and not self.profile.replaces(cue.group):
+            acts.append(Act("off", cur[0], "replaced", beat))    # (a toggle group turns it off by itself)
         acts.append(Act("on", cue, why, beat))
         self.active[cue.group] = (cue, beat)
         self.recent.setdefault(cue.group, []).append(cue.id)
@@ -365,6 +365,8 @@ class Director:
                 acts += self._intro_look(pos, struct, "intro: safe look")
             return acts
 
+        acts += self._strikes(pos, struct, ceiling)
+
         # rotate looks at phrase tops while grooving (not straight after a drop)
         if pos.is_downbeat and struct.section in (GROOVE, DROP):
             bars_since = pos.bar - self.last_look_bar
@@ -379,6 +381,35 @@ class Director:
                 self.last_look_bar = pos.bar
                 self.last_look_kind = "groove"
         return acts
+
+    def _strike(self, tag: str, size: int, beat: int, why: str) -> list[Act]:
+        """One piano strike/pulse (the router lets go of it after its pulse_beats)."""
+        cands = [c for c in self.profile.cues if c.has(tag) and self.zone_ok(c) and c.energy <= max(size, 1)]
+        if not cands:
+            return []
+        n = self._strike_n = getattr(self, "_strike_n", -1) + 1
+        best = max(c.energy for c in cands)
+        pool = sorted([c for c in cands if c.energy >= best - 1], key=lambda c: c.id)
+        return [Act("on", pool[n % len(pool)], why, beat)]
+
+    def _strikes(self, pos: BeatPos, struct: StructureState, ceiling: int) -> list[Act]:
+        """Downbeat strikes in drops and big grooves; pulses on every beat at the end of a build."""
+        if not pos.is_downbeat and struct.section != BUILD:
+            return []
+        if struct.section == DROP and pos.is_downbeat:
+            size = self.drop_size_used or ceiling
+            if size >= 3:
+                return self._strike("strike", size, pos.beat, "drop strike")
+        elif struct.section == GROOVE and pos.is_downbeat and pos.bar_in_phrase % 4 == 0:
+            target = self._groove_target(struct, ceiling)
+            if target >= 4:
+                return self._strike("strike", target, pos.beat, "phrase strike")
+        elif struct.section == BUILD:
+            drop_beat, conf = self.drop_target(struct)
+            if drop_beat is not None and 0 < drop_beat - pos.beat <= 2 * self.clock.beats_per_bar \
+                    and (conf >= self.settings.prefire_confidence or self.steer.drop_beat is not None):
+                return self._strike("pulse", min(ceiling, 4), pos.beat, "build pulse")
+        return []
 
     def _groove_target(self, struct: StructureState, ceiling: int) -> int:
         # energy 0..1 within the set maps onto 2..ceiling; a shaky grid keeps it modest

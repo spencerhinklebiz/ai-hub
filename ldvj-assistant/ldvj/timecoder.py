@@ -157,6 +157,16 @@ def export_midi(res: TimecodeResult, profile: Profile, path: str | Path) -> Path
             continue
         ch, note = nm[a.cue.id]
         tick = max(0, (a.beat - origin) * TPB)
+        if profile.release_style(a.cue.group) == "toggle":
+            # a toggle cue is a short press to turn on, and another short press to turn off
+            if a.kind == "on" or a.cue.id in open_notes:
+                events.append((tick, 1, mido.Message("note_on", channel=ch - 1, note=note, velocity=127)))
+                events.append((tick + TPB // 4, 0, mido.Message("note_off", channel=ch - 1, note=note, velocity=0)))
+                if a.kind == "on":
+                    open_notes[a.cue.id] = tick
+                else:
+                    del open_notes[a.cue.id]
+            continue
         if a.kind == "on":
             if a.cue.id in open_notes:   # retrigger: close the old one first
                 events.append((tick, 0, mido.Message("note_off", channel=ch - 1, note=note, velocity=0)))

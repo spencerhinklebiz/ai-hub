@@ -16,15 +16,17 @@
 # energy 1-5 says how big it is; zone core = the opener may use it, full = headliner only.
 #
 # ---------------- Lightkey ----------------
-# Preferences > MIDI: enable the "LDVJ Assistant" input. MIDI-learn each cue by
-# clicking its button in the assistant's cue list. Channels:
-#   ch1 colour looks   ch2 base dimmers   ch3 chases (higher priority than the base)
-#   ch4 big-moment global looks/chases    ch5 global BLINDERS / BLACKOUT / strobe
-# Set BLINDERS, BLACKOUT and the strobe to flash (on while held): the assistant
-# holds the note for as long as the moment lasts.
-# If your Lightkey cues toggle on each press instead of releasing on note-off,
-# set midi_release: toggle below (or `release: toggle` on a single cue's midi action).
-#
+# Preferences > MIDI: enable the "LDVJ Assistant" input, then MIDI-learn each cue by
+# clicking its button in the assistant's cue list. Lightkey's own priority does the
+# layering: GLOBAL > mover effects > chase effects > baselines > colour looks.
+#   ch1  colour looks (toggle; picking one turns the last off; pick it again to clear)
+#   ch2  dimmer groups, each a baseline fade / beat-synced party mode toggle pair:
+#        Stage 36/37  Blinders 38/39  Floods 40/41  Washes 42/43  Movers 44/45
+#   ch3  mover movements (toggle on/off)
+#   ch4  chase effects (piano: on while held)        held chases 36-39, strikes 40-43
+#   ch5  mover combo + dimmer-look effects (piano)    strikes 36-39, pulses 40-41
+#   ch6  GLOBAL effects (piano, top priority)        BLINDERS 36, BLACKOUT 37, strobe 38,
+#                                                    big global chase 39, big look 40
 # ---------------- Resolume Arena ----------------
 # Preferences > OSC: OSC input on port 7000. Layers (1 = bottom):
 #   layer 1  backgrounds, clips 1-5 from gentle to biggest
@@ -38,19 +40,28 @@ phrase_bars: 8
 meter: auto                       # auto, 4 (also use for 12/8) or 3
 
 groups:
-  lk_color:  {mode: look}
-  lk_dimmer: {mode: look}
-  lk_chase:  {mode: layer}
-  lk_big:    {mode: layer}
-  lk_global: {mode: accent}
-  res_bg:    {mode: look}
-  res_cam:   {mode: manual}
-  res_fx:    {mode: layer}
-  res_top:   {mode: accent}
+  # Lightkey toggle groups: Lightkey turns the old cue off when a new one comes on
+  lk_color:    {mode: look,  replaces: true, release: toggle}
+  lk_stage:    {mode: look,  replaces: true, release: toggle}
+  lk_floods:   {mode: look,  replaces: true, release: toggle}
+  lk_washes:   {mode: look,  replaces: true, release: toggle}
+  lk_blinders: {mode: layer, replaces: true, release: toggle}   # dimmer group: only up when the energy calls for it
+  lk_movers:   {mode: layer, replaces: true, release: toggle}
+  lk_moves:    {mode: layer, release: toggle}                   # mover movements: the assistant turns the old one off
+  # Lightkey piano groups: on while held
+  lk_chase:    {mode: layer, release: note_off}                 # chases held through big grooves and drops
+  lk_hits:     {mode: accent, release: note_off}                # strikes and pulses (chase + mover/dimmer effects)
+  lk_global:   {mode: accent, release: note_off}                # BLINDERS / BLACKOUT / strobe
+  lk_big:      {mode: layer, release: note_off}                 # big-moment global chase / look
+  # Resolume
+  res_bg:      {mode: look}
+  res_cam:     {mode: manual}
+  res_fx:      {mode: layer}
+  res_top:     {mode: accent}
 
 outputs:
   midi_out: "LDVJ Assistant"      # created as a virtual port (macOS); or the name of an existing port, e.g. "IAC Driver Bus 1"
-  midi_release: note_off          # note_off, or toggle if your Lightkey cues toggle on each press
+  midi_release: note_off          # default for cues whose group doesn't say (each Lightkey group above sets its own)
   osc:
     resolume: {host: 127.0.0.1, port: 7000}
   output_latency_ms: 0            # fire this many ms early to cover downstream latency
@@ -77,35 +88,52 @@ controls:
   build_now:     {note: 13, ch: 16}   # the build starts now
 
 cues:
-  # ---------- Lightkey colour looks (ch1) ----------
-  - {id: col_amber,  name: "Colour: amber",       group: lk_color, energy: 1, zone: core, tags: [waiting, intro, end, ambient, breakdown, groove], on: [{midi: {note: 36, ch: 1}}]}
-  - {id: col_blue,   name: "Colour: deep blue",   group: lk_color, energy: 2, zone: core, tags: [intro, breakdown, groove],          on: [{midi: {note: 37, ch: 1}}]}
-  - {id: col_purple, name: "Colour: purple",      group: lk_color, energy: 3, zone: core, tags: [groove, build],                    on: [{midi: {note: 38, ch: 1}}]}
-  - {id: col_cyan,   name: "Colour: cyan",        group: lk_color, energy: 3, zone: core, tags: [groove, drop],                     on: [{midi: {note: 39, ch: 1}}]}
-  - {id: col_red,    name: "Colour: red",         group: lk_color, energy: 4, zone: core, tags: [build, drop, groove],              on: [{midi: {note: 40, ch: 1}}]}
-  - {id: col_white,  name: "Colour: white",       group: lk_color, energy: 5, zone: core, tags: [drop],                             on: [{midi: {note: 41, ch: 1}}]}
+  # ---------- Lightkey colour looks (ch1, toggle) ----------
+  - {id: col_amber,  name: "Colour: amber",     group: lk_color, energy: 1, zone: core, tags: [waiting, intro, end, ambient, breakdown, groove], on: [{midi: {note: 36, ch: 1}}]}
+  - {id: col_blue,   name: "Colour: deep blue", group: lk_color, energy: 2, zone: core, tags: [intro, breakdown, groove], on: [{midi: {note: 37, ch: 1}}]}
+  - {id: col_purple, name: "Colour: purple",    group: lk_color, energy: 3, zone: core, tags: [groove, build],            on: [{midi: {note: 38, ch: 1}}]}
+  - {id: col_cyan,   name: "Colour: cyan",      group: lk_color, energy: 3, zone: core, tags: [groove, drop],             on: [{midi: {note: 39, ch: 1}}]}
+  - {id: col_red,    name: "Colour: red",       group: lk_color, energy: 4, zone: core, tags: [build, drop, groove],      on: [{midi: {note: 40, ch: 1}}]}
+  - {id: col_white,  name: "Colour: white",     group: lk_color, energy: 5, zone: core, tags: [drop],                     on: [{midi: {note: 41, ch: 1}}]}
 
-  # ---------- Lightkey base dimmers (ch2): stay on under the chases ----------
-  - {id: dim_wash,   name: "Dimmer: low wash",    group: lk_dimmer, energy: 1, zone: core, tags: [waiting, intro, end, ambient, breakdown], on: [{midi: {note: 36, ch: 2}}]}
-  - {id: dim_fb,     name: "Dimmer: front + back", group: lk_dimmer, energy: 2, zone: core, tags: [intro, groove, breakdown], on: [{midi: {note: 37, ch: 2}}]}
-  - {id: dim_base,   name: "Dimmer: base on",     group: lk_dimmer, energy: 3, zone: core, tags: [groove, build, drop],      on: [{midi: {note: 38, ch: 2}}]}
-  - {id: dim_full,   name: "Dimmer: full rig",    group: lk_dimmer, energy: 4, zone: full, tags: [groove, drop],             on: [{midi: {note: 39, ch: 2}}]}
+  # ---------- Lightkey dimmer groups (ch2, toggle): baseline fade / party (beat-synced) ----------
+  - {id: stage_base,  name: "Stage: baseline",    group: lk_stage,  energy: 1, zone: core, tags: [waiting, intro, end, ambient, breakdown, groove], on: [{midi: {note: 36, ch: 2}}]}
+  - {id: stage_party, name: "Stage: party",       group: lk_stage,  energy: 3, zone: core, tags: [groove, build, drop],   on: [{midi: {note: 37, ch: 2}}]}
+  - {id: blind_base,  name: "Blinders: baseline", group: lk_blinders, energy: 3, zone: full, tags: [groove, build],      on: [{midi: {note: 38, ch: 2}}]}
+  - {id: blind_party, name: "Blinders: party",    group: lk_blinders, energy: 4, zone: full, tags: [groove, drop],       on: [{midi: {note: 39, ch: 2}}]}
+  - {id: flood_base,  name: "Floods: baseline",   group: lk_floods, energy: 1, zone: core, tags: [intro, end, ambient, breakdown, groove], on: [{midi: {note: 40, ch: 2}}]}
+  - {id: flood_party, name: "Floods: party",      group: lk_floods, energy: 3, zone: core, tags: [groove, build, drop],   on: [{midi: {note: 41, ch: 2}}]}
+  - {id: wash_base,   name: "Washes: baseline",   group: lk_washes, energy: 1, zone: core, tags: [waiting, intro, end, ambient, breakdown, groove], on: [{midi: {note: 42, ch: 2}}]}
+  - {id: wash_party,  name: "Washes: party",      group: lk_washes, energy: 3, zone: core, tags: [groove, build, drop],   on: [{midi: {note: 43, ch: 2}}]}
+  - {id: mover_base,  name: "Movers: baseline",   group: lk_movers, energy: 2, zone: full, tags: [intro, breakdown, groove], on: [{midi: {note: 44, ch: 2}}]}
+  - {id: mover_party, name: "Movers: party",      group: lk_movers, energy: 3, zone: full, tags: [groove, build, drop],  on: [{midi: {note: 45, ch: 2}}]}
 
-  # ---------- Lightkey chases (ch3): higher priority, pushed over the base ----------
-  - {id: chase_slow,  name: "Chase: slow sweep",  group: lk_chase, energy: 3, zone: core, tags: [groove],        on: [{midi: {note: 36, ch: 3}}]}
-  - {id: chase_pulse, name: "Chase: pulse",       group: lk_chase, energy: 3, zone: core, tags: [groove, build], on: [{midi: {note: 37, ch: 3}}]}
-  - {id: chase_build, name: "Chase: build ramp",  group: lk_chase, energy: 3, zone: core, tags: [build],         on: [{midi: {note: 38, ch: 3}}]}
-  - {id: chase_fast,  name: "Chase: fast",        group: lk_chase, energy: 4, zone: full, tags: [groove, drop],  on: [{midi: {note: 39, ch: 3}}]}
-  - {id: chase_drop,  name: "Chase: drop",        group: lk_chase, energy: 4, zone: core, tags: [drop],          on: [{midi: {note: 40, ch: 3}}]}
+  # ---------- Lightkey mover movements (ch3, toggle) ----------
+  - {id: move_slow,  name: "Movement: slow sweep", group: lk_moves, energy: 2, zone: full, tags: [intro, breakdown, groove], on: [{midi: {note: 36, ch: 3}}]}
+  - {id: move_wave,  name: "Movement: wave",       group: lk_moves, energy: 3, zone: full, tags: [groove, build],            on: [{midi: {note: 37, ch: 3}}]}
+  - {id: move_fan,   name: "Movement: fast fan",   group: lk_moves, energy: 4, zone: full, tags: [groove, drop],             on: [{midi: {note: 38, ch: 3}}]}
 
-  # ---------- Lightkey big-moment globals (ch4) ----------
-  - {id: big_chase,  name: "Global chase (big)",  group: lk_big, energy: 4, zone: full, tags: [drop], on: [{midi: {note: 36, ch: 4}}]}
-  - {id: big_look,   name: "Big moment look",     group: lk_big, energy: 5, zone: full, tags: [drop], on: [{midi: {note: 37, ch: 4}}]}
+  # ---------- Lightkey chase effects (ch4, piano): held through big moments ----------
+  - {id: chase_pulse, name: "Chase: pulse",      group: lk_chase, energy: 3, zone: core, tags: [groove, build], on: [{midi: {note: 36, ch: 4}}]}
+  - {id: chase_build, name: "Chase: build ramp", group: lk_chase, energy: 3, zone: core, tags: [build],         on: [{midi: {note: 37, ch: 4}}]}
+  - {id: chase_fast,  name: "Chase: fast",       group: lk_chase, energy: 4, zone: full, tags: [groove, drop],  on: [{midi: {note: 38, ch: 4}}]}
+  - {id: chase_drop,  name: "Chase: drop",       group: lk_chase, energy: 4, zone: core, tags: [drop],          on: [{midi: {note: 39, ch: 4}}]}
 
-  # ---------- Lightkey global accents (ch5, set to flash in Lightkey) ----------
-  - {id: lk_blinders, name: "BLINDERS (all on)",  group: lk_global, energy: 4, zone: full, tags: [drop_hit],           hold_beats: 1, exclusive: false, on: [{midi: {note: 36, ch: 5}}]}
-  - {id: lk_blackout, name: "BLACKOUT (all off)", group: lk_global, energy: 4, zone: core, tags: [blackout, pre_drop], hold_beats: 1, exclusive: false, on: [{midi: {note: 37, ch: 5}}]}
-  - {id: lk_strobe,   name: "Global strobe",      group: lk_global, energy: 3, zone: full, tags: [build_strobe],       exclusive: false, on: [{midi: {note: 38, ch: 5}}]}
+  # ---------- Lightkey strikes and pulses (piano, let go after pulse_beats) ----------
+  # strike: on the ONE of each bar in a drop and on phrase tops in big grooves; pulse: every beat, last 2 bars of a build
+  - {id: hit_chase_a, name: "Strike: chase A",        group: lk_hits, energy: 3, zone: core, tags: [strike], pulse_beats: 0.5, exclusive: false, on: [{midi: {note: 40, ch: 4}}]}
+  - {id: hit_chase_b, name: "Strike: chase B",        group: lk_hits, energy: 4, zone: core, tags: [strike], pulse_beats: 0.5, exclusive: false, on: [{midi: {note: 41, ch: 4}}]}
+  - {id: hit_movers,  name: "Strike: mover combo",    group: lk_hits, energy: 4, zone: full, tags: [strike], pulse_beats: 1,   exclusive: false, on: [{midi: {note: 36, ch: 5}}]}
+  - {id: hit_dimmer,  name: "Strike: dimmer look",    group: lk_hits, energy: 3, zone: core, tags: [strike], pulse_beats: 0.5, exclusive: false, on: [{midi: {note: 37, ch: 5}}]}
+  - {id: pulse_dim,   name: "Pulse: dimmer",          group: lk_hits, energy: 3, zone: core, tags: [pulse],  pulse_beats: 0.5, exclusive: false, on: [{midi: {note: 40, ch: 5}}]}
+  - {id: pulse_chase, name: "Pulse: chase",           group: lk_hits, energy: 4, zone: core, tags: [pulse],  pulse_beats: 0.5, exclusive: false, on: [{midi: {note: 42, ch: 4}}]}
+
+  # ---------- Lightkey GLOBAL effects (ch6, piano, top priority) ----------
+  - {id: lk_blinders, name: "BLINDERS (all on)",  group: lk_global, energy: 4, zone: full, tags: [drop_hit],           hold_beats: 1, exclusive: false, on: [{midi: {note: 36, ch: 6}}]}
+  - {id: lk_blackout, name: "BLACKOUT (all off)", group: lk_global, energy: 4, zone: core, tags: [blackout, pre_drop], hold_beats: 1, exclusive: false, on: [{midi: {note: 37, ch: 6}}]}
+  - {id: lk_strobe,   name: "Global strobe",      group: lk_global, energy: 3, zone: full, tags: [build_strobe],       exclusive: false, on: [{midi: {note: 38, ch: 6}}]}
+  - {id: big_chase,   name: "Global chase (big)", group: lk_big,    energy: 4, zone: full, tags: [drop], on: [{midi: {note: 39, ch: 6}}]}
+  - {id: big_look,    name: "Big moment look",    group: lk_big,    energy: 5, zone: full, tags: [drop], on: [{midi: {note: 40, ch: 6}}]}
 
   # ---------- Resolume backgrounds (layer 1) ----------
   - {id: bg_1, name: "Background 1 (gentle)", group: res_bg, energy: 1, zone: core, tags: [waiting, intro, end, ambient, breakdown], on: [{osc: {target: resolume, address: /composition/layers/1/clips/1/connect, args: [1]}}]}

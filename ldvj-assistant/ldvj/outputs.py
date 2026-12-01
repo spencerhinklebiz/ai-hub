@@ -84,13 +84,14 @@ class Router:
                 pass
 
     # ---- sending -------------------------------------------------------
-    def send_action(self, action: dict, release: bool = False) -> str:
+    def send_action(self, action: dict, release: bool = False, group_release: str | None = None) -> str:
         if "midi" in action:
             m = action["midi"]
             ch = int(m.get("ch", 1)) - 1
             if "note" in m:
                 # release: note-off, or for cues that toggle on each press, the same note again
-                toggle = release and m.get("release", self.profile.outputs.get("midi_release", "note_off")) == "toggle"
+                style = m.get("release") or group_release or self.profile.outputs.get("midi_release", "note_off")
+                toggle = release and style == "toggle"
                 vel = 0 if release and not toggle else int(m.get("velocity", 127))
                 kind = "note_off" if release and not toggle else "note_on"
                 desc = f"MIDI {kind} ch{ch + 1} note {m['note']} vel {vel}"
@@ -128,6 +129,11 @@ class Router:
             sent = [self.send_action(a) for a in cue.on]
             self.log.appendleft({"t": time.time(), "cue": cue.id, "name": cue.name, "kind": "on",
                                  "why": why, "sent": sent})
+        if cue.pulse_beats:
+            # a strike/pulse on a piano cue: let go after a fraction of a beat
+            t = threading.Timer(cue.pulse_beats * self.beat_seconds, self.release, args=(cue, "pulse"))
+            t.daemon = True
+            t.start()
 
     def release(self, cue: Cue, why: str = "") -> None:
         with self.lock:
@@ -136,7 +142,8 @@ class Router:
             else:
                 # default release: note-offs for note cues, the off value for piano-mode clips
                 # (off_args), a fade back down for fades; plain clip/column triggers need none
-                sent = [self.send_action(a, release=True) for a in cue.on
+                gr = self.profile.release_style(cue.group)
+                sent = [self.send_action(a, release=True, group_release=gr) for a in cue.on
                         if ("midi" in a and "note" in a["midi"])
                         or ("osc" in a and ("off_args" in a["osc"] or "fade" in a["osc"]))]
             self.log.appendleft({"t": time.time(), "cue": cue.id, "name": cue.name, "kind": "off",

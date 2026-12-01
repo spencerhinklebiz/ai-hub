@@ -16,12 +16,14 @@ def test_chase_rides_over_the_base_and_lets_go_in_the_breakdown(profile):
     d.start_set(-10000)                                    # end of set: full ceiling
     acts = d.on_section(GROOVE, 0, clock.position(0), StructureState(section=GROOVE, energy=1.0), 0)
     up = {g: c.id for g, (c, _) in d.active.items()}
-    assert {"lk_color", "lk_dimmer", "lk_chase", "res_bg", "res_fx"} <= set(up)
+    assert {"lk_color", "lk_stage", "lk_washes", "lk_floods", "lk_blinders", "lk_movers", "lk_moves",
+            "lk_chase", "res_bg", "res_fx"} <= set(up)
+    assert up["lk_stage"] == "stage_party" and up["lk_blinders"] == "blind_party"
     acts = d.on_section(BREAKDOWN, 8, clock.position(32), StructureState(section=BREAKDOWN, energy=0.2), 0)
     off = {a.cue.group for a in acts if a.kind == "off" and "layer down" in a.why}
-    assert {"lk_chase", "res_fx"} <= off                   # chase and audio-reactive FX let go
-    assert "lk_dimmer" in d.active and "lk_chase" not in d.active   # the base dimmer stays up
-    assert d.active["lk_dimmer"][0].energy <= 2
+    assert {"lk_chase", "res_fx", "lk_blinders"} <= off    # chase, blinders and audio-reactive FX let go
+    assert "lk_chase" not in d.active
+    assert d.active["lk_stage"][0].id == "stage_base"      # the stage goes back to its baseline fade
 
 
 def test_camera_is_never_touched(profile):
@@ -92,11 +94,58 @@ def test_fx_fades_in_and_out(profile):
     assert down[0] == 1.0 and down == sorted(down, reverse=True)
 
 
-def test_toggle_release_for_lightkey(profile):
-    profile.outputs["midi_release"] = "toggle"
+def test_toggle_groups_press_again_to_turn_off(profile):
     r = Router(profile, dry_run=True)
-    r.release(profile.cue("chase_fast"))
-    assert r.log[0]["sent"] == ["MIDI note_on ch3 note 39 vel 127"]
+    r.release(profile.cue("move_fan"))                      # toggle group: press it again
+    assert r.log[0]["sent"] == ["MIDI note_on ch3 note 38 vel 127"]
+    r.release(profile.cue("lk_blackout"))                   # piano global: let go
+    assert r.log[0]["sent"] == ["MIDI note_off ch6 note 37 vel 0"]
+
+
+def test_toggle_groups_lightkey_replaces_by_itself(profile):
+    # switching colour or a dimmer group's baseline->party: only press the new one. Pressing the old
+    # one "off" would toggle it straight back on in Lightkey.
+    clock = BeatClock(128, anchor=0.0)
+    d = Director(profile, clock, "headliner")
+    d.start_set(-10000)
+    d.on_section(BREAKDOWN, 0, clock.position(0), StructureState(section=BREAKDOWN, energy=0.2), 0)
+    acts = d.on_section(GROOVE, 8, clock.position(32), StructureState(section=GROOVE, energy=1.0), 0)
+    offs = {a.cue.group for a in acts if a.kind == "off"}
+    assert not offs & {"lk_color", "lk_stage", "lk_washes", "lk_floods"}
+    ons = {a.cue.id for a in acts if a.kind == "on"}
+    assert {"stage_party", "wash_party"} <= ons
+    # mover movements are plain toggles: the old one is pressed off by the assistant
+    d.active["lk_moves"] = (profile.cue("move_slow"), 0)
+    acts = d._look("drop", 4, 64, "drop")
+    assert ("off", "move_slow") in {(a.kind, a.cue.id) for a in acts}
+
+
+def test_strikes_and_pulses(profile):
+    from ldvj.analysis import BUILD, DROP
+    clock = BeatClock(128, anchor=0.0)
+    d = Director(profile, clock, "headliner")
+    d.start_set(-10000)
+    d.drop_size_used = 5
+    acts = []
+    for b in range(64, 96):
+        acts += d.on_beat(clock.position(b), StructureState(section=DROP, energy=1.0), 0)
+    strikes = [a for a in acts if a.why == "drop strike"]
+    assert [a.beat % 4 for a in strikes] == [0] * 8 and all(a.cue.has("strike") for a in strikes)
+    assert len({a.cue.id for a in strikes}) > 1               # they rotate
+    d.request_drop(128, 4)
+    acts = []
+    for b in range(112, 128):
+        acts += d.on_beat(clock.position(b), StructureState(section=BUILD), 0)
+    pulses = [a.beat for a in acts if a.why == "build pulse"]
+    assert pulses == list(range(120, 128))                    # every beat of the last 2 bars
+
+
+def test_pulse_lets_go_by_itself(profile):
+    r = Router(profile, dry_run=True)
+    r.beat_seconds = 0.02
+    r.fire(profile.cue("pulse_dim"))
+    time.sleep(0.1)
+    assert r.log[0]["kind"] == "off" and r.log[0]["cue"] == "pulse_dim"
 
 
 def test_simple_profile_still_loads():
@@ -105,3 +154,34 @@ def test_simple_profile_still_loads():
     from ldvj.profile import load_profile
     p = load_profile(ROOT / "profiles" / "simple.yaml")
     assert p.group_mode("accent") == "accent" and p.group_mode("lights") == "look"
+
+
+def test_timecode_clip_presses_toggles(profile, tmp_path):
+    import mido
+    import soundfile as sf
+
+    from ldvj.synth import make_track
+    from ldvj.timecoder import TPB, timecode_file
+    y, sr, _ = make_track(layout=(("groove", 8), ("breakdown", 8), ("build", 8), ("drop", 8)))
+    sf.write(tmp_path / "s.wav", y, sr)
+    _, mid, _ = timecode_file(tmp_path / "s.wav", profile, out_dir=tmp_path)
+    tick, on_at, lengths = 0, {}, []
+    for m in mido.MidiFile(mid).tracks[0]:
+        tick += m.time
+        if m.type == "note_on" and m.velocity and m.channel == 0:          # ch1: colour looks (toggle)
+            on_at[m.note] = tick
+        elif (m.type == "note_off" or (m.type == "note_on" and not m.velocity)) and m.channel == 0:
+            lengths.append(tick - on_at.pop(m.note))
+    assert lengths and all(n == TPB // 4 for n in lengths)                # short presses, not held notes
+
+
+def test_copilot_tracks_toggle_presses(profile):
+    from ldvj.engine import Engine
+    e = Engine(profile, mode="copilot", dry_run=True)
+    press = {"type": "note_on", "channel": 2, "note": 38, "velocity": 127}        # Movement: fast fan
+    up = {"type": "note_off", "channel": 2, "note": 38, "velocity": 0}
+    e._on_midi(press, "x")
+    e._on_midi(up, "x")
+    assert "move_fan" in e.director.user_open
+    e._on_midi(press, "x")
+    assert "move_fan" not in e.director.user_open

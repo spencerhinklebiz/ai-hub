@@ -281,8 +281,13 @@ class Engine:
         if cue is None:
             return
         on = typ != "note_off" and msg.get("velocity", msg.get("value", 127)) > 0
+        toggle = self.profile.release_style(cue.group) == "toggle"
+        if toggle and not on:
+            return                      # a toggle's key coming back up changes nothing
         with self.lock:
             beat = round(self.clock.beat_at(time.monotonic()))
+            if toggle and cue.id in self.director.user_open:
+                on = False              # pressing a lit toggle turns it off
             self.director.note_user_cue(cue, on, beat)
 
     # ---------------------------------------------------------------- commands

@@ -37,17 +37,20 @@ Feed it the same audio the crowd hears: a mixer send, the DJ's booth out, or a m
 
 The default profile (`profiles/default.yaml`) follows a layered workflow. `profiles/simple.yaml` is the earlier flat version.
 
-**Lightkey (MIDI from the "LDVJ Assistant" port).** Colour and dimmer are separate:
+**Lightkey (MIDI from the "LDVJ Assistant" port).** Lightkey's own priority does the layering: GLOBAL > mover effects > chase effects > baselines > colour looks.
 
-| Channel | What | How the assistant uses it |
-|---|---|---|
-| 1 | Colour looks | Always one up. It changes with the section and the energy. |
-| 2 | Base dimmer looks | Always one up, and it stays on under the chases. |
-| 3 | Chase looks (higher priority) | Pushed over the base when the energy calls for it. Released in breakdowns and intros so the base shows through. |
-| 4 | Big-moment global chase / look | Up for big drops (size 4 or 5), released after the drop's phrase. |
-| 5 | BLINDERS, BLACKOUT, global strobe | Moments: BLINDERS on the drop, BLACKOUT on the beat before a big drop and while the Blackout button is held, the strobe through the last two bars of a build. Set these to flash in Lightkey. |
+| Channel | Lightkey group | Type | How the assistant uses it |
+|---|---|---|---|
+| 1 | Colour looks | toggle | One always up, following the section and energy. It presses only the new look, because Lightkey turns the old one off itself. Pressing the lit one again clears it. |
+| 2 | Dimmer groups: Stage 36/37, Blinders 38/39, Floods 40/41, Washes 42/43, Movers 44/45 (baseline / party) | toggle | Stage, Floods and Washes are always up: baseline fade when it's gentle, beat-synced party when it's going. Blinders and Movers only come up when the energy calls for them (headliner only). |
+| 3 | Mover movements | toggle | Up with the energy, from slow sweep to fast fan (headliner only). The assistant presses the old one off. |
+| 4 | Chase effects | piano | Held through big grooves and drops, let go in breakdowns. Notes 40-42 are strikes and pulses. |
+| 5 | Mover combo + dimmer-look effects | piano | Strikes on the ONE of each bar in a drop and on phrase tops in big grooves; pulses on every beat of a build's last 2 bars. |
+| 6 | GLOBAL | piano | BLINDERS on the drop; BLACKOUT on the beat before a big drop and while Blackout is held; strobe through the last 2 bars of a build; big-moment global chase/look for size 4-5 drops. |
 
-MIDI-learn each cue in Lightkey, then click its button in the assistant's cue list. Cues are released with a note-off. If your cues toggle on each press instead, set `midi_release: toggle`.
+MIDI-learn each cue in Lightkey, then click its button in the assistant's cue list. The groups are set up in `profiles/default.yaml` under `groups:`. `replaces: true` means Lightkey turns the old cue off itself; `release: toggle` means press again to turn off; `note_off` means piano.
+
+One thing to know about toggles: the assistant tracks what it has turned on. If you press toggle cues in Lightkey by hand while it's running in Opener or Headliner, the two can disagree. Use **Cull**, or switch modes, to reset.
 
 **Resolume Arena (OSC, port 7000).**
 

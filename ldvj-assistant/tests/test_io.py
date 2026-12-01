@@ -29,8 +29,8 @@ def test_osc_reaches_resolume(profile):
 
 def test_router_release_sends_note_off(profile):
     r = Router(profile, dry_run=True)
-    r.release(profile.cue("dim_full"), "x")
-    assert r.log[0]["sent"] == ["MIDI note_off ch2 note 39 vel 0"]
+    r.release(profile.cue("chase_fast"), "x")        # a piano chase: let go
+    assert r.log[0]["sent"] == ["MIDI note_off ch4 note 38 vel 0"]
 
 
 def test_server_commands_state_and_timecode(profile):
@@ -81,4 +81,4 @@ def test_server_commands_state_and_timecode(profile):
 def test_profile_keeps_on_and_off_keys(profile):
     # YAML 1.1 would turn `on:` into True and every cue would send nothing
     assert all(c.on for c in profile.cues)
-    assert profile.cue("dim_full").on == [{"midi": {"note": 39, "ch": 2}}]
+    assert profile.cue("blind_party").on == [{"midi": {"note": 39, "ch": 2}}]
