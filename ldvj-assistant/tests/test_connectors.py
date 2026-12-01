@@ -213,3 +213,39 @@ def test_status_goes_out_over_osc(profile):
         got[m.address] = m.params[0]
     assert got["/ldvj/status/position"] == "2.2" and got["/ldvj/status/song"] == "no song"
     e.stop()
+
+
+def test_one_bad_block_never_stops_the_show(profile):
+    from ldvj.engine import Engine
+
+    class Boom:
+        follow_audio = True
+        calls = 0
+
+        def feed(self, block, t0):
+            Boom.calls += 1
+            if Boom.calls == 1:
+                raise ValueError("bad block")
+            return []
+    e = Engine(profile, dry_run=True)
+    e.analyzer = Boom()
+    e.running = True
+    import numpy as np
+    e.q.put((np.zeros(512, dtype="float32"), 0.0))
+    e.q.put((np.zeros(512, dtype="float32"), 0.01))
+    t = threading.Thread(target=e._analysis_loop, daemon=True)
+    t.start()
+    time.sleep(0.5)
+    e.running = False
+    assert Boom.calls == 2 and e.errors == 1          # it logged the first and carried on
+
+
+def test_fingerprint_survives_a_meter_change():
+    import numpy as np
+
+    from ldvj.songid import SongTracker
+    s = SongTracker()
+    s.new_song(0)
+    for bar in range(40):
+        n = 32 if bar < 20 else 24                      # 4/4 rhythm vectors, then 3/4 ones
+        s.on_bar(bar, np.ones(12), np.random.default_rng(bar).random(n), np.ones(8), True)

@@ -16,6 +16,7 @@ from .clock import BeatClock
 from .songid import SongTracker
 
 HOP = 512
+ONSET_LAG = -0.009     # s: the onset curve marks a kick this much before it lands (window centre); measured
 WIN = 2048
 LOW_BAND = (30.0, 150.0)
 HIGH_BAND = (4000.0, 16000.0)
@@ -103,8 +104,54 @@ def _interp(x: np.ndarray, idx: np.ndarray) -> np.ndarray:
     return np.interp(idx, np.arange(len(x)), x, left=0.0, right=0.0)
 
 
+def kick_fit(low_pow: np.ndarray, fps: float, bpm: float, hit_rate: bool = False) -> float:
+    """How well a beat grid at this tempo sits on the kicks: the mean low-end peak at the beats,
+    for the best phase. A grid at the true tempo lands on every kick; a 3:2 or 4:3 relative
+    keeps landing between them."""
+    period = 60.0 * fps / bpm
+    n = len(low_pow)
+    k = np.arange(int((n - 4) / period))
+    if len(k) < 4:
+        return 0.0
+    # peak low power in a small window at each candidate position
+    peak = np.maximum.reduce([np.roll(low_pow, -i) for i in range(3)])
+    best, best_idx = 0.0, None
+    for ph in np.arange(0.0, period, 1.0):
+        idx = (ph + k * period).astype(int)
+        m = float(peak[idx].mean())
+        if m > best:
+            best, best_idx = m, idx
+    if hit_rate:
+        # share of the grid's beats that land on a kick
+        return float(np.mean(peak[best_idx] > 0.4 * float(np.percentile(peak, 99))))
+    return best
+
+
+RELATED = (1.5, 2 / 3, 4 / 3, 0.75)    # tempos a rolling bassline or hats can masquerade as
+
+
+def disambiguate_tempo(bpm: float, low_pow: np.ndarray | None, fps: float,
+                       lo: float = 70.0, hi: float = 185.0) -> float:
+    """Pick between a tempo and its 3:2 / 4:3 relatives by which one sits on the kicks."""
+    if low_pow is None or len(low_pow) < fps * 4 or bpm <= 0:
+        return bpm
+    if float(low_pow.max()) < 4 * float(np.median(low_pow)):
+        return bpm                       # no kick to judge by
+    here = kick_fit(low_pow, fps, bpm)
+    best, best_fit = bpm, here
+    for r in RELATED:
+        c = bpm * r
+        if lo <= c <= hi:
+            f = kick_fit(low_pow, fps, c)
+            # only for four-on-the-floor: the new grid must find a kick on nearly every beat
+            # (in 3/4 or broken beats a related tempo can hit more kicks without being right)
+            if f > 1.2 * best_fit and kick_fit(low_pow, fps, c, hit_rate=True) >= 0.8:
+                best, best_fit = c, f
+    return best
+
+
 def estimate_tempo(env: np.ndarray, fps: float, center_bpm: float = 128.0,
-                   lo: float = 70.0, hi: float = 180.0) -> tuple[float, float]:
+                   lo: float = 70.0, hi: float = 185.0) -> tuple[float, float]:
     """Tempo (bpm) and a 0..1 confidence from an onset envelope."""
     if len(env) < fps * 3:
         return 0.0, 0.0
@@ -154,6 +201,21 @@ def resolve_offbeat(low_pow: np.ndarray, positions: np.ndarray, period: float) -
     return k_half > 1.25 * k_on
 
 
+def best_kick_shift(low_pow: np.ndarray, positions: np.ndarray, period: float) -> float:
+    """How far (in frames, later) the grid should move so beats sit on the kick: checks every
+    16th of the beat, because hats, rimshots and rolling bass can pull the comb a 16th or 8th off."""
+    def at(shift):
+        p = positions + shift
+        p = p[(p >= 0) & (p < len(low_pow))]
+        return _kick_power(low_pow, p) if len(p) >= 2 else 0.0
+    here = at(0.0)
+    cands = {q * period / 4: at(q * period / 4) for q in (1, 2, 3)}
+    shift, best = max(cands.items(), key=lambda kv: kv[1])
+    if max(best, here) < 4 * float(np.median(low_pow)):
+        return 0.0        # no kick to go by (intro, breakdown): trust the comb
+    return shift if best > 1.25 * here else 0.0
+
+
 def estimate_phase(env: np.ndarray, fps: float, bpm: float, t_last: float,
                    beats: int = 12, low_pow: np.ndarray | None = None) -> tuple[float, float]:
     """Time of a beat near t_last, and how peaky the comb was (confidence)."""
@@ -170,8 +232,7 @@ def estimate_phase(env: np.ndarray, fps: float, bpm: float, t_last: float,
     ph = phases[j]
     if low_pow is not None:
         pos = (n - 1) - ph - k * period
-        if resolve_offbeat(low_pow, pos[::-1], period):
-            ph = (ph - period / 2) % period
+        ph = (ph - best_kick_shift(low_pow, pos[::-1], period)) % period
     return t_last - ph / fps, conf
 
 
@@ -246,6 +307,10 @@ class StructureTracker:
         self._early_bar = None
         self._drop_watch = None                       # (drop beat, section before it) until confirmed
         self.anchored = False                         # phrase/ONE set from the song start or a drop
+        self._db_candidate = None
+        self._fill_guard = None                       # bar of an early breakdown call (could be a fill)
+        self._kick_peaks: deque = deque(maxlen=24)   # how hard this song's kick hits (low-band attack)
+        self._db_votes = 0
         self.fresh_grid_per_song = True               # live: a new song (after silence) clears corrections
         self.hold_until_beat: int | None = None       # a section a person set holds until here
         self.auto_downbeat = True
@@ -272,6 +337,7 @@ class StructureTracker:
         self._ema = {"harm": 1e-3, "dlow": 1e-3, "peak": 1e-3}
         self._n_beats = 0
         self._song_rms = []
+        self._kick_peaks.clear()
         self._disagree = 0
         self._early_bar = None
         self._drop_watch = None
@@ -402,10 +468,22 @@ class StructureTracker:
         beat = round(self.clock.beat_at(f.t))
         if s.last_drop_beat is not None and beat - s.last_drop_beat < 16:
             return []
+        # the kick coming in is the clearest beat there is: put the grid right on it
+        if not self.clock.tempo_locked:
+            self.clock.align_beat(f.t + self.clock.phase_trim, gain=1.0)
+            beat = round(self.clock.beat_at(f.t))
         # kicks from (nearly) the first bar: the song simply started with them; the song start
         # is the better anchor. Later, a kick arriving is a ONE at the top of a phrase.
         early = s.song_start_t is not None and f.t - s.song_start_t < 2 * self.clock.beats_per_bar * self.clock.period
         before = (self.clock.downbeat_offset, self.clock.phrase_offset, self.anchored)
+        pos0 = self.clock.position(beat)
+        if (s.section == BREAKDOWN and self._fill_guard is not None
+                and pos0.bar - self._fill_guard <= 1):
+            # the "breakdown" was a fill: the groove never stopped
+            s.section, s.section_since_bar = GROOVE, self._fill_guard
+            self._fill_guard = None
+            self._disagree = 0
+            return [("section", GROOVE, s.section_since_bar)]
         lock = [] if early else self._lock_in(beat)
         pos = self.clock.position(beat)
         s.kick_seen = True
@@ -434,10 +512,21 @@ class StructureTracker:
         base = float(np.median([x.low_flux for x in self._beat_frames])) if self._beat_frames else 0.0
         ref = self._ref_low()
         loud_enough = ref is None or max(x.low_db for x in win) > ref - 10.0   # a pad's low edge isn't a kick
-        # a kick is a sudden jump in the low end, not a bass note still ringing from the last beat
-        pre = [x.low_db for x in self._recent_frames if bt - 0.12 <= x.t < bt - 0.05]
-        jumps = not pre or max(x.low_db for x in win) > float(np.mean(pre)) + 6.0
-        return k.low_flux > 3 * base + 0.5 and k.low_share > 0.3 and loud_enough and jumps
+        if not (k.low_flux > 3 * base + 0.5 and k.low_share > 0.3 and loud_enough):
+            return False
+        kick_ref = float(np.median(self._kick_peaks)) if len(self._kick_peaks) >= 6 else 0.0
+        if kick_ref > 0:
+            # we know how hard this song's kick hits: a hit that strong on the beat is a kick,
+            # even over a rolling bassline that never lets the low end go quiet
+            hit = k.low_flux > 0.45 * kick_ref
+        else:
+            # first kicks of a song: also ask for a real jump in the low end (not a bass note
+            # still ringing from the last beat)
+            pre = [x.low_db for x in self._recent_frames if bt - 0.12 <= x.t < bt - 0.05]
+            hit = not pre or max(x.low_db for x in win) > float(np.mean(pre)) + 6.0
+        if hit:
+            self._kick_peaks.append(k.low_flux)      # (median of the recent ones: one freak hit can't skew it)
+        return hit
 
     def _close_beat(self, beat: int) -> list:
         fr = self._beat_frames
@@ -510,6 +599,7 @@ class StructureTracker:
             self.state.section = BREAKDOWN
             self.state.section_since_bar = pos.bar
             self._early_bar = pos.bar
+            self._fill_guard = pos.bar
             events.append(("section", BREAKDOWN, pos.bar))
         if pos.beat_in_bar == self.clock.beats_per_bar - 1:
             events += self._close_bar(pos.bar)
@@ -553,9 +643,18 @@ class StructureTracker:
         if self.auto_downbeat and not c.downbeat_locked:
             f = self._fold(c.beats_per_bar)
             j = int(np.argmax(f))
-            if f[j] > 1.3 * np.median(f) and j != c.downbeat_offset % c.beats_per_bar:
-                c.downbeat_offset = j
-                events.append(("downbeat_auto", j))
+            # once the ONE is anchored (song start, a drop, the kick coming in), only clear,
+            # lasting evidence may move it: fills and stabs must not make it wander
+            need, hold = (2.0, 4 * c.beats_per_bar) if self.anchored else (1.3, 1)
+            if f[j] > need * np.median(f) and j != c.downbeat_offset % c.beats_per_bar:
+                self._db_votes = self._db_votes + 1 if self._db_candidate == j else 1
+                self._db_candidate = j
+                if self._db_votes >= hold:
+                    c.downbeat_offset = j
+                    self._db_votes = 0
+                    events.append(("downbeat_auto", j))
+            else:
+                self._db_votes = 0
         return events
 
     def _fingerprint(self, bar: int, bs: BarStats) -> list:
@@ -767,6 +866,8 @@ class LiveAnalyzer:
         self._bpm_votes = 0
         self._ierr = 0.0
         self._good_updates = 0
+        self._settled = 0
+        self._off_count = 0
         self.resync_requested = False
 
     def feed(self, samples: np.ndarray, t0: float) -> list:
@@ -783,6 +884,7 @@ class LiveAnalyzer:
                 if e[0] == "song_start":
                     # a new song: its tempo isn't known yet (unless Link or a person set it)
                     self._good_updates = 0
+                    self._settled = 0
                     self._ierr = 0.0
                     self._bpm_votes = 0
             events += ev
@@ -792,8 +894,13 @@ class LiveAnalyzer:
         events = []
         if not self.follow_audio or len(self.frames) < self.fps * 4:
             return events
-        if not self.structure.state.song_active:
+        st = self.structure.state
+        if not st.song_active:
             return events   # nothing playing: hold the grid where it is
+        if st.kick_seen and st.section in (BREAKDOWN, BUILD, END):
+            # no kick to follow: snare rolls and hats would drag the phase. A track doesn't
+            # change tempo in a breakdown, so hold the grid until the kick is back.
+            return events
         fr = list(self.frames)
         # only listen to this song (not the silence before it)
         start = self.structure.state.song_start_t or 0.0
@@ -802,8 +909,10 @@ class LiveAnalyzer:
             return events
         env = onset_signal(np.array([x.flux for x in fr]), np.array([x.low_flux for x in fr]))
         c = self.clock
+        low_pow = 10 ** (np.array([x.low_db for x in fr]) / 10)
         if not c.tempo_locked:
             bpm, conf = estimate_tempo(env, self.fps, self.center_bpm)
+            bpm = disambiguate_tempo(bpm, low_pow, self.fps)
             self.tempo_conf = conf
             if bpm > 0 and conf > 0.15 and abs(bpm - c.bpm) / c.bpm > 0.015:
                 # a real tempo change: needs clear rhythm and has to hold for about a second,
@@ -812,6 +921,16 @@ class LiveAnalyzer:
                     self._bpm_votes += 1
                 else:
                     self._bpm_candidate, self._bpm_votes = bpm, 1
+                if self._bpm_votes >= 4 and self._settled >= 4 and st.kick_seen:
+                    # locked on: a new tempo has to prove itself on the kicks. A build into a drop
+                    # fools the estimate for a few seconds; tempos don't change on a drop.
+                    recent = low_pow[-int(self.fps * 4):]
+                    just_dropped = st.last_drop_beat is not None and \
+                        t_now - c.time_of_beat(st.last_drop_beat) < 3.0
+                    kicks = float(recent.max()) > 4 * float(np.median(recent))
+                    if just_dropped or (kicks and (kick_fit(recent, self.fps, bpm, hit_rate=True) < 0.8
+                                                   or kick_fit(recent, self.fps, c.bpm, hit_rate=True) >= 0.6)):
+                        self._bpm_votes = 0
                 if self._bpm_votes >= 4:
                     c.set_bpm(bpm, t_now)
                     self._bpm_votes = 0
@@ -819,21 +938,39 @@ class LiveAnalyzer:
                     self._ierr = 0.0
             elif bpm > 0 and conf > 0.15:
                 self._bpm_votes = 0
-                c.set_bpm(0.8 * c.bpm + 0.2 * bpm, t_now)     # fine tempo: ease toward what we hear
-        low_pow = 10 ** (np.array([x.low_db for x in fr]) / 10)
+                if self._settled < 4:
+                    c.set_bpm(0.8 * c.bpm + 0.2 * bpm, t_now)  # still locking on: ease toward what we hear
+                # once settled, fine tempo comes from the beat timing itself (below), which is far
+                # more precise than this estimate's 0.05 BPM steps
         bt, pconf = estimate_phase(env, self.fps, c.bpm, fr[-1].t, low_pow=low_pow)
         self.phase_conf = pconf
         self.structure.state.grid_conf = 1.0 if c.tempo_locked else float(np.clip((pconf - 1.0) / 2.5, 0, 1))
         if pconf > 2.0:
             # follow the beat, keeping a person's nudge (phase_trim) on top of what we hear
-            b = c.beat_at(bt + c.phase_trim)
+            b = c.beat_at(bt - ONSET_LAG + c.phase_trim)
             err = (b - round(b)) * c.period              # +: the music's beats land later than the grid
             if self.resync_requested:
                 c.anchor += err
                 self.resync_requested = False
                 self._ierr = 0.0
             else:
-                c.anchor += float(np.clip(0.25 * err, -0.008, 0.008))   # small steps: no jumps
+                # lock on fast, then hold steady: big steps until settled, small steps after;
+                # clearly off for over a second (e.g. a new song) -> big steps again
+                if abs(err) > 0.04:
+                    self._off_count += 1
+                else:
+                    self._off_count = 0
+                    self._settled = min(self._settled + 1, 8)
+                if self._off_count >= 5:
+                    self._settled = 0
+                if self._settled >= 4:
+                    c.anchor += float(np.clip(0.25 * err, -0.008, 0.008))
+                    if not c.tempo_locked and abs(err) < 0.04:
+                        # a steady lean means the tempo is a hair off (it shows as drift through
+                        # breakdowns, where the grid is held): trim it, very gently
+                        c.set_bpm(c.bpm - float(np.clip(2.0 * err, -0.003, 0.003)), t_now)
+                else:
+                    c.anchor += 0.5 * err
             self._good_updates += 1
             if self._good_updates >= 6:
                 events += self.structure.anchor_to_song_start()
@@ -874,6 +1011,8 @@ def analyze_track(samples: np.ndarray, sr: int, center_bpm: float = 128.0,
         bpm, _ = estimate_tempo(env[: int(fps * 60)] if len(env) > fps * 60 else env, fps, center_bpm)
         if bpm <= 0:
             bpm = center_bpm
+        lp = 10 ** (np.array([f.low_db for f in frames]) / 10)
+        bpm = disambiguate_tempo(bpm, lp[: int(fps * 60)] if len(lp) > fps * 60 else lp, fps)
         # refine against the whole track with a tight comb
         bpm = _refine_bpm(env, fps, bpm)
     # global phase: best comb alignment over the whole track
@@ -884,8 +1023,7 @@ def analyze_track(samples: np.ndarray, sr: int, center_bpm: float = 128.0,
     scores = _interp(env, idx.ravel()).reshape(idx.shape).sum(axis=1)
     ph = phases[int(np.argmax(scores))]
     low_pow = 10 ** (np.array([f.low_db for f in frames]) / 10)
-    if resolve_offbeat(low_pow, ph + k * period, period):
-        ph = (ph + period / 2) % period
+    ph = (ph + best_kick_shift(low_pow, ph + k * period, period)) % period
     t0 = frames[0].t if frames else 0.0
     first_beat = t0 + ph / fps
     clock = BeatClock(bpm=bpm, anchor=first_beat, phrase_bars=phrase_bars)

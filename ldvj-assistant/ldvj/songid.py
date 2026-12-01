@@ -80,6 +80,8 @@ class _Part:
 
     def add(self, v: np.ndarray, settle: bool) -> float | None:
         """Add a bar; returns this part's score (how unusual the recent bars are), once calibrated."""
+        if self.learn and len(self.learn[0]) != len(v) or self.ref is not None and len(self.ref) != len(v):
+            self.__init__(self.name)          # the bar changed shape (3/4 <-> 4/4): learn it again
         self.recent.append(v)
         if self.ref is None:
             self.learn.append(v)

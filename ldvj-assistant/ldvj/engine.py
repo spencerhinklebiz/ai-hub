@@ -60,6 +60,7 @@ class Engine:
                              else saved.get("audio_device", profile.inputs.get("audio_device")))
         self.audio_channels = saved.get("audio_channels")       # [first, second] (1-based) or None
         self._demo_on = False
+        self.errors = 0                 # problems caught and survived (shown on the page)
         self.profile_path = profile_path
         self.osc_in = None
         self.feedback = FeedbackState(profile)
@@ -307,8 +308,13 @@ class Engine:
                 if self.analyzer is None:
                     continue
                 self.analyzer.follow_audio = self.link.mode != "follow" or self.link.info()["peers"] == 0
-                for e in self.analyzer.feed(block, t0):
-                    self._on_analysis_event(e)
+                try:
+                    for e in self.analyzer.feed(block, t0):
+                        self._on_analysis_event(e)
+                except Exception:
+                    # never let one bad block stop the show: log it and keep listening
+                    self.errors += 1
+                    log.exception("analysis error (keeps running)")
 
     def _on_analysis_event(self, e) -> None:
         kind = e[0]
@@ -348,23 +354,30 @@ class Engine:
     # ------------------------------------------------------------------ beats
     async def _beat_loop(self) -> None:
         while self.running:
-            now = time.monotonic()
-            with self.lock:
-                self.link.sync(self.clock, now)
-                b = math.floor(self.clock.beat_at(now + self.latency))
-                if self.last_beat is None or b < self.last_beat - 8:
-                    self.last_beat = b
-                self.router.beat_seconds = self.clock.period
-                if b > self.last_beat:
-                    # after a stall only catch up the last beat; never machine-gun old cues
-                    for beat in range(max(self.last_beat + 1, b), b + 1):
-                        struct = self._struct()
-                        pos = self.clock.position(beat)
-                        self.apply(self.director.on_beat(pos, struct, now))
-                        self._send_status(pos)
-                        self._lightkey_beat(pos)
-                    self.last_beat = b
+            try:
+                await self._beat_tick()
+            except Exception:
+                self.errors += 1
+                log.exception("beat loop error (keeps running)")
             await asyncio.sleep(0.002)
+
+    async def _beat_tick(self) -> None:
+        now = time.monotonic()
+        with self.lock:
+            self.link.sync(self.clock, now)
+            b = math.floor(self.clock.beat_at(now + self.latency))
+            if self.last_beat is None or b < self.last_beat - 8:
+                self.last_beat = b
+            self.router.beat_seconds = self.clock.period
+            if b > self.last_beat:
+                # after a stall only catch up the last beat; never machine-gun old cues
+                for beat in range(max(self.last_beat + 1, b), b + 1):
+                    struct = self._struct()
+                    pos = self.clock.position(beat)
+                    self.apply(self.director.on_beat(pos, struct, now))
+                    self._send_status(pos)
+                    self._lightkey_beat(pos)
+                self.last_beat = b
 
     def _struct(self):
         from .analysis import StructureState
@@ -631,6 +644,7 @@ class Engine:
                 "log": list(self.router.log)[:14],
                 "events": self.events_log[:12],
                 "latency_ms": round(self.latency * 1000),
+                "errors": self.errors,
             }
 
     def info(self) -> dict:
