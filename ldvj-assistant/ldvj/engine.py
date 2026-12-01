@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import math
 import queue
 import threading
 import time
+from pathlib import Path
 
 from . import __version__
 from .analysis import LiveAnalyzer
@@ -17,6 +19,23 @@ from .outputs import MidiWatcher, Router, list_midi_ports
 from .profile import Profile
 
 log = logging.getLogger("ldvj.engine")
+SETTINGS = Path(__file__).resolve().parent.parent / ".ldvj-settings.json"   # kept across updates
+
+
+def load_settings() -> dict:
+    try:
+        return json.loads(SETTINGS.read_text())
+    except Exception:
+        return {}
+
+
+def save_settings(changes: dict) -> None:
+    data = load_settings()
+    data.update(changes)
+    try:
+        SETTINGS.write_text(json.dumps(data, indent=2))
+    except Exception as e:
+        log.warning("couldn't save settings: %s", e)
 
 
 class Engine:
@@ -34,7 +53,11 @@ class Engine:
         self.meter = int(m) if str(m) in ("3", "4") else "auto"
         if self.meter != "auto":
             self.clock.set_meter(self.meter)
-        self.audio_device = audio_device if audio_device is not None else profile.inputs.get("audio_device")
+        saved = load_settings()
+        self.audio_device = (audio_device if audio_device is not None
+                             else saved.get("audio_device", profile.inputs.get("audio_device")))
+        self.audio_channels = saved.get("audio_channels")       # [first, second] (1-based) or None
+        self._demo_on = False
         self.demo = demo
         self.analyzer: LiveAnalyzer | None = None
         self.audio_status = "not started"
@@ -64,12 +87,7 @@ class Engine:
 
     def stop(self) -> None:
         self.running = False
-        if self._stream is not None:
-            try:
-                self._stream.stop()
-                self._stream.close()
-            except Exception:
-                pass
+        self._stop_audio()
         if self.watcher:
             self.watcher.close()
         self.router.close()
@@ -82,9 +100,13 @@ class Engine:
             return
         try:
             dev = self.audio_device
+            if isinstance(dev, str) and dev.isdigit():
+                dev = int(dev)
             info = sd.query_devices(dev, "input")
             sr = int(info["default_samplerate"])
-            ch = min(2, int(info["max_input_channels"])) or 1
+            max_ch = int(info["max_input_channels"])
+            chans = [c for c in (self.audio_channels or []) if 1 <= c <= max_ch]
+            mapping = chans or list(range(1, min(2, max_ch) + 1))
             self.analyzer = LiveAnalyzer(sr, self.clock, self.center_bpm, self.meter)
 
             def cb(indata, frames, tinfo, status):
@@ -93,11 +115,43 @@ class Engine:
                     self.q.put_nowait((indata.copy(), t0))
                 except queue.Full:
                     pass
-            self._stream = sd.InputStream(device=dev, channels=ch, samplerate=sr, blocksize=512, callback=cb)
+            self._stream = sd.InputStream(device=dev, channels=len(mapping), mapping=mapping, samplerate=sr,
+                                          blocksize=512, callback=cb)
             self._stream.start()
-            self.audio_status = f"listening: {info['name']} @ {sr} Hz"
+            ch_txt = "+".join(str(c) for c in mapping)
+            self.audio_status = f"listening: {info['name']} (in {ch_txt}) @ {sr} Hz"
         except Exception as e:
             self.audio_status = f"audio input failed: {e}"
+
+    def _stop_audio(self) -> None:
+        if self._stream is not None:
+            try:
+                self._stream.stop()
+                self._stream.close()
+            except Exception:
+                pass
+            self._stream = None
+
+    def audio_inputs(self) -> list[dict]:
+        try:
+            import sounddevice as sd
+            return [{"index": i, "name": d["name"], "channels": int(d["max_input_channels"])}
+                    for i, d in enumerate(sd.query_devices()) if d["max_input_channels"] > 0]
+        except Exception:
+            return []
+
+    def set_source(self, device, channels: list[int] | None) -> None:
+        """Switch what the assistant listens to (and remember it for next time)."""
+        self._demo_on = False
+        self._stop_audio()
+        with self.lock:
+            while not self.q.empty():
+                self.q.get_nowait()
+        self.audio_device = device
+        self.audio_channels = channels
+        save_settings({"audio_device": device, "audio_channels": channels})
+        self._start_audio()
+        self._note(f"listening to {self.audio_status.removeprefix('listening: ')}")
 
     def _start_demo(self, path: str) -> None:
         from .synth import make_track
@@ -106,17 +160,18 @@ class Engine:
             y, sr = load_audio(path)
             name = path
         else:
-            y, sr, _ = make_track(layout=(("groove", 16), ("breakdown", 8), ("build", 8), ("drop", 16),
-                                          ("groove", 8), ("breakdown", 8), ("build", 16), ("drop", 16)))
+            y, sr, _ = make_track(layout=(("silence", 2), ("intro", 8), ("groove", 16), ("breakdown", 8),
+                                          ("build", 8), ("drop", 16), ("groove", 8), ("outro", 8), ("silence", 3)))
             name = "synthetic track"
         self.analyzer = LiveAnalyzer(sr, self.clock, self.center_bpm, self.meter)
         self.audio_status = f"demo: playing {name} into the analyzer (no sound out)"
+        self._demo_on = True
 
         def feeder():
             block = 512
             start = time.monotonic()
             i = 0
-            while self.running:
+            while self.running and self._demo_on:
                 t0 = start + i / sr
                 wait = t0 + block / sr - time.monotonic()
                 if wait > 0:
@@ -156,6 +211,18 @@ class Engine:
         elif kind == "drop":
             self._note(f"drop heard at {self.clock.position(e[1]).label()}")
             self.apply(self.director.on_drop_detected(e[1], self.analyzer.structure.state, time.monotonic()))
+        elif kind == "song_start":
+            self._note("song started")
+        elif kind == "song_end":
+            self._note("song ended: waiting for the next one")
+        elif kind == "anchored":
+            self._note("tempo found: bars counted from the song start")
+        elif kind == "phrase_lock":
+            self._note(f"phrase locked in at {self.clock.position(e[1]).label()}")
+        elif kind == "drop_cancel":
+            self._note("that was a lone hit, not a drop: back to where we were")
+        elif kind == "meter":
+            self._note(f"meter: {e[1]}/4")
         elif kind == "downbeat_auto":
             self._note("downbeat moved (auto)")
         elif kind == "phrase_auto":
@@ -272,7 +339,21 @@ class Engine:
                 self.clock.downbeat_locked = self.clock.phrase_locked = self.clock.tempo_locked = False
                 self.clock.meter_locked = False
             elif cmd == "nudge_ms":
+                # the beat follower keeps this nudge instead of pulling the grid back
                 self.clock.nudge(float(c.get("ms", 0)) / 1000.0)
+            elif cmd == "resync":
+                # forget nudges and snap the grid onto the beat we hear right now
+                self.clock.phase_trim = 0.0
+                if self.analyzer:
+                    self.analyzer.resync_requested = True
+                self._note("resync: grid snapped to the beat")
+            elif cmd == "bpm_nudge":
+                self.clock.set_bpm(self.clock.bpm + float(c.get("delta", 0.1)), now)
+                self.clock.tempo_locked = True
+            elif cmd == "source":
+                dev = c.get("device")
+                chans = c.get("channels")
+                threading.Thread(target=self.set_source, args=(dev, chans), daemon=True).start()
             elif cmd == "tap":
                 bpm = self.clock.tap(now)
                 if bpm:
@@ -365,7 +446,11 @@ class Engine:
                          "tempo_locked": self.clock.tempo_locked,
                          "tempo_conf": round(a.tempo_conf, 2) if a else 0,
                          "phase_conf": round(a.phase_conf, 2) if a else 0},
-                "audio": {"status": self.audio_status, "level_db": round(a.level_db, 1) if a else -90},
+                "audio": {"status": self.audio_status, "level_db": round(a.level_db, 1) if a else -90,
+                          "device": self.audio_device, "channels": self.audio_channels},
+                "song": {"playing": st.song_active,
+                         "seconds": round(now - st.song_start_t) if st.song_active and st.song_start_t else 0},
+                "trim_ms": round(self.clock.phase_trim * 1000),
                 "section": st.section, "energy": round(st.energy, 2),
                 "build_bars": st.build_bars, "drop": drop,
                 "ceiling": d.ceiling(now), "progress": round(d.progress(now), 3),
@@ -386,6 +471,7 @@ class Engine:
             "version": __version__,
             "cues": [{"id": c.id, "name": c.name, "group": c.group, "energy": c.energy,
                       "zone": c.zone, "tags": c.tags} for c in self.profile.cues],
+            "inputs": self.audio_inputs(),
             "groups": [{"name": g, "mode": self.profile.group_mode(g)} for g in self.profile.groups()],
             "ports": list_midi_ports(),
         }

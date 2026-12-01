@@ -32,7 +32,12 @@ class BeatPos:
         return self.beat_in_bar == 0 and self.bar_in_phrase == 0
 
     def label(self) -> str:
-        return f"{self.phrase + 1}.{self.bar_in_phrase + 1}.{self.beat_in_bar + 1}"
+        """Where you are in the phrase: bar.beat, e.g. 8.4 (the last beat of an 8-bar phrase)."""
+        return f"{self.bar_in_phrase + 1}.{self.beat_in_bar + 1}"
+
+    def song_label(self) -> str:
+        """Bar.beat counted from the start of the track, the way a DAW shows it (e.g. 33.1)."""
+        return f"{self.bar + 1}.{self.beat_in_bar + 1}"
 
 
 def countdown(beats_left: int, beats_per_bar: int = 4) -> str:
@@ -60,6 +65,7 @@ class BeatClock:
         self.phrase_locked = False
         self.tempo_locked = False            # True when the tempo came from a person or Link
         self.meter_locked = False            # True when a person set 3/4 or 4/4
+        self.phase_trim = 0.0                # a person's nudge (s): the auto beat-follower keeps it
         self._taps: list[float] = []
 
     # ---- time <-> beats -------------------------------------------------
@@ -113,9 +119,12 @@ class BeatClock:
         self.bpm = bpm
         self.anchor = t - b * self.period
 
-    def nudge(self, seconds: float) -> None:
-        """Shift beat phase. Positive = beats land later."""
+    def nudge(self, seconds: float, keep: bool = True) -> None:
+        """Move the grid. keep=True: the auto beat-follower holds the new position instead of
+        pulling the grid back to where it thinks the beat is."""
         self.anchor += seconds
+        if keep:
+            self.phase_trim += seconds
 
     def align_beat(self, observed_beat_time: float, gain: float = 1.0) -> float:
         """Pull the grid toward an observed beat. Returns the phase error (s)."""

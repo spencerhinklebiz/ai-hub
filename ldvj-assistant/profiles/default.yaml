@@ -10,7 +10,7 @@
 #           build strobe)
 #   manual  never touched by the assistant; fire it from the cue list (live camera)
 #
-# Tags say when a cue fits: intro, ambient, breakdown, groove, build, drop,
+# Tags say when a cue fits: waiting (no song playing), intro, end (outro), ambient, breakdown, groove, build, drop,
 #   drop_hit (on the drop), pre_drop (the beat before a big drop),
 #   blackout (the Blackout button), build_strobe (last two bars of a build).
 # energy 1-5 says how big it is; zone core = the opener may use it, full = headliner only.
@@ -75,7 +75,7 @@ controls:
 
 cues:
   # ---------- Lightkey colour looks (ch1) ----------
-  - {id: col_amber,  name: "Colour: amber",       group: lk_color, energy: 1, zone: core, tags: [intro, ambient, breakdown, groove], on: [{midi: {note: 36, ch: 1}}]}
+  - {id: col_amber,  name: "Colour: amber",       group: lk_color, energy: 1, zone: core, tags: [waiting, intro, end, ambient, breakdown, groove], on: [{midi: {note: 36, ch: 1}}]}
   - {id: col_blue,   name: "Colour: deep blue",   group: lk_color, energy: 2, zone: core, tags: [intro, breakdown, groove],          on: [{midi: {note: 37, ch: 1}}]}
   - {id: col_purple, name: "Colour: purple",      group: lk_color, energy: 3, zone: core, tags: [groove, build],                    on: [{midi: {note: 38, ch: 1}}]}
   - {id: col_cyan,   name: "Colour: cyan",        group: lk_color, energy: 3, zone: core, tags: [groove, drop],                     on: [{midi: {note: 39, ch: 1}}]}
@@ -83,7 +83,7 @@ cues:
   - {id: col_white,  name: "Colour: white",       group: lk_color, energy: 5, zone: core, tags: [drop],                             on: [{midi: {note: 41, ch: 1}}]}
 
   # ---------- Lightkey base dimmers (ch2): stay on under the chases ----------
-  - {id: dim_wash,   name: "Dimmer: low wash",    group: lk_dimmer, energy: 1, zone: core, tags: [intro, ambient, breakdown], on: [{midi: {note: 36, ch: 2}}]}
+  - {id: dim_wash,   name: "Dimmer: low wash",    group: lk_dimmer, energy: 1, zone: core, tags: [waiting, intro, end, ambient, breakdown], on: [{midi: {note: 36, ch: 2}}]}
   - {id: dim_fb,     name: "Dimmer: front + back", group: lk_dimmer, energy: 2, zone: core, tags: [intro, groove, breakdown], on: [{midi: {note: 37, ch: 2}}]}
   - {id: dim_base,   name: "Dimmer: base on",     group: lk_dimmer, energy: 3, zone: core, tags: [groove, build, drop],      on: [{midi: {note: 38, ch: 2}}]}
   - {id: dim_full,   name: "Dimmer: full rig",    group: lk_dimmer, energy: 4, zone: full, tags: [groove, drop],             on: [{midi: {note: 39, ch: 2}}]}
@@ -105,7 +105,7 @@ cues:
   - {id: lk_strobe,   name: "Global strobe",      group: lk_global, energy: 3, zone: full, tags: [build_strobe],       exclusive: false, on: [{midi: {note: 38, ch: 5}}]}
 
   # ---------- Resolume backgrounds (layer 1) ----------
-  - {id: bg_1, name: "Background 1 (gentle)", group: res_bg, energy: 1, zone: core, tags: [intro, ambient, breakdown], on: [{osc: {target: resolume, address: /composition/layers/1/clips/1/connect, args: [1]}}]}
+  - {id: bg_1, name: "Background 1 (gentle)", group: res_bg, energy: 1, zone: core, tags: [waiting, intro, end, ambient, breakdown], on: [{osc: {target: resolume, address: /composition/layers/1/clips/1/connect, args: [1]}}]}
   - {id: bg_2, name: "Background 2",          group: res_bg, energy: 2, zone: core, tags: [intro, groove, breakdown],  on: [{osc: {target: resolume, address: /composition/layers/1/clips/2/connect, args: [1]}}]}
   - {id: bg_3, name: "Background 3",          group: res_bg, energy: 3, zone: core, tags: [groove, build],             on: [{osc: {target: resolume, address: /composition/layers/1/clips/3/connect, args: [1]}}]}
   - {id: bg_4, name: "Background 4",          group: res_bg, energy: 4, zone: core, tags: [groove, drop],              on: [{osc: {target: resolume, address: /composition/layers/1/clips/4/connect, args: [1]}}]}

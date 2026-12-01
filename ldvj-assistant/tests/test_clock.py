@@ -3,8 +3,10 @@ from ldvj.clock import BeatClock
 
 def test_position_and_downbeat_correction():
     c = BeatClock(bpm=120, anchor=0.0)      # a beat every 0.5 s
-    assert c.position_at(0.01).label() == "1.1.1"
-    assert c.position_at(1.01).label() == "1.1.3"
+    assert c.position_at(0.01).label() == "1.1"
+    assert c.position_at(1.01).label() == "1.3"
+    assert c.position_at(8.01).label() == "5.1" and c.position_at(8.01).song_label() == "5.1"
+    assert c.position_at(17.01).label() == "1.3" and c.position_at(17.01).song_label() == "9.3"
     c.mark_downbeat(1.04)                    # pressed a hair late on beat 2 -> that beat is the ONE
     assert c.position_at(1.01).beat_in_bar == 0
     assert c.position_at(1.51).beat_in_bar == 1

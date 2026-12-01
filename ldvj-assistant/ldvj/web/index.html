@@ -40,6 +40,9 @@
   .section-badge { display:inline-block; padding:4px 10px; border-radius:6px; font-weight:700; text-transform:uppercase; font-size:13px; background:#2a2f3d; }
   .section-badge.build { background:var(--warm); color:#111; } .section-badge.drop { background:var(--hot); }
   .section-badge.breakdown { background:#3b4a7a; }
+  .section-badge.waiting { background:#1d2029; color:var(--dim); border:1px dashed var(--line); }
+  .section-badge.intro, .section-badge.end { background:#2f4a3e; }
+  .hold { user-select:none; touch-action:none; }
   .countdown { font-size:44px; font-weight:800; color:var(--hot); min-height:52px; }
   .countdown.blink { animation: blink .25s steps(2) infinite; }
   @keyframes blink { 50% { opacity:.3 } }
@@ -105,7 +108,7 @@
     <h2>Beat grid</h2>
     <div class="row" style="justify-content:space-between">
       <div><div class="big" id="bpm">--</div><span class="muted">BPM</span></div>
-      <div style="text-align:right"><div class="big" id="label">-.-.-</div><span class="muted">phrase.bar.beat</span></div>
+      <div style="text-align:right"><div class="big" id="label">-.-</div><span class="muted">bar.beat in the phrase</span></div>
     </div>
     <div class="beats" id="beats"></div>
     <div class="phrase" id="phrase"></div>
@@ -129,12 +132,24 @@
       <button class="b" data-cmd="half_beat" title="Locked to the offbeat? Slide the grid half a beat">½ beat</button>
     </div>
     <div class="row">
+      <button class="b hold" data-hold="-1" title="[ : click to nudge, hold to keep pushing">◀ Earlier</button>
+      <button class="b hold" data-hold="1" title="] : click to nudge, hold to keep pushing">Later ▶</button>
+      <button class="b" data-cmd="resync" title="R : forget nudges and snap onto the beat it hears now">Resync</button>
+      <span class="muted" id="trim"></span>
+    </div>
+    <div class="row">
       <button class="b" data-cmd="tap" title="T">Tap tempo</button>
+      <button class="b" data-bpm="-0.1">−0.1 BPM</button>
+      <button class="b" data-bpm="0.1">+0.1 BPM</button>
       <button class="b" data-cmd="half">½</button>
       <button class="b" data-cmd="double">×2</button>
-      <button class="b" data-cmd="nudge_ms" data-ms="-10">−10 ms</button>
-      <button class="b" data-cmd="nudge_ms" data-ms="10">+10 ms</button>
       <button class="b" data-cmd="auto_grid">Back to auto</button>
+    </div>
+    <h2 style="margin-top:16px">Listening to</h2>
+    <div class="row">
+      <select id="src-dev" style="max-width:260px"></select>
+      <select id="src-ch"></select>
+      <button class="b" id="src-apply">Use this</button>
     </div>
     <div class="row">
       <label>Meter</label>
@@ -243,6 +258,31 @@ function connect() {
   ws.onclose = () => setTimeout(connect, 1000);
 }
 
+// ---- nudging: click = 5 ms, hold = keeps pushing (like a jog wheel)
+let holdTimer = null;
+document.querySelectorAll('[data-hold]').forEach(b => {
+  const dir = +b.dataset.hold;
+  b.addEventListener('pointerdown', e => {
+    e.preventDefault(); send({cmd: 'nudge_ms', ms: 5 * dir});
+    clearInterval(holdTimer); holdTimer = setInterval(() => send({cmd: 'nudge_ms', ms: 2 * dir}), 40);
+  });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, () => clearInterval(holdTimer)));
+});
+document.addEventListener('click', e => { const b = e.target.closest('[data-bpm]'); if (b) send({cmd: 'bpm_nudge', delta: +b.dataset.bpm}); });
+
+// ---- listening source
+let inputs = [];
+function fillChannels() {
+  const d = inputs.find(x => String(x.index) === $('#src-dev').value);
+  const n = d ? d.channels : 2, opts = [];
+  for (let c = 1; c + 1 <= n; c += 2) opts.push([`${c},${c + 1}`, `inputs ${c}+${c + 1}`]);
+  for (let c = 1; c <= n; c++) opts.push([`${c}`, `input ${c} only`]);
+  $('#src-ch').innerHTML = opts.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
+}
+$('#src-dev').onchange = fillChannels;
+$('#src-apply').onclick = () => send({cmd: 'source', device: +$('#src-dev').value,
+  channels: $('#src-ch').value.split(',').map(Number)});
+
 $('#meter').onchange = e => send({cmd: 'meter', value: e.target.value});
 
 fetch('/api/info').then(r => r.json()).then(j => {
@@ -300,6 +340,9 @@ document.addEventListener('keydown', e => {
   else if (k === 'c' || k === 'C') send({cmd: 'cull'});
   else if (k === 'ArrowUp') send({cmd: 'bigger'});
   else if (k === 'ArrowDown') send({cmd: 'smaller'});
+  else if (k === '[') send({cmd: 'nudge_ms', ms: -5});
+  else if (k === ']') send({cmd: 'nudge_ms', ms: 5});
+  else if (k === 'r' || k === 'R') send({cmd: 'resync'});
   else if (k === 'ArrowLeft') send({cmd: 'one_earlier'});
   else if (k === 'ArrowRight') send({cmd: 'one_later'});
 });
@@ -309,6 +352,15 @@ function render(s) {
   state = s;
   if (first) {
     first = false;
+    fetch('/api/info').then(r => r.json()).then(j => {
+      inputs = j.inputs || [];
+      $('#src-dev').innerHTML = inputs.length ? inputs.map(d => `<option value="${d.index}">${esc(d.name)}</option>`).join('')
+                                             : '<option>no audio inputs found</option>';
+      const cur = inputs.find(d => d.index === s.audio.device || d.name === s.audio.device);
+      if (cur) $('#src-dev').value = cur.index;
+      fillChannels();
+      if (s.audio.channels) $('#src-ch').value = s.audio.channels.join(',');
+    });
     uiMode = s.director.mode === 'off' ? 'timecoder' : s.director.mode; layout();
     $('#minutes').value = s.director.set_minutes; $('#link').value = s.link.mode; $('#latency').value = s.latency_ms;
   }
@@ -327,8 +379,12 @@ function render(s) {
     ph.innerHTML = '<div class="cell"></div>'.repeat(s.pos.phrase_bars);
   }
   [...ph.children].forEach((c, i) => { c.className = 'cell ' + (i < s.pos.bar_in_phrase ? 'past' : i === s.pos.bar_in_phrase ? 'now' : ''); });
-  const sec = $('#section'); sec.textContent = s.section; sec.className = 'section-badge ' + s.section;
-  $('#gridinfo').textContent = [`${s.meter}/4${s.meter_locked ? '' : ' (auto)'}`,
+  const sec = $('#section');
+  sec.textContent = s.section === 'waiting' ? 'no song' : s.section; sec.className = 'section-badge ' + s.section;
+  $('#trim').textContent = s.trim_ms ? `grid ${s.trim_ms > 0 ? '+' : ''}${s.trim_ms} ms` : '';
+  if (s.song.playing) $('#gridinfo').dataset.song = `song ${Math.floor(s.song.seconds / 60)}:${String(s.song.seconds % 60).padStart(2, '0')}`;
+  else $('#gridinfo').dataset.song = 'waiting for a song';
+  $('#gridinfo').textContent = [$('#gridinfo').dataset.song, `${s.meter}/4${s.meter_locked ? '' : ' (auto)'}`,
     s.grid.tempo_locked ? 'tempo locked' : `tempo ${Math.round(s.grid.tempo_conf * 100)}%`,
     s.grid.downbeat_locked ? 'ONE set by hand' : 'ONE auto',
     s.grid.phrase_locked ? 'phrase set by hand' : 'phrase auto'].join(' · ');

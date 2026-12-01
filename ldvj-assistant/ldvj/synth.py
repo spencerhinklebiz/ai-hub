@@ -61,11 +61,21 @@ def make_track(bpm: float = 128.0, sr: int = 44100, offset: float = 0.37,
         for b in range(bars):
             t_bar = offset + (bar + b) * bar_len
             chord = (bar + b) % len(CHORDS)
-            if name in ("intro", "breakdown", "build"):
+            if name in ("intro", "breakdown", "build", "hit"):
                 add(pads[chord], t_bar, 0.6)
+            if name == "hit" and b == 1:
+                add(kick, t_bar, 1.1)                       # one lone kick in a breakdown: not a drop
+            if name == "outro":
+                add(pads[chord], t_bar, 0.6 * (1 - b / bars))  # winding down, no kick
+            if name == "silence":
+                continue
             for beat in range(meter):
                 t = t_bar + beat * period
                 beat_times.append(t)
+                if name == "silence":
+                    continue
+                if name == "outro":
+                    add(hat, t + period / 2, 0.12 * (1 - b / bars))
                 if name == "intro":
                     add(hat, t + period / 2, 0.12)
                     add(hat, t, 0.06)
@@ -73,9 +83,10 @@ def make_track(bpm: float = 128.0, sr: int = 44100, offset: float = 0.37,
                         add(clap, t, 0.25)
                     if meter == 3 and beat in (1, 2):
                         add(stabs[chord], t, 0.5)
-                if name in ("groove", "drop"):
-                    g = 0.9 if name == "groove" else 1.1
-                    if meter == 4 or beat == 0:
+                if name in ("groove", "drop", "groove_fill"):
+                    g = 0.9 if name != "drop" else 1.1
+                    fill_bar = name == "groove_fill" and b % 8 == 7      # the kick drops out for a fill
+                    if (meter == 4 or beat == 0) and not (fill_bar and beat >= 1):
                         add(kick, t, g)
                     add(hat, t + period / 2, 0.25)
                     if meter == 4:

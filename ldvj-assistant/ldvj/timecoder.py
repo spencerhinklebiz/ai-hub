@@ -81,7 +81,7 @@ def timecode(samples: np.ndarray, sr: int, profile: Profile, mode: str = "headli
     def record(new, beat):
         for a in new:
             acts.append(TimedAct(beat, clock.time_of_beat(beat), a.kind, a.cue, a.why,
-                                 clock.position(beat).label()))
+                                 clock.position(beat).song_label()))
 
     fx = FeatureExtractor(sr)
     frames = fx.feed(samples, 0.0)
@@ -106,7 +106,7 @@ def timecode(samples: np.ndarray, sr: int, profile: Profile, mode: str = "headli
     end_beat = int(clock.beat_at(len(samples) / sr))
     for group, (cue, _) in list(d.active.items()):
         acts.append(TimedAct(end_beat, clock.time_of_beat(end_beat), "off", cue, "end of song",
-                             clock.position(end_beat).label()))
+                             clock.position(end_beat).song_label()))
     return TimecodeResult(bpm=ta.bpm, first_downbeat_time=clock.time_of_beat(clock.downbeat_offset),
                           downbeat_beat=clock.downbeat_offset, meter=clock.beats_per_bar, duration=ta.duration,
                           sections=ta.sections, drops=known_drops, acts=acts)

@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parent.parent          # the ldvj-assistant fold
 REPO = "spencerhinklebiz/ai-hub"
 BRANCH = "claude/loving-wright-9msy09"                 # the update channel
 SUBDIR = "ldvj-assistant"
-KEEP = {".venv", ".update.json", ".update-token", "profiles/my-rig.yaml"}
+KEEP = {".venv", ".update.json", ".update-token", ".ldvj-settings.json", "profiles/my-rig.yaml"}
 KEYCHAIN_SERVICE = "ldvj-assistant-github"
 
 

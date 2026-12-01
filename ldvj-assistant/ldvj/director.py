@@ -15,7 +15,7 @@ from __future__ import annotations
 import random
 from dataclasses import dataclass
 
-from .analysis import BREAKDOWN, BUILD, DROP, GROOVE, INTRO, StructureState
+from .analysis import BREAKDOWN, BUILD, DROP, END, GROOVE, INTRO, WAITING, StructureState
 from .clock import BeatClock, BeatPos, countdown
 from .profile import Cue, Profile
 
@@ -73,6 +73,7 @@ class Director:
         self.pending_section: str | None = None
         self.alerts: list[str] = []
         self.last_look_bar = -999
+        self.last_look_kind = None
         self.drop_size_used: int | None = None
         self._copilot_pending: int | None = None
 
@@ -257,7 +258,7 @@ class Director:
     def on_section(self, section: str, bar: int, pos: BeatPos | None = None,
                    struct: StructureState | None = None, t: float = 0.0) -> list[Act]:
         """New section heard. If it's still early in the bar, change the look right now."""
-        if section not in (INTRO, BREAKDOWN, BUILD, GROOVE):
+        if section not in (INTRO, BREAKDOWN, BUILD, GROOVE, END, WAITING):
             return []
         self.pending_section = section
         if pos is not None and struct is not None and self.mode in AUTONOMOUS \
@@ -270,15 +271,22 @@ class Director:
         sec = self.pending_section
         self.pending_section = None
         ceiling = self.ceiling(t)
-        if sec == INTRO:
+        if sec == WAITING:
+            acts += self._waiting_look(pos)
+        elif sec == END:
+            acts += self._look(("end", "intro", "ambient", "breakdown"), 1, pos.beat, "end of the song", cap=2,
+                               change=True)
+        elif sec == INTRO:
             acts += self._intro_look(pos, struct, "intro: safe look")
         elif sec == BREAKDOWN:
             acts += self._look("breakdown", max(1, min(2, ceiling - 1)), pos.beat, "breakdown", change=True)
         elif sec == BUILD:
             acts += self._look("build", min(ceiling, 4), pos.beat, "build starts", change=True)
-        elif sec == GROOVE and struct.section == GROOVE and self.last_look_bar != pos.bar:
+        elif sec == GROOVE and struct.section == GROOVE and not (self.last_look_bar == pos.bar
+                                                                  and self.last_look_kind == "groove"):
             acts += self._look("groove", self._groove_target(struct, ceiling), pos.beat, "groove back")
         self.last_look_bar = pos.bar
+        self.last_look_kind = sec
         return acts
 
     def on_drop_detected(self, beat: int, struct: StructureState, t: float) -> list[Act]:
@@ -345,8 +353,12 @@ class Director:
         if self.pending_section is not None and pos.beat_in_bar <= 1:
             return acts + self._pending_look(pos, struct, t)
 
-        # the intro (no kick yet): start safe, and only step up gently with the energy
-        if pos.is_downbeat and struct.section == INTRO:
+        if struct.section == WAITING:
+            if pos.is_downbeat and not self.active:
+                acts += self._waiting_look(pos)
+            return acts
+        # the intro (no kick yet) and the outro: safe looks, stepping up only gently with the energy
+        if pos.is_downbeat and struct.section in (INTRO, END):
             bars_since = pos.bar - self.last_look_bar
             if not self.active or (pos.is_phrase_start and bars_since >= self.settings.look_change_bars):
                 acts += self._intro_look(pos, struct, "intro: safe look")
@@ -358,6 +370,7 @@ class Director:
             if (pos.is_phrase_start and bars_since >= self.settings.look_change_bars) or bars_since >= 2 * self.clock.phrase_bars:
                 acts += self._look("groove", self._groove_target(struct, ceiling), pos.beat, "new phrase")
                 self.last_look_bar = pos.bar
+                self.last_look_kind = "groove"
         return acts
 
     def _groove_target(self, struct: StructureState, ceiling: int) -> int:
@@ -370,7 +383,16 @@ class Director:
         """Gentle, safe cues while there's no kick: energy 1, up to 2 as the intro fills out."""
         target = 1 + (1 if struct.energy > 0.5 else 0)
         self.last_look_bar = pos.bar
+        self.last_look_kind = "intro"
         return self._look(("intro", "ambient", "breakdown"), target, pos.beat, why, cap=2)
+
+    def _waiting_look(self, pos: BeatPos) -> list[Act]:
+        """No song playing: one calm look, everything else let go."""
+        acts = [Act("off", c, "waiting", pos.beat) for c, _ in self.accents]
+        self.accents = []
+        self.pending_section = None
+        self.last_look_bar = pos.bar
+        return acts + self._look(("waiting", "ambient", "intro"), 1, pos.beat, "waiting for a song", cap=1)
 
     def shift_targets(self, beats: int) -> None:
         """The ONE moved by a person: a called drop moves with it."""

@@ -29,7 +29,7 @@ python -m ldvj run --demo mysong.wav        # or play a song into it in real tim
 python -m ldvj ports                        # list MIDI ports and audio inputs
 ```
 
-Then open **http://localhost:8765**. Add `--host 0.0.0.0` to drive it from an iPad on the same Wi-Fi.
+Then open **http://localhost:8765**. Choose what it listens to (input and channels) under **Listening to** on the page; it's remembered. Add `--host 0.0.0.0` to drive it from an iPad on the same Wi-Fi.
 
 Feed it the same audio the crowd hears: a mixer send, the DJ's booth out, or a mic as a last resort.
 
@@ -75,11 +75,14 @@ Every guess the analysis makes can be overruled. Once you correct something, it 
 | Button | Key | |
 |---|---|---|
 | THIS IS THE ONE | `Space` | the beat you hit is beat 1 |
+| ◀ Earlier / Later ▶ | `[` `]` | click to nudge the grid 5 ms, hold to keep pushing. The nudge sticks. |
+| Resync | `R` | forget the nudges and snap onto the beat it hears right now |
+| −0.1 / +0.1 BPM | | fine tempo |
 | ◀ ONE / ONE ▶ | `←` `→` | the ONE is really a beat earlier/later. Use it when a drop is coming and it's too late to tap. A called drop moves with it. Also in the Drop panel. |
 | Phrase starts here | `Shift+Space` | the beat you hit is the top of a phrase |
 | ◀ bar / bar ▶ | | move the phrase start by a bar |
 | ½ beat | | the grid is on the offbeat: slide it half a beat |
-| Tap tempo, ½, ×2, ±10 ms | `T` | |
+| Tap tempo, ½, ×2 | `T` | |
 | Meter | | auto, 4/4 or 3/4. Use 4/4 for 12/8. Also `--meter 3`, or `meter:` in the profile. |
 
 The same buttons can be mapped to a hardware controller. Use the `controls:` section of the profile (default: notes 0 to 8 on channel 16, listened for on the ports in `inputs.midi_in`).
@@ -93,6 +96,10 @@ The same buttons can be mapped to a hardware controller. Use the `controls:` sec
 - **Fire early**: fires cues this many milliseconds before the beat, to cover delay in your lighting or video chain.
 
 ## How it reads the music
+
+- **Songs:** silence is **no song**: the lights settle on one calm look (cues tagged `waiting`). Sound after silence starts a song in its **intro**. When the tempo is found, it counts bars from the moment the song started, so the phrase is right early. A drop, or the kick coming in after the intro, locks the phrase start in. A winding-down outro with no kick is the **end** (cues tagged `end`), and silence goes back to no song.
+- **Phrases hold:** a groove, breakdown or build is decided at the top of a phrase and kept for the phrase. A fill can't flip it. Half a phrase of steady disagreement means the phrase count was off, and it re-counts from where the change began. A lone kick in a breakdown isn't treated as a drop.
+- **Position:** the big number is bar.beat in the phrase (`8.4` is the last beat of an 8-bar phrase).
 
 - **No kick yet:** a song starts in **intro**. The grid comes from hats, claps and chord changes. The ONE comes from where the chords change. Only gentle cues tagged `intro` play (energy 1 to 2, rising a little as the intro fills out). It still follows a build in the intro, and the first kick starts the groove, or the drop if it came after a build. Until the grid is solid, it waits to hear a drop instead of firing early.
 - **3/4:** it compares how strong the downbeat evidence is in bars of 3 and bars of 4, and switches after about 8 beats of steady evidence. Set the meter by hand if you know it.

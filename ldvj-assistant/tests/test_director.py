@@ -135,3 +135,14 @@ def test_moving_the_one_moves_a_called_drop(profile):
     eng.command({"cmd": "meter", "value": "3"})
     assert eng.clock.beats_per_bar == 3 and eng.state()["pos"]["beats_per_bar"] == 3
     assert eng.state()["drop"]["countdown"].count(".") == 1
+
+
+def test_kick_in_on_a_phrase_top_still_brings_the_groove_look(profile):
+    # the beat loop refreshes the intro look on the ONE, and the kick is heard ~50 ms later in the same bar
+    from ldvj.analysis import INTRO
+    clock = BeatClock(128, anchor=0.0)
+    d = Director(profile, clock, "headliner")
+    d.start_set(-10000)
+    d.on_beat(clock.position(32), StructureState(section=INTRO), 0)
+    acts = d.on_section(GROOVE, 8, clock.position(32), StructureState(section=GROOVE, energy=0.8), 0)
+    assert any(a.kind == "on" and a.why == "groove back" for a in acts)

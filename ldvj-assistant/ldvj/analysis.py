@@ -175,6 +175,8 @@ def estimate_phase(env: np.ndarray, fps: float, bpm: float, t_last: float,
 # ---------------------------------------------------------------------------
 
 INTRO, GROOVE, BREAKDOWN, BUILD, DROP = "intro", "groove", "breakdown", "build", "drop"
+WAITING, END = "waiting", "end"     # no song playing / a song's outro
+SILENCE_DB = -50.0                  # below this (and well under the song) counts as nothing playing
 ACC = 12          # downbeat evidence is kept over 12 beats so it folds into bars of 3 or 4
 
 
@@ -190,7 +192,7 @@ class BarStats:
 
 @dataclass
 class StructureState:
-    section: str = INTRO              # nothing has proven itself yet: start gentle
+    section: str = WAITING            # no song yet; sound after silence starts one (in its intro)
     section_since_bar: int = 0
     energy: float = 0.5               # 0..1, relative to what this set has played so far
     build_bars: int = 0
@@ -200,6 +202,8 @@ class StructureState:
     last_drop_beat: int | None = None
     kick_seen: bool = False
     grid_conf: float = 1.0            # how sure the beat grid is (live: from the phase lock)
+    song_active: bool = False
+    song_start_t: float | None = None
     events: list = field(default_factory=list)
 
 
@@ -224,6 +228,14 @@ class StructureTracker:
         self._meter_candidate = None
         self._meter_votes = 0
         self.meter_mode = meter                      # "auto", 3 or 4
+        self._loud_run: list[float] = []
+        self._quiet_since: float | None = None
+        self._song_rms: list[float] = []
+        self._disagree = 0
+        self._disagree_start = None
+        self._early_bar = None
+        self._drop_watch = None                       # (drop beat, section before it) until confirmed
+        self.anchored = False                         # phrase/ONE set from the song start or a drop
         self.auto_downbeat = True
         self.auto_phrase = True
         if meter in (3, 4):
@@ -237,9 +249,92 @@ class StructureTracker:
         return float(np.percentile(kb, 80))
 
     # -- per frame (fast path) -------------------------------------------
+    def _reset_song(self) -> None:
+        """A new song: forget the last one's bars, kick level, downbeat and phrase evidence."""
+        self._bars.clear()
+        self._beats.clear()
+        self._down_acc[:] = 0
+        self._phrase_acc[:] = 0
+        self._chroma_hist.clear()
+        self._prev_low = None
+        self._ema = {"harm": 1e-3, "dlow": 1e-3, "peak": 1e-3}
+        self._n_beats = 0
+        self._song_rms = []
+        self._disagree = 0
+        self._early_bar = None
+        self._drop_watch = None
+        self.anchored = False
+        st = self.state
+        st.kick_seen = False
+        st.build_bars = 0
+        st.drop_expected_beat = None
+        st.drop_confidence = 0.0
+        st.last_drop_beat = None
+
+    def _song_detect(self, f: Frame) -> list:
+        s = self.state
+        song_med = float(np.median(self._song_rms)) if len(self._song_rms) > 8 else None
+        quiet_level = SILENCE_DB if song_med is None else max(SILENCE_DB, song_med - 30.0)
+        if not s.song_active:
+            if f.rms_db > SILENCE_DB:
+                self._loud_run.append(f.t)
+            else:
+                self._loud_run = []
+            if self._loud_run and self._loud_run[-1] - self._loud_run[0] >= 0.25:
+                self._reset_song()
+                s.song_active = True
+                s.song_start_t = self._loud_run[0]
+                self._loud_run = []
+                bar = self.clock.position_at(s.song_start_t).bar
+                s.section, s.section_since_bar = INTRO, bar
+                return [("song_start", s.song_start_t), ("section", INTRO, bar)]
+            return []
+        if f.rms_db < quiet_level:
+            self._quiet_since = self._quiet_since or f.t
+            if f.t - self._quiet_since >= 2.5:
+                s.song_active = False
+                self._quiet_since = None
+                bar = self.clock.position_at(f.t).bar
+                s.section, s.section_since_bar = WAITING, bar
+                s.drop_expected_beat = None
+                return [("song_end", f.t), ("section", WAITING, bar)]
+        else:
+            self._quiet_since = None
+        return []
+
+    def anchor_to_song_start(self) -> list:
+        """Once the tempo is known: the song started on a ONE at the top of a phrase, so count
+        bars from there. A person's own ONE/phrase setting always wins."""
+        s, c = self.state, self.clock
+        if not s.song_active or s.song_start_t is None or self.anchored:
+            return []
+        b0 = round(c.beat_at(s.song_start_t))
+        if not c.downbeat_locked:
+            c.downbeat_offset = b0 % c.beats_per_bar
+        if not c.phrase_locked:
+            bar0 = (b0 - c.downbeat_offset) // c.beats_per_bar
+            c.phrase_offset = bar0 % c.phrase_bars
+        self.anchored = True
+        return [("anchored", s.song_start_t)]
+
+    def _lock_in(self, beat: int) -> list:
+        """A drop (or the kick arriving after an intro) lands on a ONE at the top of a phrase."""
+        c = self.clock
+        if not c.downbeat_locked:
+            c.downbeat_offset = beat % c.beats_per_bar
+        if not c.phrase_locked:
+            bar = (beat - c.downbeat_offset) // c.beats_per_bar
+            c.phrase_offset = bar % c.phrase_bars
+        self.anchored = True
+        return [("phrase_lock", beat)]
+
     def on_frame(self, f: Frame) -> list:
-        events = []
+        events = self._song_detect(f)
         self._recent_frames.append(f)
+        if not self.state.song_active:
+            self._cur_beat = None
+            self._beat_frames = []
+            return events
         b = math.floor(self.clock.beat_at(f.t) + 1e-9)
         if self._cur_beat is None:
             self._cur_beat = b
@@ -254,7 +349,7 @@ class StructureTracker:
     def _fast_kick_check(self, f: Frame) -> list:
         """The kick arriving hard: a drop after a build/breakdown, or the groove starting after an intro."""
         s = self.state
-        if s.section not in (INTRO, BREAKDOWN, BUILD) or len(self._beats) < 4:
+        if s.section not in (INTRO, BREAKDOWN, BUILD, END) or len(self._beats) < 4:
             return []
         if f.low_share < 0.3:
             return []
@@ -269,18 +364,26 @@ class StructureTracker:
         beat = round(self.clock.beat_at(f.t))
         if s.last_drop_beat is not None and beat - s.last_drop_beat < 16:
             return []
+        # kicks from (nearly) the first bar: the song simply started with them; the song start
+        # is the better anchor. Later, a kick arriving is a ONE at the top of a phrase.
+        early = s.song_start_t is not None and f.t - s.song_start_t < 2 * self.clock.beats_per_bar * self.clock.period
+        before = (self.clock.downbeat_offset, self.clock.phrase_offset, self.anchored)
+        lock = [] if early else self._lock_in(beat)
         pos = self.clock.position(beat)
         s.kick_seen = True
         s.drop_expected_beat = None
-        if s.section == INTRO and s.build_bars == 0:
+        self._disagree = 0
+        prev = s.section
+        if s.section in (INTRO, END) and s.build_bars == 0:
             s.section = GROOVE
-            s.section_since_bar = pos.bar
-            return [("section", GROOVE, pos.bar)]
+            s.section_since_bar = self.clock.position_at(s.song_start_t).bar if early else pos.bar
+            return lock + [("section", GROOVE, s.section_since_bar)]
         s.section = DROP
         s.section_since_bar = pos.bar
         s.last_drop_beat = beat
         s.build_bars = 0
-        return [("drop", beat, f.t), ("section", DROP, pos.bar)]
+        self._drop_watch = (beat, prev, before)
+        return lock + [("drop", beat, f.t), ("section", DROP, pos.bar)]
 
     # -- per beat --------------------------------------------------------
     def _beat_kick(self, beat: int) -> bool:
@@ -341,13 +444,31 @@ class StructureTracker:
         events += self._update_meter_and_downbeat()
 
         pos = self.clock.position(beat)
-        # early call: the kick is gone on the ONE of a bar -> breakdown now, not a bar later
+        self._song_rms.append(rms)
+        # a "drop" with no kick on the beats after it was a one-off hit: go back
+        if self._drop_watch is not None and beat > self._drop_watch[0]:
+            d_beat, prev, before = self._drop_watch
+            later = [x for x in self._beats if d_beat < x[0] <= d_beat + 3]
+            if any(x[5] for x in later):
+                self._drop_watch = None
+            elif beat >= d_beat + 3:
+                self._drop_watch = None
+                st = self.state
+                # undo the phrase lock-in it made too
+                self.clock.downbeat_offset, self.clock.phrase_offset, self.anchored = before
+                pos = self.clock.position(beat)
+                st.section, st.section_since_bar, st.last_drop_beat = prev, pos.bar, None
+                self._disagree = 0
+                self._skip_bar = pos.bar          # that bar's lone kick doesn't make it a groove
+                events += [("drop_cancel", d_beat), ("section", prev, pos.bar)]
+        # early call at the top of a phrase: the kick is gone on the ONE -> breakdown now
         ref = self._ref_low()
-        if (pos.beat_in_bar == 0 and ref is not None and self.state.section == GROOVE
-                and not kick and low < ref - 6.0 and len(self._bars) >= 4
-                and rms > -60 and rms > float(np.median(self._rms_hist)) - 25):
+        if (pos.beat_in_bar == 0 and pos.bar_in_phrase == 0 and ref is not None
+                and self.state.section == GROOVE and not kick and low < ref - 6.0
+                and len(self._bars) >= 4 and rms > float(np.median(self._rms_hist)) - 25):
             self.state.section = BREAKDOWN
             self.state.section_since_bar = pos.bar
+            self._early_bar = pos.bar
             events.append(("section", BREAKDOWN, pos.bar))
         if pos.beat_in_bar == self.clock.beats_per_bar - 1:
             events += self._close_bar(pos.bar)
@@ -406,7 +527,8 @@ class StructureTracker:
                       float(np.mean([x[2] for x in beats])),
                       float(np.mean([x[3] for x in beats])),
                       float(np.mean([x[4] for x in beats])),
-                      kick=kick_beats >= 1)       # any kick in the bar (half-time, 3/4, broken beats)
+                      # 2+ kicks in 4/4 (half-time has 2); in 3/4 the kick may only be on the ONE
+                      kick=kick_beats >= (2 if self.clock.beats_per_bar >= 4 else 1))
         self._bars.append(bs)
         s = self.state
         events = []
@@ -457,33 +579,71 @@ class StructureTracker:
         if len(self._bars) < 4:
             rising = False                   # the first bars of a song: nothing to compare against yet
         old = s.section
+        c = self.clock
+        P = c.phrase_bars
+        bip = self.clock.position(bar * c.beats_per_bar + c.downbeat_offset).bar_in_phrase
+
+        # what this bar sounds like on its own ...
+        song_t = c.time_of_beat(bar * c.beats_per_bar + c.downbeat_offset) - (s.song_start_t or 0.0)
+        song_med = float(np.median(self._song_rms)) if self._song_rms else bs.rms_db
+        recent = [b.rms_db for b in list(self._bars)[-4:]]
+        fading = len(recent) >= 3 and np.polyfit(np.arange(len(recent)), recent, 1)[0] < -0.5
         if bs.kick:
             s.kick_seen = True
-            new = GROOVE
+            raw = GROOVE
         elif rising or (old == BUILD and not falling and s.build_bars < 32):
-            new = BUILD
+            raw = BUILD
         elif old == INTRO or (old == BUILD and not s.kick_seen):
-            new = INTRO                      # no kick yet in this song: still the intro
+            raw = INTRO                      # no kick yet in this song: still the intro
+        elif s.kick_seen and song_t > 90 and bs.rms_db < song_med - 8 and (fading or old == END):
+            raw = END                        # the kick's gone and it's winding down: the outro
         else:
-            new = BREAKDOWN
+            raw = BREAKDOWN
 
-        if new != old and not (old == DROP and new == GROOVE):
-            s.section = new
-            s.section_since_bar = bar
-            events.append(("section", new, bar))
-            # phrase evidence: sections change at phrase tops
-            self._phrase_acc *= 0.9
-            self._phrase_acc[bar % self.clock.phrase_bars] += 1.0
-            if self.auto_phrase and not self.clock.phrase_locked:
-                acc = self._phrase_acc[: self.clock.phrase_bars]
-                j = int(np.argmax(acc))
-                if acc[j] >= 1.5 and acc[j] > 1.5 * (np.sort(acc)[-2] + 1e-6) and j != self.clock.phrase_offset:
-                    self.clock.phrase_offset = j
-                    events.append(("phrase_auto", j))
-        elif old == DROP and bar + 1 - s.section_since_bar >= self.clock.phrase_bars:
-            s.section = GROOVE
-            s.section_since_bar = bar + 1
-            events.append(("section", GROOVE, bar + 1))
+        # ... and what the show commits to: a section holds for its phrase
+        def commit(sec, at_bar, why):
+            s.section, s.section_since_bar = sec, at_bar
+            events.append(("section", sec, at_bar))
+
+        if getattr(self, "_skip_bar", None) is not None and bar <= self._skip_bar:
+            pass                               # bars around a cancelled drop don't vote
+        elif self._early_bar == bar and raw == GROOVE and old == BREAKDOWN:
+            commit(GROOVE, bar, "the missing kick on the ONE was a one-off")
+            self._disagree = 0
+        elif old == DROP:
+            if bar + 1 - s.section_since_bar >= P:          # the drop gets its whole phrase
+                commit(GROOVE if raw in (GROOVE, DROP) else raw, bar + 1, "after the drop")
+            self._disagree = 0
+        elif raw == old or (old == END and raw == BREAKDOWN):
+            self._disagree = 0
+        else:
+            self._disagree += 1
+            if self._disagree == 1:
+                self._disagree_start = bar
+            at_top = bip == 0 or (raw == BUILD and bip == P // 2)
+            if old in (INTRO, END) and raw == GROOVE:
+                # the kick came in (and the fast path missed it): that's the top of a phrase,
+                # unless it's been there since the song started
+                commit(GROOVE, bar, "kick in")
+                if song_t > 2 * c.beats_per_bar * c.period:
+                    events += self._lock_in(bar * c.beats_per_bar + c.downbeat_offset)
+                self._disagree = 0
+            elif at_top and self._disagree == 1:
+                commit(raw, bar, "phrase top")
+                self._disagree = 0
+            elif raw == BUILD and old in (BREAKDOWN, INTRO, END):
+                # a build only shows itself a few bars in: take it as soon as it's clear, no re-phrasing
+                commit(BUILD, bar, "build heard")
+                self._disagree = 0
+            elif self._disagree >= P // 2:
+                # half a phrase of disagreement: our phrase grid is off. The change started at a top.
+                start = self._disagree_start
+                commit(raw, start, "re-phrased")
+                if self.auto_phrase and not c.phrase_locked:
+                    c.phrase_offset = start % P
+                    events.append(("phrase_auto", c.phrase_offset))
+                self._disagree = 0
+        self._early_bar = None
 
         if s.section == BUILD:
             s.build_bars += 1
@@ -492,7 +652,7 @@ class StructureTracker:
             s.drop_expected_beat = target
             s.drop_confidence = float(np.clip(0.3 + 0.1 * s.build_bars + 0.3 * s.build_strength, 0, 0.95))
             events.append(("drop_expected", target, s.drop_confidence))
-        elif s.section in (BREAKDOWN, INTRO):
+        elif s.section in (BREAKDOWN, INTRO, END, WAITING):
             s.build_bars = 0
             s.drop_confidence = 0.0
             s.drop_expected_beat = None
@@ -523,6 +683,9 @@ class LiveAnalyzer:
         self._since_update = 0
         self._bpm_candidate = None
         self._bpm_votes = 0
+        self._ierr = 0.0
+        self._good_updates = 0
+        self.resync_requested = False
 
     def feed(self, samples: np.ndarray, t0: float) -> list:
         events = []
@@ -532,41 +695,69 @@ class LiveAnalyzer:
             self._since_update += 1
             if self._since_update >= int(self.fps / 4):
                 self._since_update = 0
-                self._update_grid(f.t)
-            events += self.structure.on_frame(f)
+                events += self._update_grid(f.t)
+            ev = self.structure.on_frame(f)
+            for e in ev:
+                if e[0] == "song_start":
+                    # a new song: its tempo isn't known yet (unless Link or a person set it)
+                    self._good_updates = 0
+                    self._ierr = 0.0
+                    self._bpm_votes = 0
+            events += ev
         return events
 
-    def _update_grid(self, t_now: float) -> None:
+    def _update_grid(self, t_now: float) -> list:
+        events = []
         if not self.follow_audio or len(self.frames) < self.fps * 4:
-            return
+            return events
+        if not self.structure.state.song_active:
+            return events   # nothing playing: hold the grid where it is
         fr = list(self.frames)
-        if np.mean([x.rms_db for x in fr[-int(self.fps):]]) < -60:
-            return   # silence: hold the grid
+        # only listen to this song (not the silence before it)
+        start = self.structure.state.song_start_t or 0.0
+        fr = [x for x in fr if x.t >= start]
+        if len(fr) < self.fps * 3:
+            return events
         env = onset_signal(np.array([x.flux for x in fr]), np.array([x.low_flux for x in fr]))
-        if not self.clock.tempo_locked:
+        c = self.clock
+        if not c.tempo_locked:
             bpm, conf = estimate_tempo(env, self.fps, self.center_bpm)
             self.tempo_conf = conf
-            if bpm > 0 and conf > 0.15:
-                if abs(bpm - self.clock.bpm) / self.clock.bpm > 0.015:
-                    # a real tempo change: needs clear rhythm and has to hold for about a second,
-                    # so a breakdown with no beat can't drag the grid off
-                    if conf > 0.35 and self._bpm_candidate and abs(bpm - self._bpm_candidate) / bpm < 0.01:
-                        self._bpm_votes += 1
-                    else:
-                        self._bpm_candidate, self._bpm_votes = bpm, 1
-                    if self._bpm_votes >= 4:
-                        self.clock.set_bpm(bpm, t_now)
-                        self._bpm_votes = 0
+            if bpm > 0 and conf > 0.15 and abs(bpm - c.bpm) / c.bpm > 0.015:
+                # a real tempo change: needs clear rhythm and has to hold for about a second,
+                # so a breakdown with no beat can't drag the grid off
+                if conf > 0.35 and self._bpm_candidate and abs(bpm - self._bpm_candidate) / bpm < 0.01:
+                    self._bpm_votes += 1
                 else:
+                    self._bpm_candidate, self._bpm_votes = bpm, 1
+                if self._bpm_votes >= 4:
+                    c.set_bpm(bpm, t_now)
                     self._bpm_votes = 0
-                    self.clock.set_bpm(0.8 * self.clock.bpm + 0.2 * bpm, t_now)
+                    self._good_updates = 0
+                    self._ierr = 0.0
+            elif bpm > 0 and conf > 0.15:
+                self._bpm_votes = 0
+                c.set_bpm(0.8 * c.bpm + 0.2 * bpm, t_now)     # fine tempo: ease toward what we hear
         low_pow = 10 ** (np.array([x.low_db for x in fr]) / 10)
-        bt, pconf = estimate_phase(env, self.fps, self.clock.bpm, fr[-1].t, low_pow=low_pow)
+        bt, pconf = estimate_phase(env, self.fps, c.bpm, fr[-1].t, low_pow=low_pow)
         self.phase_conf = pconf
-        # how much the show should trust the grid: the comb's peak, or 1 when Link/a person set it
-        self.structure.state.grid_conf = 1.0 if self.clock.tempo_locked else float(np.clip((pconf - 1.0) / 2.5, 0, 1))
-        if pconf > 1.5:
-            self.clock.align_beat(bt, gain=0.25)
+        self.structure.state.grid_conf = 1.0 if c.tempo_locked else float(np.clip((pconf - 1.0) / 2.5, 0, 1))
+        if pconf > 2.0:
+            # follow the beat, keeping a person's nudge (phase_trim) on top of what we hear
+            b = c.beat_at(bt + c.phase_trim)
+            err = (b - round(b)) * c.period              # +: the music's beats land later than the grid
+            if self.resync_requested:
+                c.anchor += err
+                self.resync_requested = False
+                self._ierr = 0.0
+            else:
+                c.anchor += float(np.clip(0.25 * err, -0.008, 0.008))   # small steps: no jumps
+            self._good_updates += 1
+            if self._good_updates >= 6:
+                events += self.structure.anchor_to_song_start()
+        else:
+            self._good_updates = 0
+        return events
 
 
 # ---------------------------------------------------------------------------
@@ -620,7 +811,9 @@ def analyze_track(samples: np.ndarray, sr: int, center_bpm: float = 128.0,
         clock.mark_phrase(first_downbeat)
     st = StructureTracker(clock, meter)
     for f in frames:
-        st.on_frame(f)
+        for e in st.on_frame(f):
+            if e[0] == "song_start":
+                st.anchor_to_song_start()      # offline the grid is known from the start
     # second pass with the meter/downbeat/phrase it settled on, so early bars are labelled right
     clock.downbeat_locked = clock.phrase_locked = clock.meter_locked = True
     st = StructureTracker(clock, clock.beats_per_bar)
@@ -628,7 +821,8 @@ def analyze_track(samples: np.ndarray, sr: int, center_bpm: float = 128.0,
     for f in frames:
         events += st.on_frame(f)
     sections = [(e[2], e[1]) for e in events if e[0] == "section"]
-    drops = [e[1] for e in events if e[0] == "drop"]
+    cancelled = {e[1] for e in events if e[0] == "drop_cancel"}
+    drops = [e[1] for e in events if e[0] == "drop" and e[1] not in cancelled]
     return TrackAnalysis(bpm=bpm, first_beat=first_beat, duration=len(samples) / sr,
                          clock=clock, bars=list(st._bars), sections=sections,
                          drops=drops, events=events)

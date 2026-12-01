@@ -1,5 +1,13 @@
 # What's new
 
+## v0.5.0
+- **Sections hold for the phrase.** Groove, breakdown or build is decided at the top of a phrase and kept for its 8 bars, so a fill or a missing kick can't flip it mid-phrase. If the music keeps disagreeing for half a phrase, the phrase count is corrected instead.
+- **No song / Intro / End.** Silence shows **no song**, and the lights settle on one calm look. Sound after silence starts a song in its **intro**, and a winding-down outro is called the **end**.
+- **Bars counted from the song start.** As soon as the tempo is found, it works out how many bars into the song you are, so the phrase is right before the first drop. A drop (or the kick arriving after the intro) then locks the phrase start in. A lone kick in a breakdown is spotted and ignored.
+- **Nudges stick.** **◀ Earlier** and **Later ▶** nudge on a click and keep pushing while held (also the `[` and `]` keys), and the beat follower no longer pulls the grid back. **Resync** (`R`) snaps onto the beat it hears. There are ±0.1 BPM buttons for fine tempo. The grid also follows the music in small steps, so it doesn't jump.
+- **Choose what it listens to.** Pick the audio input and the channels (for example inputs 3+4 on your interface) under **Listening to**. It's remembered next time.
+- **Position shows bar.beat in the phrase** (e.g. `8.4`). The TimeCoder cue sheet counts bars from the start of the track.
+
 ## v0.4.0
 - **Check for updates:** the button at the top of the page finds new versions and installs them in one click. Your `profiles/my-rig.yaml` and settings are kept.
 - Your own rig goes in `profiles/my-rig.yaml`, which updates never overwrite.
