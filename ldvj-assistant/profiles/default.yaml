@@ -1,0 +1,64 @@
+# LD/VJ Assistant rig profile
+#
+# Every cue says how big it is (energy 1-5), when it fits (tags), whether the
+# opener may use it (zone: core) or only the headliner (zone: full), and what
+# to send. Lights go to Lightkey over MIDI; video goes to Resolume over OSC.
+#
+# Lightkey: Preferences > MIDI, pick the "LDVJ Assistant" input, then MIDI-learn
+#   each cue (right-click a cue > MIDI Learn) and fire it from this app's cue
+#   list (the "Fire" buttons) to teach it the note.
+# Resolume Arena: Preferences > OSC, enable OSC input on port 7000.
+# Ableton / Resolume / Lightkey tempo: turn on Ableton Link in each one.
+
+name: Default rig (Lightkey + Resolume)
+phrase_bars: 8
+
+outputs:
+  midi_out: "LDVJ Assistant"      # created as a virtual port (macOS); or the name of an existing port, e.g. "IAC Driver Bus 1"
+  osc:
+    resolume: {host: 127.0.0.1, port: 7000}
+    lightkey: {host: 127.0.0.1, port: 8000}    # set to the OSC port shown in Lightkey's settings (unused by default cues)
+  output_latency_ms: 0            # fire this many ms early to cover downstream latency
+
+inputs:
+  audio_device: null              # null = system default input; or part of a device name
+  midi_in: []                     # controllers to watch in co-pilot mode, e.g. ["APC40", "Launchpad"]
+
+# Hardware buttons for the assistant itself (notes on channel 16 by default)
+controls:
+  downbeat:      {note: 0,  ch: 16}   # "this is the ONE"
+  phrase:        {note: 1,  ch: 16}   # "this is the top of a phrase"
+  tap:           {note: 2,  ch: 16}
+  drop_next:     {note: 3,  ch: 16}   # drop at the next phrase
+  bigger:        {note: 4,  ch: 16}
+  smaller:       {note: 5,  ch: 16}
+  hold:          {note: 6,  ch: 16}
+  blackout:      {note: 7,  ch: 16}
+  cull:          {note: 8,  ch: 16}
+
+cues:
+  # ---------------- Lights (Lightkey, MIDI ch 1) ----------------
+  - {id: wash_warm,   name: Ambient wash,        group: lights, energy: 1, zone: core, tags: [breakdown, ambient], on: [{midi: {note: 36, ch: 1}}]}
+  - {id: color_fade,  name: Slow colour fade,    group: lights, energy: 2, zone: core, tags: [groove, breakdown],  on: [{midi: {note: 37, ch: 1}}]}
+  - {id: groove_chase,name: Groove chase,        group: lights, energy: 3, zone: core, tags: [groove],             on: [{midi: {note: 38, ch: 1}}]}
+  - {id: mover_pulse, name: Mover pulse,         group: lights, energy: 3, zone: full, tags: [groove],             on: [{midi: {note: 39, ch: 1}}]}
+  - {id: peak_groove, name: Peak groove,         group: lights, energy: 4, zone: full, tags: [groove],             on: [{midi: {note: 45, ch: 1}}]}
+  - {id: build_rise,  name: Build riser,         group: lights, energy: 3, zone: core, tags: [build],              on: [{midi: {note: 40, ch: 1}}]}
+  - {id: build_strobe,name: Build strobe ramp,   group: lights, energy: 4, zone: full, tags: [build],              on: [{midi: {note: 41, ch: 1}}]}
+  - {id: drop_punch,  name: Drop - punchy,       group: lights, energy: 3, zone: core, tags: [drop],               on: [{midi: {note: 42, ch: 1}}]}
+  - {id: drop_full,   name: Drop - full rig,     group: lights, energy: 4, zone: full, tags: [drop],               on: [{midi: {note: 43, ch: 1}}]}
+  - {id: drop_all,    name: Drop - everything,   group: lights, energy: 5, zone: full, tags: [drop],               on: [{midi: {note: 44, ch: 1}}]}
+
+  # ---------------- Accents (auto-release) ----------------
+  - {id: strobe_hit,  name: Strobe hit,          group: accent, energy: 3, zone: core, tags: [drop_hit], hold_beats: 2, exclusive: false, on: [{midi: {note: 48, ch: 1}}]}
+  - {id: blinder_hit, name: Blinder hit,         group: accent, energy: 5, zone: full, tags: [drop_hit], hold_beats: 1, exclusive: false, on: [{midi: {note: 49, ch: 1}}]}
+  - {id: blackout,    name: Blackout,            group: accent, energy: 4, zone: core, tags: [blackout, pre_drop], hold_beats: 1, exclusive: false, on: [{midi: {note: 50, ch: 1}}]}
+
+  # ---------------- Video (Resolume, OSC) ----------------
+  # Columns: build your Resolume composition so column 1 is gentle and column 6 is the biggest.
+  - {id: vid_ambient, name: "Video: ambient (col 1)", group: video, energy: 1, zone: core, tags: [breakdown, ambient], on: [{osc: {target: resolume, address: /composition/columns/1/connect, args: [1]}}]}
+  - {id: vid_groove,  name: "Video: groove (col 2)",  group: video, energy: 2, zone: core, tags: [groove],             on: [{osc: {target: resolume, address: /composition/columns/2/connect, args: [1]}}]}
+  - {id: vid_groove2, name: "Video: groove+ (col 3)", group: video, energy: 3, zone: core, tags: [groove],             on: [{osc: {target: resolume, address: /composition/columns/3/connect, args: [1]}}]}
+  - {id: vid_build,   name: "Video: build (col 4)",   group: video, energy: 3, zone: core, tags: [build],              on: [{osc: {target: resolume, address: /composition/columns/4/connect, args: [1]}}]}
+  - {id: vid_drop,    name: "Video: drop (col 5)",    group: video, energy: 4, zone: core, tags: [drop],               on: [{osc: {target: resolume, address: /composition/columns/5/connect, args: [1]}}]}
+  - {id: vid_peak,    name: "Video: peak (col 6)",    group: video, energy: 5, zone: full, tags: [drop, groove],       on: [{osc: {target: resolume, address: /composition/columns/6/connect, args: [1]}}]}

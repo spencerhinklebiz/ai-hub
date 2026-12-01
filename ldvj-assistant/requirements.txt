@@ -1,0 +1,9 @@
+numpy>=1.24
+soundfile>=0.12      # read wav/aiff/flac/mp3 for TimeCoder
+sounddevice>=0.4     # live audio input
+mido>=1.3            # MIDI messages + .mid export
+python-rtmidi>=1.5   # MIDI ports (CoreMIDI on macOS)
+python-osc>=1.8      # OSC to Resolume / Lightkey
+aiohttp>=3.9         # local control surface
+aalink>=0.2          # Ableton Link
+PyYAML>=6.0          # rig profiles

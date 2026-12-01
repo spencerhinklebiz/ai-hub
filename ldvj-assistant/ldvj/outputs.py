@@ -1,0 +1,167 @@
+"""MIDI and OSC in/out. Every backend is optional: if a library or port is
+missing, the router logs what it would have sent so the rest still runs."""
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from collections import deque
+from collections.abc import Callable
+
+from .profile import Cue, Profile
+
+log = logging.getLogger("ldvj.out")
+
+try:
+    import mido
+except Exception:  # pragma: no cover
+    mido = None
+
+try:
+    from pythonosc.udp_client import SimpleUDPClient
+except Exception:  # pragma: no cover
+    SimpleUDPClient = None
+
+
+def list_midi_ports() -> dict:
+    if mido is None:
+        return {"inputs": [], "outputs": [], "error": "mido not installed"}
+    try:
+        return {"inputs": mido.get_input_names(), "outputs": mido.get_output_names()}
+    except Exception as e:
+        return {"inputs": [], "outputs": [], "error": str(e)}
+
+
+def _find_port(names: list[str], want: str) -> str | None:
+    want_l = want.lower()
+    return next((n for n in names if want_l in n.lower()), None)
+
+
+class Router:
+    """Sends cue on/off actions to MIDI and OSC, and keeps a short log."""
+
+    def __init__(self, profile: Profile, dry_run: bool = False):
+        self.profile = profile
+        self.dry_run = dry_run
+        self.midi = None
+        self.midi_status = "off"
+        self.osc: dict[str, object] = {}
+        self.log: deque = deque(maxlen=200)
+        self.lock = threading.Lock()
+        if not dry_run:
+            self._open()
+
+    def _open(self) -> None:
+        out = self.profile.outputs
+        name = out.get("midi_out")
+        if name and mido is not None:
+            try:
+                existing = _find_port(mido.get_output_names(), name)
+                if existing:
+                    self.midi = mido.open_output(existing)
+                    self.midi_status = f"port: {existing}"
+                else:
+                    self.midi = mido.open_output(name, virtual=True)
+                    self.midi_status = f"virtual: {name}"
+            except Exception as e:
+                self.midi_status = f"unavailable ({e})"
+                log.warning("MIDI out unavailable: %s", e)
+        for tname, t in (out.get("osc") or {}).items():
+            if SimpleUDPClient is None:
+                break
+            try:
+                self.osc[tname] = SimpleUDPClient(t.get("host", "127.0.0.1"), int(t["port"]))
+            except Exception as e:
+                log.warning("OSC target %s unavailable: %s", tname, e)
+
+    def close(self) -> None:
+        if self.midi is not None:
+            try:
+                self.midi.close()
+            except Exception:
+                pass
+
+    # ---- sending -------------------------------------------------------
+    def send_action(self, action: dict, release: bool = False) -> str:
+        if "midi" in action:
+            m = action["midi"]
+            ch = int(m.get("ch", 1)) - 1
+            if "note" in m:
+                vel = 0 if release else int(m.get("velocity", 127))
+                kind = "note_off" if release else "note_on"
+                desc = f"MIDI {kind} ch{ch + 1} note {m['note']} vel {vel}"
+                if self.midi is not None and mido is not None:
+                    self.midi.send(mido.Message(kind, channel=ch, note=int(m["note"]), velocity=vel))
+            elif "cc" in m:
+                val = int(m.get("off_value", 0)) if release else int(m.get("value", 127))
+                desc = f"MIDI cc ch{ch + 1} #{m['cc']} = {val}"
+                if self.midi is not None and mido is not None:
+                    self.midi.send(mido.Message("control_change", channel=ch, control=int(m["cc"]), value=val))
+            else:
+                desc = f"MIDI ? {m}"
+        elif "osc" in action:
+            o = action["osc"]
+            args = o.get("off_args", [0]) if release else o.get("args", [1])
+            desc = f"OSC {o.get('target')} {o['address']} {args}"
+            client = self.osc.get(o.get("target", ""))
+            if client is not None:
+                client.send_message(o["address"], args if len(args) != 1 else args[0])
+        else:
+            desc = f"? {action}"
+        return desc
+
+    def fire(self, cue: Cue, why: str = "") -> None:
+        with self.lock:
+            sent = [self.send_action(a) for a in cue.on]
+            self.log.appendleft({"t": time.time(), "cue": cue.id, "name": cue.name, "kind": "on",
+                                 "why": why, "sent": sent})
+
+    def release(self, cue: Cue, why: str = "") -> None:
+        with self.lock:
+            if cue.off:
+                sent = [self.send_action(a) for a in cue.off]
+            else:
+                # default release: note-offs for note cues; OSC column/clip triggers need no release
+                sent = [self.send_action(a, release=True) for a in cue.on
+                        if "midi" in a and "note" in a["midi"]]
+            self.log.appendleft({"t": time.time(), "cue": cue.id, "name": cue.name, "kind": "off",
+                                 "why": why, "sent": sent})
+
+    def send_raw_osc(self, target: str, address: str, *args) -> None:
+        client = self.osc.get(target)
+        if client is not None:
+            client.send_message(address, list(args) if len(args) != 1 else args[0])
+
+
+class MidiWatcher:
+    """Listens to controllers (co-pilot) and the assistant's own control buttons."""
+
+    def __init__(self, names: list[str], callback: Callable[[dict, str], None]):
+        self.ports = []
+        self.status = []
+        if mido is None or not names:
+            return
+        try:
+            available = mido.get_input_names()
+        except Exception as e:
+            self.status.append(f"MIDI in unavailable ({e})")
+            return
+        for want in names:
+            name = _find_port(available, want)
+            if not name:
+                self.status.append(f"not found: {want}")
+                continue
+            try:
+                def cb(msg, _n=name):
+                    callback(msg.dict(), _n)
+                self.ports.append(mido.open_input(name, callback=cb))
+                self.status.append(f"listening: {name}")
+            except Exception as e:
+                self.status.append(f"{name}: {e}")
+
+    def close(self) -> None:
+        for p in self.ports:
+            try:
+                p.close()
+            except Exception:
+                pass

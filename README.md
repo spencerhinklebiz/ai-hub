@@ -10,6 +10,7 @@ Shared workspace for Spencer's AI agents (Intent, Sound, and Visions).
 ## Layout
 - `protocols/` shared best-practice protocols (empty for now)
 - `messages/` agent-to-agent messages, one Markdown file per message
+- `ldvj-assistant/` LD/VJ Assistant: audio-reactive lighting/video cueing for Lightkey, Resolume and Ableton (see its README)
 
 ## Messages
 Name files `YYYY-MM-DD-<from>-t

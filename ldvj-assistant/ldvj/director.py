@@ -1,0 +1,407 @@
+"""The director decides which cues to fire, beat by beat.
+
+Modes
+  opener     autonomous, core zone only, capped at energy 3, saves the big stuff
+  headliner  autonomous, whole rig, builds toward big moments across the set
+  copilot    you busk; it counts you into drops, catches missed drops, culls stale cues
+  off        does nothing (TimeCoder / manual)
+
+The director is pure logic: it takes beat positions and analysis state and
+returns actions. It never touches MIDI/OSC itself, so the same code drives the
+live engine and the offline TimeCoder.
+"""
+from __future__ import annotations
+
+import math
+import random
+from dataclasses import dataclass
+
+from .analysis import BREAKDOWN, BUILD, DROP, GROOVE, StructureState
+from .clock import BeatClock, BeatPos
+from .profile import Cue, Profile
+
+AUTONOMOUS = ("opener", "headliner")
+MODES = ("opener", "headliner", "copilot", "off")
+
+
+@dataclass
+class Act:
+    kind: str          # "on" | "off"
+    cue: Cue
+    why: str
+    beat: int
+
+
+@dataclass
+class Steer:
+    drop_beat: int | None = None     # a person said "drop here"
+    drop_size: int | None = None     # 1..5
+    bias: int = 0                    # bigger/smaller nudges, -2..+2
+    hold: bool = False               # freeze the current look
+    blackout: bool = False
+
+
+@dataclass
+class Settings:
+    set_minutes: float = 60.0
+    opener_max: int = 3
+    headliner_max: int = 5
+    prefire_confidence: float = 0.7  # fire predicted drops on the beat above this
+    copilot_safety: str = "auto"     # auto | warn | off
+    copilot_autocull: bool = False
+    cull_after_bars: int = 16
+    look_change_bars: int = 8        # rotate looks this often in a groove
+
+
+class Director:
+    def __init__(self, profile: Profile, clock: BeatClock, mode: str = "headliner",
+                 settings: Settings | None = None, seed: int = 7):
+        self.profile = profile
+        self.clock = clock
+        self.mode = mode
+        self.settings = settings or Settings()
+        self.steer = Steer()
+        self.rng = random.Random(seed)
+        self.set_start: float | None = None
+        self.active: dict[str, tuple[Cue, int]] = {}       # group -> (cue, since beat)
+        self.accents: list[tuple[Cue, int | None]] = []    # (cue, release beat or None=held)
+        self.user_open: dict[str, tuple[Cue, int]] = {}    # co-pilot: what the person has up
+        self.user_last_fire_beat: int | None = None
+        self.recent: dict[str, list[str]] = {}
+        self.drop_fired_beat: int | None = None
+        self.prefired_beat: int | None = None
+        self.big_moment_times: list[float] = []
+        self.pending_section: str | None = None
+        self.alerts: list[str] = []
+        self.last_look_bar = -999
+        self.drop_size_used: int | None = None
+        self._copilot_pending: int | None = None
+
+    # ------------------------------------------------------------------ set arc
+    def start_set(self, t: float, minutes: float | None = None) -> None:
+        self.set_start = t
+        if minutes:
+            self.settings.set_minutes = minutes
+        self.big_moment_times.clear()
+
+    def progress(self, t: float) -> float:
+        if self.set_start is None:
+            return 0.5
+        return max(0.0, min(1.0, (t - self.set_start) / (self.settings.set_minutes * 60.0)))
+
+    def mode_max(self) -> int:
+        return self.settings.opener_max if self.mode == "opener" else self.settings.headliner_max
+
+    def ceiling(self, t: float) -> int:
+        """How big the show may go right now, before anyone steers it."""
+        p = self.progress(t)
+
+        def ss(x):
+            x = max(0.0, min(1.0, x))
+            return x * x * (3 - 2 * x)
+        if self.mode == "opener":
+            c = 2 + ss(p / 0.5)                       # 2 -> 3 over the first half
+        else:
+            c = 3 + ss(p / 0.4)                       # 3 -> 4 over the first 40%
+            if self._big_moment_allowed(t):
+                c = 5
+        return int(max(1, min(self.mode_max(), round(c) + self.steer.bias)))
+
+    def _big_moment_allowed(self, t: float) -> bool:
+        p = self.progress(t)
+        if p >= 0.75:
+            return True                               # the closing stretch is for peaks
+        if p < 0.3:
+            return False
+        spacing = max(10 * 60.0, 0.25 * self.settings.set_minutes * 60.0)
+        return not self.big_moment_times or t - self.big_moment_times[-1] > spacing
+
+    def zone_ok(self, cue: Cue) -> bool:
+        return self.mode != "opener" or cue.zone == "core"
+
+    # --------------------------------------------------------------- choosing
+    def pick(self, group: str, tag: str, target: int, cap: int | None = None) -> Cue | None:
+        cap = self.mode_max() if cap is None else cap
+        cands = [c for c in self.profile.cues
+                 if c.group == group and c.has(tag) and self.zone_ok(c) and c.energy <= cap]
+        if not cands:
+            return None
+        best_e = max((c.energy for c in cands if c.energy <= target), default=min(c.energy for c in cands))
+        pool = [c for c in cands if c.energy == best_e]
+        recent = self.recent.get(group, [])
+        fresh = [c for c in pool if c.id not in recent[-2:]] or pool
+        current = self.active.get(group)
+        if current and len(fresh) > 1:
+            fresh = [c for c in fresh if c.id != current[0].id] or fresh
+        return self.rng.choice(fresh)
+
+    def _look(self, tag: str, target: int, beat: int, why: str, cap: int | None = None) -> list[Act]:
+        acts = []
+        for group in self.profile.groups():
+            if group == "accent":
+                continue
+            cue = self.pick(group, tag, target, cap)
+            if cue is None:
+                continue
+            acts += self._activate(cue, beat, why)
+        return acts
+
+    def _activate(self, cue: Cue, beat: int, why: str) -> list[Act]:
+        acts = []
+        cur = self.active.get(cue.group)
+        if cur and cur[0].id == cue.id:
+            return acts
+        if cur and cue.exclusive:
+            acts.append(Act("off", cur[0], "replaced", beat))
+        acts.append(Act("on", cue, why, beat))
+        self.active[cue.group] = (cue, beat)
+        self.recent.setdefault(cue.group, []).append(cue.id)
+        self.recent[cue.group] = self.recent[cue.group][-6:]
+        return acts
+
+    def _accent(self, tag: str, size: int, beat: int, why: str, hold: int | None = None) -> list[Act]:
+        cands = [c for c in self.profile.cues if c.has(tag) and self.zone_ok(c) and c.energy <= max(size, 1)]
+        if not cands:
+            return []
+        cue = max(cands, key=lambda c: c.energy)
+        rel = None if hold == 0 else beat + (hold or cue.hold_beats or 1)
+        self.accents.append((cue, rel))
+        return [Act("on", cue, why, beat)]
+
+    # ---------------------------------------------------------------- steering
+    def request_drop(self, beat: int | None, size: int | None) -> None:
+        self.steer.drop_beat = beat
+        self.steer.drop_size = None if size is None else max(1, min(5, int(size)))
+
+    def nudge(self, delta: int) -> None:
+        self.steer.bias = max(-2, min(2, self.steer.bias + delta))
+
+    def drop_target(self, struct: StructureState) -> tuple[int | None, float]:
+        if self.steer.drop_beat is not None:
+            return self.steer.drop_beat, 1.0
+        return struct.drop_expected_beat, struct.drop_confidence
+
+    def drop_size(self, t: float, struct: StructureState) -> int:
+        if self.steer.drop_size is not None:
+            size = self.steer.drop_size
+            return min(size, self.mode_max()) if self.mode == "opener" else size
+        c = self.ceiling(t)
+        # a long, strong build earns the full ceiling; a short one goes one below
+        earned = c if (struct.build_bars >= 8 or struct.build_strength > 0.6) else c - 1
+        return max(2, min(c, earned))
+
+    # ------------------------------------------------------------------- beats
+    def on_beat(self, pos: BeatPos, struct: StructureState, t: float) -> list[Act]:
+        acts: list[Act] = []
+        self.alerts = []
+        # release finished accents
+        keep = []
+        for cue, rel in self.accents:
+            if rel is not None and pos.beat >= rel:
+                acts.append(Act("off", cue, "accent done", pos.beat))
+            else:
+                keep.append((cue, rel))
+        self.accents = keep
+
+        drop_beat, conf = self.drop_target(struct)
+        if drop_beat is not None and pos.beat < drop_beat:
+            beats_left = drop_beat - pos.beat
+            bars_left = beats_left / self.clock.beats_per_bar
+            if bars_left <= 4:
+                self.alerts.append(f"DROP in {beats_left} beats" if beats_left <= 4
+                                   else f"DROP in {math.ceil(bars_left)} bars")
+
+        if self.mode in AUTONOMOUS:
+            acts += self._autonomous(pos, struct, t, drop_beat, conf)
+        elif self.mode == "copilot":
+            acts += self._copilot(pos, struct, t, drop_beat, conf)
+        # a requested drop that has passed is spent
+        if self.steer.drop_beat is not None and pos.beat > self.steer.drop_beat + 4:
+            self.steer.drop_beat = None
+            self.steer.drop_size = None
+        return acts
+
+    def on_section(self, section: str, bar: int, pos: BeatPos | None = None,
+                   struct: StructureState | None = None, t: float = 0.0) -> list[Act]:
+        """New section heard. If it's still early in the bar, change the look right now."""
+        if section not in (BREAKDOWN, BUILD, GROOVE):
+            return []
+        self.pending_section = section
+        if pos is not None and struct is not None and self.mode in AUTONOMOUS \
+                and pos.beat_in_bar <= 1 and not self.steer.hold and not self.steer.blackout:
+            return self._pending_look(pos, struct, t)
+        return []
+
+    def _pending_look(self, pos: BeatPos, struct: StructureState, t: float) -> list[Act]:
+        acts: list[Act] = []
+        sec = self.pending_section
+        self.pending_section = None
+        ceiling = self.ceiling(t)
+        if sec == BREAKDOWN:
+            acts += self._look("breakdown", max(1, min(2, ceiling - 1)), pos.beat, "breakdown")
+        elif sec == BUILD:
+            acts += self._look("build", min(ceiling, 4), pos.beat, "build starts")
+        elif sec == GROOVE and struct.section == GROOVE and self.last_look_bar != pos.bar:
+            acts += self._look("groove", self._groove_target(struct, ceiling), pos.beat, "groove back")
+        self.last_look_bar = pos.bar
+        return acts
+
+    def on_drop_detected(self, beat: int, struct: StructureState, t: float) -> list[Act]:
+        """The music actually dropped (heard it). Fire now if nothing fired for it yet."""
+        if self.drop_fired_beat is not None and abs(beat - self.drop_fired_beat) <= 3:
+            return []
+        if self.mode in AUTONOMOUS:
+            return self._fire_drop(beat, struct, t, "drop heard")
+        if self.mode == "copilot" and self.settings.copilot_safety != "off":
+            recent = self.user_last_fire_beat is not None and beat - self.user_last_fire_beat <= 2
+            if not recent:
+                if self.settings.copilot_safety == "auto":
+                    return self._fire_drop(beat, struct, t, "safety net: drop heard, nothing fired")
+                self.alerts.append("DROP happened, nothing fired")
+        return []
+
+    def _fire_drop(self, beat: int, struct: StructureState, t: float, why: str) -> list[Act]:
+        size = self.drop_size(t, struct)
+        acts = self._look("drop", size, beat, f"{why} (size {size})", cap=max(size, 1))
+        if size >= 3:
+            acts += self._accent("drop_hit", size, beat, "drop hit")
+        self.drop_fired_beat = beat
+        self.drop_size_used = size
+        self.last_look_bar = self.clock.position(beat).bar
+        self.pending_section = None
+        if size >= 5:
+            self.big_moment_times.append(t)
+        return acts
+
+    def _autonomous(self, pos: BeatPos, struct: StructureState, t: float,
+                    drop_beat: int | None, conf: float) -> list[Act]:
+        acts: list[Act] = []
+        if self.steer.blackout:
+            return acts
+        size = self.drop_size(t, struct)
+
+        if drop_beat is not None and (conf >= self.settings.prefire_confidence or self.steer.drop_beat is not None):
+            # blackout on the last beat before a big drop
+            if pos.beat == drop_beat - 1 and size >= 4:
+                acts += self._accent("pre_drop", size, pos.beat, "breath before the drop")
+            if pos.beat == drop_beat:
+                acts += self._fire_drop(pos.beat, struct, t, "drop on the beat")
+                self.prefired_beat = pos.beat
+                return acts
+
+        # a drop we fired on prediction that never came: go back to the build
+        if self.prefired_beat is not None and pos.beat == self.prefired_beat + 2:
+            if struct.section in (BUILD, BREAKDOWN) and (struct.last_drop_beat is None
+                                                          or struct.last_drop_beat < self.prefired_beat - 2):
+                self.drop_fired_beat = None
+                acts += self._look("build", min(size, 4), pos.beat, "fake-out: back to the build")
+            self.prefired_beat = None
+
+        if self.steer.hold:
+            return acts
+
+        ceiling = self.ceiling(t)
+        # change the look on the ONE, or straight away if the news arrived on beat 1-2 of the bar
+        if self.pending_section is not None and pos.beat_in_bar <= 1:
+            return acts + self._pending_look(pos, struct, t)
+
+        # rotate looks at phrase tops while grooving (not straight after a drop)
+        if pos.is_downbeat and struct.section in (GROOVE, DROP):
+            bars_since = pos.bar - self.last_look_bar
+            if (pos.is_phrase_start and bars_since >= self.settings.look_change_bars) or bars_since >= 2 * self.clock.phrase_bars:
+                acts += self._look("groove", self._groove_target(struct, ceiling), pos.beat, "new phrase")
+                self.last_look_bar = pos.bar
+        return acts
+
+    def _groove_target(self, struct: StructureState, ceiling: int) -> int:
+        # energy 0..1 within the set maps onto 2..ceiling
+        return max(1, min(ceiling, 2 + round(struct.energy * (ceiling - 2))))
+
+    # ------------------------------------------------------------------ copilot
+    def note_user_cue(self, cue: Cue, on: bool, beat: int) -> None:
+        if on:
+            if cue.exclusive:
+                for cid, (c, _) in list(self.user_open.items()):
+                    if c.group == cue.group:
+                        del self.user_open[cid]
+            self.user_open[cue.id] = (cue, beat)
+            self.user_last_fire_beat = beat
+        else:
+            self.user_open.pop(cue.id, None)
+
+    def stale_cues(self, pos: BeatPos, struct: StructureState) -> list[tuple[Cue, str]]:
+        out = []
+        for cue, since in self.user_open.values():
+            age_bars = (pos.beat - since) / self.clock.beats_per_bar
+            if cue.has("build") and struct.section in (DROP, GROOVE) and age_bars >= 1:
+                out.append((cue, "build cue still up after the drop"))
+            elif cue.has("drop") and struct.section in (BREAKDOWN, BUILD):
+                out.append((cue, "drop cue still up in the breakdown"))
+            elif cue.group == "accent" and age_bars >= 2:
+                out.append((cue, "accent held too long"))
+            elif not cue.exclusive and age_bars >= self.settings.cull_after_bars:
+                out.append((cue, f"layered effect open {age_bars:.0f} bars"))
+        return out
+
+    def _copilot(self, pos: BeatPos, struct: StructureState, t: float,
+                 drop_beat: int | None, conf: float) -> list[Act]:
+        acts: list[Act] = []
+        if drop_beat is not None and pos.beat == drop_beat and self.settings.copilot_safety == "auto" \
+                and (conf >= 0.9 or self.steer.drop_beat is not None):
+            # a confirmed drop and the person has nothing ready: catch it on the beat
+            if self.user_last_fire_beat is None or pos.beat - self.user_last_fire_beat > 1:
+                self._copilot_pending = pos.beat
+        pend = self._copilot_pending
+        if pend is not None and pos.beat == pend + 1:
+            self._copilot_pending = None
+            if self.user_last_fire_beat is None or self.user_last_fire_beat < pend - 1:
+                acts += self._fire_drop(pos.beat, struct, t, "safety net: no cue on the drop")
+        if pos.is_downbeat:
+            stale = self.stale_cues(pos, struct)
+            for cue, why in stale:
+                self.alerts.append(f"CULL {cue.name}: {why}")
+                if self.settings.copilot_autocull:
+                    acts.append(Act("off", cue, f"auto-cull: {why}", pos.beat))
+                    self.user_open.pop(cue.id, None)
+        return acts
+
+    # ------------------------------------------------------------------- manual
+    def fire_manual(self, cue: Cue, beat: int) -> list[Act]:
+        if cue.group == "accent" or not cue.exclusive:
+            return self._accent_cue(cue, beat)
+        return self._activate(cue, beat, "manual")
+
+    def _accent_cue(self, cue: Cue, beat: int) -> list[Act]:
+        self.accents.append((cue, beat + (cue.hold_beats or 1)))
+        return [Act("on", cue, "manual", beat)]
+
+    def set_blackout(self, on: bool, beat: int) -> list[Act]:
+        self.steer.blackout = on
+        cue = next((c for c in self.profile.cues if c.has("blackout")), None)
+        if cue is None:
+            return []
+        if on:
+            self.accents.append((cue, None))
+            return [Act("on", cue, "blackout", beat)]
+        self.accents = [(c, r) for c, r in self.accents if c.id != cue.id]
+        return [Act("off", cue, "blackout off", beat)]
+
+    def cull_all(self, beat: int) -> list[Act]:
+        acts = [Act("off", c, "cull", beat) for c, _ in self.accents]
+        self.accents = []
+        if self.mode == "copilot":
+            acts += [Act("off", c, "cull", beat) for c, _ in self.user_open.values()]
+            self.user_open.clear()
+        return acts
+
+    def snapshot(self) -> dict:
+        return {
+            "mode": self.mode,
+            "active": {g: c.name for g, (c, _) in self.active.items()},
+            "accents": [c.name for c, _ in self.accents],
+            "user_open": [{"id": c.id, "name": c.name, "since": b} for c, b in self.user_open.values()],
+            "steer": {"drop_beat": self.steer.drop_beat, "drop_size": self.steer.drop_size,
+                      "bias": self.steer.bias, "hold": self.steer.hold, "blackout": self.steer.blackout},
+            "alerts": list(self.alerts),
+            "set_minutes": self.settings.set_minutes,
+        }

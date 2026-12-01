@@ -1,0 +1,108 @@
+from ldvj.analysis import BREAKDOWN, BUILD, GROOVE, StructureState
+from ldvj.clock import BeatClock
+from ldvj.director import Director, Settings
+
+
+def run_beats(d, clock, struct, beats, t0=0.0):
+    out = []
+    for b in beats:
+        out += d.on_beat(clock.position(b), struct, t0 + clock.time_of_beat(b))
+    return out
+
+
+def test_opener_saves_the_big_stuff(profile):
+    clock = BeatClock(128, anchor=0.0)
+    d = Director(profile, clock, "opener", Settings(set_minutes=1))
+    d.start_set(-1000)                              # end of the set: max ceiling
+    st = StructureState(section=GROOVE, energy=1.0)
+    acts = run_beats(d, clock, st, range(0, 32 * 4))
+    acts += d.on_drop_detected(130, StructureState(section=BUILD, build_bars=16, build_strength=1.0), 0)
+    d.request_drop(200, 5)                          # even when asked for a 5
+    acts += run_beats(d, clock, StructureState(section=BUILD, build_bars=16), range(132, 204))
+    fired = [a.cue for a in acts if a.kind == "on"]
+    assert fired
+    assert all(c.zone == "core" for c in fired)
+    assert max(c.energy for c in fired) <= 3
+
+
+def test_headliner_arc_and_big_moment_budget(profile):
+    clock = BeatClock(128, anchor=0.0)
+    d = Director(profile, clock, "headliner", Settings(set_minutes=60))
+    d.start_set(0)
+    assert d.ceiling(60) == 3                       # first minute
+    assert d.ceiling(30 * 60) == 5                  # middle: one big moment available
+    d.big_moment_times.append(30 * 60)
+    assert d.ceiling(31 * 60) == 4                  # just spent it
+    assert d.ceiling(50 * 60) == 5                  # the closing stretch
+    d.nudge(-1)
+    assert d.ceiling(50 * 60) == 4
+
+
+def test_called_drop_fires_on_the_beat_with_a_breath_first(profile):
+    clock = BeatClock(128, anchor=0.0)
+    d = Director(profile, clock, "headliner")
+    d.start_set(0)
+    d.request_drop(64, 5)
+    acts = run_beats(d, clock, StructureState(section=BUILD), range(56, 66))
+    on = [(a.beat, a.cue.id) for a in acts if a.kind == "on"]
+    assert (63, "blackout") in on
+    assert (64, "drop_all") in on and (64, "blinder_hit") in on
+    # the drop was heard right after: no double fire
+    assert d.on_drop_detected(64, StructureState(section=BUILD), 0) == []
+
+
+def test_fake_out_goes_back_to_the_build(profile):
+    clock = BeatClock(128, anchor=0.0)
+    d = Director(profile, clock, "headliner")
+    d.start_set(0)
+    st = StructureState(section=BUILD, drop_expected_beat=64, drop_confidence=0.9, build_bars=8)
+    acts = run_beats(d, clock, st, range(60, 68))
+    whys = [a.why for a in acts if a.kind == "on"]
+    assert any("drop on the beat" in w for w in whys)
+    assert any("fake-out" in w for w in whys)
+
+
+def test_copilot_safety_net(profile):
+    clock = BeatClock(128, anchor=0.0)
+    d = Director(profile, clock, "copilot")
+    st = StructureState(section=BUILD)
+    # the person fired nothing: the assistant catches the drop
+    acts = d.on_drop_detected(64, st, 0)
+    assert any(a.cue.has("drop") for a in acts)
+    # the person fired their own drop cue: hands off
+    d2 = Director(profile, clock, "copilot")
+    d2.note_user_cue(profile.cue("drop_full"), True, 64)
+    assert d2.on_drop_detected(64, st, 0) == []
+    d3 = Director(profile, clock, "copilot", Settings(copilot_safety="warn"))
+    assert d3.on_drop_detected(64, st, 0) == []
+    assert d3.alerts
+
+
+def test_copilot_flags_stale_cues_and_autoculls(profile):
+    clock = BeatClock(128, anchor=0.0)
+    d = Director(profile, clock, "copilot", Settings(copilot_autocull=True))
+    d.note_user_cue(profile.cue("build_strobe"), True, 40)
+    d.note_user_cue(profile.cue("strobe_hit"), True, 40)
+    acts = run_beats(d, clock, StructureState(section=GROOVE), range(60, 65))
+    culled = {a.cue.id for a in acts if a.kind == "off"}
+    assert {"build_strobe", "strobe_hit"} <= culled
+    assert not d.user_open
+
+
+def test_copilot_countdown(profile):
+    clock = BeatClock(128, anchor=0.0)
+    d = Director(profile, clock, "copilot")
+    d.request_drop(64, None)
+    run_beats(d, clock, StructureState(section=BUILD), [61])
+    assert d.alerts == ["DROP in 3 beats"]
+
+
+def test_breakdown_and_hold(profile):
+    clock = BeatClock(128, anchor=0.0)
+    d = Director(profile, clock, "headliner")
+    d.start_set(0)
+    st = StructureState(section=BREAKDOWN)
+    acts = d.on_section(BREAKDOWN, 4, clock.position(16), st, 0)
+    assert any(a.cue.has("breakdown") for a in acts if a.kind == "on")
+    d.steer.hold = True
+    assert d.on_section(BUILD, 8, clock.position(32), StructureState(section=BUILD), 0) == []

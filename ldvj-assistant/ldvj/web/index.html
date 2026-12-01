@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LD/VJ Assistant</title>
+<style>
+  :root { --bg:#0b0c10; --panel:#15171e; --line:#262a35; --text:#e8eaf0; --dim:#8a90a2;
+          --accent:#5b8def; --hot:#ff4d5e; --warm:#ffb547; --ok:#3ecf8e; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.4 -apple-system, system-ui, sans-serif; }
+  header { display:flex; gap:12px; align-items:center; padding:10px 16px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  header h1 { font-size:15px; margin:0 12px 0 0; letter-spacing:.04em; }
+  .tabs button { background:none; border:1px solid var(--line); color:var(--dim); padding:7px 14px; border-radius:8px; cursor:pointer; font-weight:600; }
+  .tabs button.on { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .pills { margin-left:auto; display:flex; gap:8px; flex-wrap:wrap; }
+  .pill { font-size:12px; color:var(--dim); border:1px solid var(--line); border-radius:99px; padding:3px 10px; max-width:320px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  .pill.ok { color:var(--ok); border-color:#1f5a41; }
+  main { display:grid; grid-template-columns: 1.2fr 1fr 1fr; gap:12px; padding:12px; }
+  @media (max-width: 1100px) { main { grid-template-columns: 1fr; } }
+  section.card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px; }
+  h2 { font-size:12px; text-transform:uppercase; letter-spacing:.08em; color:var(--dim); margin:0 0 10px; font-weight:600; }
+  .big { font-size:56px; font-weight:800; font-variant-numeric:tabular-nums; line-height:1; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:8px 0; }
+  .beats { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; margin:12px 0; }
+  .beat { height:46px; border-radius:8px; background:#1d2029; border:1px solid var(--line); }
+  .beat.on { background:var(--accent); }
+  .beat.one.on { background:var(--hot); }
+  .phrase { display:grid; gap:4px; margin:6px 0 12px; }
+  .cell { height:12px; border-radius:3px; background:#1d2029; }
+  .cell.past { background:#2e3a5c; } .cell.now { background:var(--accent); }
+  .meter { height:10px; background:#1d2029; border-radius:5px; overflow:hidden; }
+  .meter > div { height:100%; background:linear-gradient(90deg,var(--ok),var(--warm),var(--hot)); width:0; transition:width .1s; }
+  .b { display:inline-block; text-decoration:none; }
+  button.b, a.b { background:#232734; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:10px 14px; font-weight:600; cursor:pointer; font-size:14px; }
+  .b:hover { border-color:var(--accent); }
+  button.b.primary { background:var(--hot); border-color:var(--hot); color:#fff; font-size:18px; padding:16px 22px; }
+  button.b.active { background:var(--warm); color:#111; border-color:var(--warm); }
+  button.b.sel { outline:2px solid var(--accent); }
+  .section-badge { display:inline-block; padding:4px 10px; border-radius:6px; font-weight:700; text-transform:uppercase; font-size:13px; background:#2a2f3d; }
+  .section-badge.build { background:var(--warm); color:#111; } .section-badge.drop { background:var(--hot); }
+  .section-badge.breakdown { background:#3b4a7a; }
+  .countdown { font-size:44px; font-weight:800; color:var(--hot); min-height:52px; }
+  .countdown.blink { animation: blink .25s steps(2) infinite; }
+  @keyframes blink { 50% { opacity:.3 } }
+  .alerts div { background:#3a1d22; border:1px solid #6b2a33; color:#ffb3bb; padding:6px 10px; border-radius:6px; margin:4px 0; font-weight:600; }
+  .list { max-height:260px; overflow:auto; font-size:12px; font-family: ui-monospace, Menlo, monospace; color:var(--dim); }
+  .list div { padding:2px 0; border-bottom:1px solid #1c1f28; }
+  .cues { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:6px; }
+  .cues button { text-align:left; font-size:12px; padding:8px; }
+  .cues small { display:block; color:var(--dim); font-weight:400; }
+  label { color:var(--dim); font-size:12px; }
+  input, select { background:#1d2029; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:7px 8px; font-size:14px; }
+  .muted { color:var(--dim); font-size:12px; }
+  .hidden { display:none !important; }
+  #tc { padding:12px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  td, th { text-align:left; padding:5px 8px; border-bottom:1px solid var(--line); }
+  th { color:var(--dim); font-weight:600; }
+  kbd { background:#232734; border:1px solid var(--line); border-radius:4px; padding:0 5px; font-size:11px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>LD/VJ ASSISTANT</h1>
+  <div class="tabs" id="tabs">
+    <button data-mode="opener">Opener</button>
+    <button data-mode="headliner">Headliner</button>
+    <button data-mode="copilot">Co-Pilot</button>
+    <button data-mode="timecoder">TimeCoder</button>
+  </div>
+  <div class="pills">
+    <span class="pill" id="p-audio">audio</span>
+    <span class="pill" id="p-midi">midi</span>
+    <span class="pill" id="p-link">link</span>
+  </div>
+</header>
+
+<main id="live">
+  <!-- clock -->
+  <section class="card">
+    <h2>Beat grid</h2>
+    <div class="row" style="justify-content:space-between">
+      <div><div class="big" id="bpm">--</div><span class="muted">BPM</span></div>
+      <div style="text-align:right"><div class="big" id="label">-.-.-</div><span class="muted">phrase.bar.beat</span></div>
+    </div>
+    <div class="beats" id="beats"></div>
+    <div class="phrase" id="phrase"></div>
+    <div class="row">
+      <span class="section-badge" id="section">groove</span>
+      <span class="muted" id="gridinfo"></span>
+    </div>
+    <div class="row"><span class="muted" style="width:52px">energy</span><div class="meter" style="flex:1"><div id="energy"></div></div></div>
+    <div class="row"><span class="muted" style="width:52px">input</span><div class="meter" style="flex:1"><div id="level"></div></div></div>
+    <h2 style="margin-top:16px">Fix the grid</h2>
+    <div class="row">
+      <button class="b primary" data-cmd="downbeat" title="Space">THIS IS THE ONE</button>
+      <button class="b" data-cmd="phrase" title="Shift+Space">Phrase starts here</button>
+    </div>
+    <div class="row">
+      <button class="b" data-cmd="shift_beat" data-n="-1">◀ beat</button>
+      <button class="b" data-cmd="shift_beat" data-n="1">beat ▶</button>
+      <button class="b" data-cmd="shift_bar" data-n="-1">◀ bar</button>
+      <button class="b" data-cmd="shift_bar" data-n="1">bar ▶</button>
+    </div>
+    <div class="row">
+      <button class="b" data-cmd="tap" title="T">Tap tempo</button>
+      <button class="b" data-cmd="half">½</button>
+      <button class="b" data-cmd="double">×2</button>
+      <button class="b" data-cmd="nudge_ms" data-ms="-10">−10 ms</button>
+      <button class="b" data-cmd="nudge_ms" data-ms="10">+10 ms</button>
+      <button class="b" data-cmd="auto_grid">Back to auto</button>
+    </div>
+    <div class="row">
+      <label>Ableton Link</label>
+      <select id="link"><option value="off">off</option><option value="follow">follow Link</option><option value="lead">lead Link</option></select>
+      <label>fire early</label><input id="latency" type="number" style="width:70px" min="0" max="200" step="5"> <span class="muted">ms</span>
+    </div>
+  </section>
+
+  <!-- drops & steering -->
+  <section class="card">
+    <h2>Drop</h2>
+    <div class="countdown" id="countdown"></div>
+    <div class="muted" id="dropinfo">No drop expected yet.</div>
+    <div class="row" style="margin-top:12px">
+      <span class="muted">How big</span>
+      <button class="b size" data-size="1">1</button><button class="b size" data-size="2">2</button>
+      <button class="b size" data-size="3">3</button><button class="b size" data-size="4">4</button>
+      <button class="b size" data-size="5">5</button><button class="b size" data-size="">auto</button>
+    </div>
+    <div class="row">
+      <button class="b primary" id="drop-next" title="D">Drop at next phrase</button>
+    </div>
+    <div class="row">
+      <button class="b" data-drop="1">in 1 bar</button>
+      <button class="b" data-drop="2">in 2</button>
+      <button class="b" data-drop="4">in 4</button>
+      <button class="b" data-drop="8">in 8</button>
+      <button class="b" data-cmd="cancel_drop">Cancel</button>
+    </div>
+    <div class="alerts" id="alerts"></div>
+
+    <div id="auto-panel">
+      <h2 style="margin-top:16px">Steer</h2>
+      <div class="row">
+        <button class="b" data-cmd="smaller" title="↓">Smaller</button>
+        <button class="b" data-cmd="bigger" title="↑">Bigger</button>
+        <button class="b" id="hold" title="H">Hold look</button>
+        <button class="b" id="blackout" title="B">Blackout</button>
+        <button class="b" data-cmd="cull" title="C">Cull</button>
+      </div>
+      <div class="row muted" id="ceiling"></div>
+      <div class="row">
+        <label>Set length</label><input id="minutes" type="number" min="5" max="360" step="5" style="width:80px"> <span class="muted">min</span>
+        <button class="b" id="start-set">Start set</button>
+      </div>
+      <div class="meter"><div id="progress" style="background:var(--accent)"></div></div>
+    </div>
+
+    <div id="copilot-panel" class="hidden">
+      <h2 style="margin-top:16px">Open cues</h2>
+      <div id="open"></div>
+      <div class="row">
+        <button class="b" data-cmd="cull" title="C">Cull all</button>
+        <label>Missed-drop safety</label>
+        <select id="safety"><option value="auto">fire it for me</option><option value="warn">just warn me</option><option value="off">off</option></select>
+        <label><input type="checkbox" id="autocull"> auto-cull stale cues</label>
+      </div>
+    </div>
+  </section>
+
+  <!-- cues & log -->
+  <section class="card">
+    <h2>Now up</h2>
+    <div id="active" class="muted"></div>
+    <h2 style="margin-top:14px">Cues <span class="muted" style="text-transform:none">(click to fire; also how Lightkey/Resolume learn each one)</span></h2>
+    <div class="cues" id="cues"></div>
+    <h2 style="margin-top:14px">Sent</h2>
+    <div class="list" id="log"></div>
+    <h2 style="margin-top:14px">Heard</h2>
+    <div class="list" id="events"></div>
+  </section>
+</main>
+
+<div id="tc" class="hidden">
+  <section class="card">
+    <h2>TimeCoder</h2>
+    <p class="muted">Drop in a song. It finds the beat grid, the phrases, the builds and the drops, then writes a cue for each moment.
+      You get a MIDI clip for Ableton (put it on a MIDI track sent to Lightkey and Resolume, lined up with the song's first downbeat) and a cue sheet.</p>
+    <div class="row">
+      <input type="file" id="tc-file" accept="audio/*">
+      <label>Style</label><select id="tc-mode"><option value="headliner">headliner</option><option value="opener">opener</option></select>
+      <label>Biggest drop</label><select id="tc-int"><option>5</option><option>4</option><option>3</option><option>2</option></select>
+      <label>BPM</label><input id="tc-bpm" type="number" step="0.01" placeholder="auto" style="width:90px">
+      <label>A phrase starts at</label><input id="tc-down" type="number" step="0.001" placeholder="auto" style="width:90px"><span class="muted">sec</span>
+      <button class="b primary" id="tc-go">Write cues</button>
+    </div>
+    <div id="tc-out"></div>
+  </section>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+let ws, state = null, info = null, uiMode = 'headliner';
+const send = o => ws && ws.readyState === 1 && ws.send(JSON.stringify(o));
+
+function connect() {
+  ws = new WebSocket(`ws://${location.host}/ws`);
+  ws.onmessage = e => { const m = JSON.parse(e.data); if (m.type === 'state') render(m.state); else if (m.error) console.warn(m.error); };
+  ws.onclose = () => setTimeout(connect, 1000);
+}
+
+// static layout
+for (let i = 0; i < 4; i++) $('#beats').insertAdjacentHTML('beforeend', `<div class="beat ${i===0?'one':''}"></div>`);
+
+fetch('/api/info').then(r => r.json()).then(j => {
+  info = j;
+  $('#cues').innerHTML = j.cues.map(c =>
+    `<button class="b" data-fire="${c.id}">${c.name}<small>${c.group} · ${c.energy} · ${c.zone}</small></button>`).join('');
+});
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.cmd) send({cmd: b.dataset.cmd, n: +b.dataset.n || undefined, ms: +b.dataset.ms || undefined});
+  if (b.dataset.fire) send({cmd: 'fire', cue: b.dataset.fire});
+  if (b.dataset.cull) send({cmd: 'cull_one', cue: b.dataset.cull});
+  if (b.dataset.drop) send({cmd: 'drop', bars: +b.dataset.drop, size: sizeSel()});
+  if (b.classList.contains('size')) { send({cmd: 'drop_size', size: b.dataset.size ? +b.dataset.size : null}); }
+});
+const sizeSel = () => state && state.director.steer.drop_size || null;
+$('#drop-next').onclick = () => send({cmd: 'drop_next', size: sizeSel()});
+$('#hold').onclick = () => send({cmd: 'hold'});
+$('#blackout').onclick = () => send({cmd: 'blackout'});
+$('#start-set').onclick = () => send({cmd: 'start_set', minutes: +$('#minutes').value});
+$('#link').onchange = e => send({cmd: 'link', mode: e.target.value});
+$('#latency').onchange = e => send({cmd: 'latency', ms: +e.target.value});
+$('#safety').onchange = e => send({cmd: 'safety', value: e.target.value});
+$('#autocull').onchange = e => send({cmd: 'autocull', on: e.target.checked});
+
+$('#tabs').onclick = e => {
+  const m = e.target.dataset.mode; if (!m) return;
+  uiMode = m;
+  if (m !== 'timecoder') send({cmd: 'mode', mode: m}); else send({cmd: 'mode', mode: 'off'});
+  layout();
+};
+function layout() {
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.mode === uiMode));
+  $('#live').classList.toggle('hidden', uiMode === 'timecoder');
+  $('#tc').classList.toggle('hidden', uiMode !== 'timecoder');
+  $('#auto-panel').classList.toggle('hidden', uiMode === 'copilot');
+  $('#copilot-panel').classList.toggle('hidden', uiMode !== 'copilot');
+}
+
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+  const k = e.key;
+  if (k === ' ') { e.preventDefault(); send({cmd: e.shiftKey ? 'phrase' : 'downbeat'}); }
+  else if (k === 't' || k === 'T') send({cmd: 'tap'});
+  else if (k === 'd' || k === 'D') send({cmd: 'drop_next', size: sizeSel()});
+  else if (k >= '1' && k <= '5') send({cmd: 'drop_size', size: +k});
+  else if (k === 'b' || k === 'B') send({cmd: 'blackout'});
+  else if (k === 'h' || k === 'H') send({cmd: 'hold'});
+  else if (k === 'c' || k === 'C') send({cmd: 'cull'});
+  else if (k === 'ArrowUp') send({cmd: 'bigger'});
+  else if (k === 'ArrowDown') send({cmd: 'smaller'});
+  else if (k === 'ArrowLeft') send({cmd: 'shift_beat', n: -1});
+  else if (k === 'ArrowRight') send({cmd: 'shift_beat', n: 1});
+});
+
+let first = true;
+function render(s) {
+  state = s;
+  if (first) {
+    first = false;
+    uiMode = s.director.mode === 'off' ? 'timecoder' : s.director.mode; layout();
+    $('#minutes').value = s.director.set_minutes; $('#link').value = s.link.mode; $('#latency').value = s.latency_ms;
+  }
+  $('#bpm').textContent = s.bpm.toFixed(1);
+  $('#label').textContent = s.pos.label;
+  document.querySelectorAll('.beat').forEach((el, i) => el.classList.toggle('on', i === s.pos.beat_in_bar && s.pos.frac < 0.5));
+  const ph = $('#phrase');
+  if (ph.children.length !== s.pos.phrase_bars) {
+    ph.style.gridTemplateColumns = `repeat(${s.pos.phrase_bars},1fr)`;
+    ph.innerHTML = '<div class="cell"></div>'.repeat(s.pos.phrase_bars);
+  }
+  [...ph.children].forEach((c, i) => { c.className = 'cell ' + (i < s.pos.bar_in_phrase ? 'past' : i === s.pos.bar_in_phrase ? 'now' : ''); });
+  const sec = $('#section'); sec.textContent = s.section; sec.className = 'section-badge ' + s.section;
+  $('#gridinfo').textContent = [
+    s.grid.tempo_locked ? 'tempo locked' : `tempo ${Math.round(s.grid.tempo_conf * 100)}%`,
+    s.grid.downbeat_locked ? 'ONE set by hand' : 'ONE auto',
+    s.grid.phrase_locked ? 'phrase set by hand' : 'phrase auto'].join(' · ');
+  $('#energy').style.width = (s.energy * 100) + '%';
+  $('#level').style.width = Math.max(0, Math.min(100, (s.audio.level_db + 60) / 60 * 100)) + '%';
+
+  const pill = (el, txt, ok) => { el.textContent = txt; el.classList.toggle('ok', !!ok); };
+  pill($('#p-audio'), s.audio.status, s.audio.status.startsWith('listening') || s.audio.status.startsWith('demo'));
+  pill($('#p-midi'), 'MIDI ' + s.midi.out, !s.midi.out.startsWith('unavail') && s.midi.out !== 'off');
+  pill($('#p-link'), s.link.mode === 'off' ? 'Link off' : `Link ${s.link.mode} · ${s.link.peers} peers`, s.link.mode !== 'off' && s.link.peers > 0);
+
+  const d = s.drop, cd = $('#countdown');
+  if (d && d.beats <= 16 && (d.requested || d.confidence >= 0.5)) {
+    cd.textContent = d.beats <= 4 ? `DROP ${d.beats || '!'}` : `DROP in ${Math.ceil(d.beats / 4)} bars`;
+    cd.classList.toggle('blink', d.beats <= 4);
+  } else { cd.textContent = ''; cd.classList.remove('blink'); }
+  $('#dropinfo').textContent = d
+    ? `${d.requested ? 'You called it' : 'Predicted'} at ${d.label} · size ${d.size}` + (d.requested ? '' : ` · ${Math.round(d.confidence * 100)}% sure`)
+    : (s.section === 'build' ? `Building for ${s.build_bars} bars…` : 'No drop expected yet.');
+  document.querySelectorAll('button.size').forEach(b => b.classList.toggle('sel', String(s.director.steer.drop_size || '') === b.dataset.size));
+  $('#alerts').innerHTML = s.director.alerts.map(a => `<div>${a}</div>`).join('');
+
+  $('#hold').classList.toggle('active', s.director.steer.hold);
+  $('#blackout').classList.toggle('active', s.director.steer.blackout);
+  const bias = s.director.steer.bias;
+  $('#ceiling').textContent = `Ceiling now: ${s.ceiling} of 5` + (bias ? ` (you nudged ${bias > 0 ? '+' : ''}${bias})` : '') +
+    (s.set_started ? ` · ${Math.round(s.progress * 100)}% through the set` : ' · set not started');
+  $('#progress').style.width = (s.progress * 100) + '%';
+
+  $('#open').innerHTML = s.director.user_open.length
+    ? s.director.user_open.map(c => {
+        const st = s.stale.find(x => x.id === c.id);
+        return `<div class="row"><button class="b ${st ? 'active' : ''}" data-cull="${c.id}">Cull ${c.name}</button><span class="muted">${st ? st.why : ''}</span></div>`;
+      }).join('')
+    : '<div class="muted">Nothing open. Cues you fire from your controller show up here.</div>';
+  $('#safety').value = s.director.mode === 'copilot' ? $('#safety').value : $('#safety').value;
+
+  const act = Object.entries(s.director.active).map(([g, n]) => `<b>${g}</b>: ${n}`);
+  if (s.director.accents.length) act.push(`<b>accents</b>: ${s.director.accents.join(', ')}`);
+  $('#active').innerHTML = act.join('<br>') || 'Nothing yet.';
+  $('#log').innerHTML = s.log.map(l => `<div>${l.kind === 'on' ? '▶' : '■'} ${l.name} <span style="opacity:.6">— ${l.why}</span></div>`).join('');
+  $('#events').innerHTML = s.events.map(e => `<div>${e}</div>`).join('');
+}
+
+$('#tc-go').onclick = async () => {
+  const f = $('#tc-file').files[0]; if (!f) { $('#tc-out').innerHTML = '<p class="muted">Pick a song first.</p>'; return; }
+  const fd = new FormData();
+  fd.append('mode', $('#tc-mode').value); fd.append('intensity', $('#tc-int').value);
+  fd.append('bpm', $('#tc-bpm').value); fd.append('downbeat', $('#tc-down').value);
+  fd.append('file', f);
+  $('#tc-out').innerHTML = '<p class="muted">Listening to the whole song…</p>';
+  const r = await fetch('/api/timecode', {method: 'POST', body: fd}); const j = await r.json();
+  if (j.error) { $('#tc-out').innerHTML = `<p style="color:var(--hot)">${j.error}</p>`; return; }
+  $('#tc-out').innerHTML = `
+    <div class="row"><b>${j.bpm.toFixed(2)} BPM</b><span class="muted">first downbeat ${j.first_downbeat_time.toFixed(3)} s · ${j.drops.length} drops</span>
+      <a class="b" href="${j.files.midi}">Download MIDI clip</a><a class="b" href="${j.files.csv}">Download cue sheet</a></div>
+    <p class="muted">Wrong ONE? Type the time (in seconds) of any phrase start into “A phrase starts at” and write the cues again.</p>
+    <div class="row muted">${j.sections.map(x => `bar ${x.bar}: <b>${x.section}</b>`).join(' · ')}</div>
+    <table><tr><th>bar.beat</th><th>time</th><th></th><th>cue</th><th>why</th></tr>
+    ${j.cues.filter(c => c.kind === 'on').map(c => `<tr><td>${c.label}</td><td>${c.time.toFixed(2)}</td><td>▶</td><td>${c.name}</td><td class="muted">${c.why}</td></tr>`).join('')}</table>`;
+};
+
+connect();
+</script>
+</body>
+</html>

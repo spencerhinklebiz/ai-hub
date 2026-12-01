@@ -1,0 +1,111 @@
+"""Local control surface: a web page on http://localhost:8765 that talks to the engine."""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import re
+import tempfile
+from pathlib import Path
+
+from aiohttp import WSMsgType, web
+
+from .engine import Engine
+from .timecoder import export_csv, export_midi, load_audio, timecode
+
+log = logging.getLogger("ldvj.server")
+WEB = Path(__file__).parent / "web"
+
+
+def make_app(engine: Engine) -> web.Application:
+    app = web.Application(client_max_size=300 * 1024 * 1024)
+    out_dir = Path(tempfile.mkdtemp(prefix="ldvj-timecode-"))
+
+    async def index(_):
+        return web.FileResponse(WEB / "index.html")
+
+    async def info(_):
+        return web.json_response(engine.info())
+
+    async def ws(request):
+        sock = web.WebSocketResponse(heartbeat=10)
+        await sock.prepare(request)
+
+        async def pump():
+            while not sock.closed:
+                await sock.send_str(json.dumps({"type": "state", "state": engine.state()}))
+                await asyncio.sleep(0.05)
+        task = asyncio.create_task(pump())
+        try:
+            async for msg in sock:
+                if msg.type == WSMsgType.TEXT:
+                    try:
+                        res = engine.command(json.loads(msg.data))
+                    except Exception as e:  # a bad command must never stop the show
+                        log.exception("command failed")
+                        res = {"ok": False, "error": str(e)}
+                    if not res.get("ok"):
+                        await sock.send_str(json.dumps({"type": "error", "error": res.get("error")}))
+        finally:
+            task.cancel()
+        return sock
+
+    async def timecode_upload(request):
+        reader = await request.multipart()
+        fields = {}
+        src = None
+        async for part in reader:
+            if part.name == "file":
+                raw = Path(part.filename or "song.wav").name
+                name = re.sub(r"[^A-Za-z0-9._-]+", "_", raw).strip("._") or "song.wav"
+                src = out_dir / name
+                with src.open("wb") as fh:
+                    while chunk := await part.read_chunk():
+                        fh.write(chunk)
+            else:
+                fields[part.name] = (await part.text()).strip()
+        if src is None:
+            return web.json_response({"error": "no file"}, status=400)
+
+        def run():
+            y, sr = load_audio(src)
+            res = timecode(
+                y, sr, engine.profile,
+                mode=fields.get("mode") or "headliner",
+                intensity=int(fields.get("intensity") or 5),
+                bpm=float(fields["bpm"]) if fields.get("bpm") else None,
+                first_downbeat=float(fields["downbeat"]) if fields.get("downbeat") else None,
+            )
+            mid = export_midi(res, engine.profile, out_dir / f"{src.stem}.cues.mid")
+            csvp = export_csv(res, engine.profile, out_dir / f"{src.stem}.cues.csv")
+            return res, mid, csvp
+        try:
+            res, mid, csvp = await asyncio.get_running_loop().run_in_executor(None, run)
+        except Exception as e:
+            log.exception("timecode failed")
+            return web.json_response({"error": f"couldn't read or analyse that file: {e}"}, status=400)
+        body = res.to_dict()
+        body["files"] = {"midi": f"/files/{mid.name}", "csv": f"/files/{csvp.name}"}
+        return web.json_response(body)
+
+    async def files(request):
+        p = out_dir / Path(request.match_info["name"]).name
+        if not p.exists():
+            raise web.HTTPNotFound()
+        return web.FileResponse(p, headers={"Content-Disposition": f'attachment; filename="{p.name}"'})
+
+    app.router.add_get("/", index)
+    app.router.add_get("/api/info", info)
+    app.router.add_get("/ws", ws)
+    app.router.add_post("/api/timecode", timecode_upload)
+    app.router.add_get("/files/{name}", files)
+    app.router.add_static("/static", WEB)
+
+    async def on_start(_):
+        await engine.start()
+
+    async def on_stop(_):
+        engine.stop()
+    app.on_startup.append(on_start)
+    app.on_shutdown.append(on_stop)
+    return app
