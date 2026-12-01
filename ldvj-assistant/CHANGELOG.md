@@ -1,5 +1,32 @@
 # What's new
 
+## v0.10.0 (sandbox)
+**Stress-tested.** A test that plays a long DJ set through the live path found and fixed:
+- **Beat grid:** held steady through breakdowns and builds, snapped onto each drop, quick to lock on, and kept on the kick when hats or rimshots are busy. Typical error is now 2 ms (95% within 10 ms), down from 145 ms at the 95th percentile.
+- **Drops:** they were being cancelled as "lone kicks" when the grid had drifted in a build. Now 8–9 of 9 land on the beat.
+- **Kicks under a rolling bassline** are recognised by their attack.
+- **Tempo:** 95 and 174 BPM no longer get mistaken for related tempos (126.8 and 116), and the tempo can't jump at a drop.
+- **Drum fills** no longer move the ONE or look like a breakdown.
+- **Crash fix:** a meter change mid-song could stop the analysis. Any error is now caught, counted and survived.
+- **Auto gain:** a line input 30 dB down now works.
+
+**Automated cue learning** (Setup tab):
+- **Auto-check every cue:** fires each cue by name, checks the rig answered, and marks ✓ works / ✗ did nothing.
+- **Auto-learn (MIDI):** sends each cue's note again and again while you click MIDI Learn in Lightkey, then moves on by itself once the lights answer.
+- How it knows: Lightkey's DMX output over **sACN** (add an sACN output in Lightkey), or Lightkey's MIDI feedback; otherwise it asks you ✓/✗.
+
+**Fill the names in for me:** paste your cue names or copied OSC addresses (or try your `.lightkeyproj`, experimental), and the assistant pairs them with its cues.
+
+**All off:** every cue off by name, all MIDI notes off, Resolume's piano clips let go. Use it whenever the rig and the assistant disagree.
+
+**Record set:** saves the audio, what the assistant heard and every correction you made, to `recordings/`. `python -m ldvj replay <folder>` plays it back and shows where you and the assistant disagreed. Send a recording over and it can be tuned on your real music.
+
+**MCP:** Claude can read the show and steer it at `http://localhost:8765/mcp`.
+
+**Timing on the page:** how late cues go out after the beat (stress test: 1.3 ms typical, 3.4 ms worst).
+
+**Update channel:** Stable or Sandbox, in the Updates window.
+
 ## v0.9.0
 - **Lightkey by name, no MIDI-learn.** The assistant drives Lightkey over OSC with each cue's name (`/live/*/cue/<Name>/activate` and `/deactivate`). Turn it on in Lightkey: Settings → External Control → Enable OSC.
 - **No more guessing toggle state.** Every switch is an explicit on or off, so it doesn't matter whether a toggle was already lit.

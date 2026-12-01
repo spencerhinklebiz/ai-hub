@@ -35,6 +35,24 @@ def _settings_path(root: Path = ROOT) -> Path:
     return root / ".update.json"
 
 
+CHANNELS = {"stable": BRANCH, "sandbox": "claude/ldvj-sandbox"}
+
+
+def set_channel(name: str, root: Path = ROOT) -> dict:
+    """stable (tested) or sandbox (new features, less tested)."""
+    branch = CHANNELS.get(name, name)
+    p = _settings_path(root)
+    data = json.loads(p.read_text()) if p.exists() else {}
+    data["branch"] = branch
+    p.write_text(json.dumps(data, indent=2))
+    return settings(root)
+
+
+def channel(root: Path = ROOT) -> str:
+    b = settings(root)["branch"]
+    return next((k for k, v in CHANNELS.items() if v == b), b)
+
+
 def settings(root: Path = ROOT) -> dict:
     p = _settings_path(root)
     data = {"repo": REPO, "branch": BRANCH}
@@ -140,7 +158,7 @@ def _in_git(root: Path) -> bool:
 # -------------------------------------------------------------------- check
 def check(root: Path = ROOT, fetch=_get) -> dict:
     cur = parse_version((root / "ldvj" / "__init__.py").read_text())
-    base = {"current": vstr(cur), "git": _in_git(root)}
+    base = {"current": vstr(cur), "git": _in_git(root), "channel": channel(root)}
     token = load_token(root)
     if not token:
         return {**base, "needs_token": True}

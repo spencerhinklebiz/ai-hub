@@ -248,6 +248,13 @@ def make_app(engine: Engine) -> web.Application:
     app.router.add_post("/api/setup/test", setup_test)
     app.router.add_post("/api/setup/save", setup_save)
     app.router.add_get("/api/resolume/layers", resolume_layers)
+    async def update_channel(request):
+        body = await request.json()
+        updater.set_channel(body.get("channel", "stable"))
+        res = await asyncio.get_running_loop().run_in_executor(None, updater.check)
+        return web.json_response(res)
+
+    app.router.add_post("/api/update/channel", update_channel)
     app.router.add_get("/api/update/check", update_check)
     app.router.add_post("/api/update/token", update_token)
     app.router.add_post("/api/update/install", update_install)

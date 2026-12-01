@@ -107,3 +107,12 @@ def test_install_downloads_the_channel(tmp_path, monkeypatch):
     res = updater.install(root, fetch=fetch)
     assert res["version"] == "0.5.0"
     assert seen == ["https://api.github.com/repos/spencerhinklebiz/ai-hub/zipball/claude/loving-wright-9msy09"]
+
+
+def test_switching_channels(tmp_path, monkeypatch):
+    root = make_install(tmp_path)
+    assert updater.channel(root) == "stable"
+    updater.set_channel("sandbox", root)
+    assert updater.settings(root)["branch"] == "claude/ldvj-sandbox" and updater.channel(root) == "sandbox"
+    updater.set_channel("stable", root)
+    assert updater.settings(root)["branch"] == "claude/loving-wright-9msy09"

@@ -35,45 +35,49 @@ SONG_LAYOUTS = [
 ]
 
 
-def build_set(minutes: float, sr: int, seed: int = 3, bpm: float = 126.0):
-    """Returns audio and a truth timeline: per bar (time, section, song) and drop times."""
+def build_set(minutes: float, sr: int, seed: int = 3, bpm: float = 126.0, blends: bool = True):
+    """Returns audio, a truth timeline (t_start, bar_len, section, song) and drop times.
+    Every third song follows a 4 s silence; the others are beatmatched 16-bar blends: the new
+    song starts (in the truth) where the blend begins, and the old one fades out under it."""
     rng = np.random.default_rng(seed)
-    out = []
-    truth = []          # (t_start, bar_len, section, song)
-    drops = []
-    t = 0.0
+    bar_len = 4 * 60 / bpm
+    audio = np.zeros(0, dtype=np.float32)
+    truth, drops, switches = [], [], []
     song = 0
-    total = minutes * 60
-    while t < total:
+    while len(audio) / sr < minutes * 60:
         layout = SONG_LAYOUTS[song % len(SONG_LAYOUTS)]
-        style = "a" if song % 2 == 0 else "b"
         y, _, info = make_track(bpm=bpm, sr=sr, offset=0.0, layout=layout, seed=int(rng.integers(1000)),
-                                key_shift=int(rng.integers(-5, 6)), style=style)
-        bar_len = 4 * 60 / bpm
+                                key_shift=int(rng.integers(-5, 6)), style="a" if song % 2 == 0 else "b")
         n_bars = sum(n for _, n in layout)
-        y = y[: int(n_bars * bar_len * sr)]
+        y = y[: int(round(n_bars * bar_len * sr))]
+        gap = song > 0 and song % 3 == 0
+        blend = blends and song > 0 and not gap
+        if gap:
+            t_sil = len(audio) / sr
+            audio = np.concatenate([audio, np.zeros(int(4 * sr), dtype=np.float32)])
+            truth.append((t_sil, 4.0, "waiting", -1))
+        if blend:
+            fade = min(int(round(16 * bar_len * sr)), len(audio), len(y))
+            start = len(audio) - fade
+            g = np.linspace(0, 1, fade, dtype=np.float32)
+            audio[start:] = audio[start:] * (1 - g) + y[:fade] * g
+            audio = np.concatenate([audio, y[fade:]])
+            t0 = start / sr
+            truth[:] = [x for x in truth if x[0] < t0]      # the old song's tail belongs to the blend
+            switches.append(t0)
+        else:
+            t0 = len(audio) / sr
+            audio = np.concatenate([audio, y])
         b = 0
         for name, n in layout:
+            sec = {"groove_fill": "groove", "hit": "breakdown", "outro": "end"}.get(name, name)
             for k in range(n):
-                sec = {"groove_fill": "groove", "hit": "breakdown", "outro": "end"}.get(name, name)
-                truth.append((t + (b + k) * bar_len, bar_len, sec, song))
+                truth.append((t0 + (b + k) * bar_len, bar_len, sec, song))
             if name == "drop":
-                drops.append(t + b * bar_len)
+                drops.append(t0 + b * bar_len)
             b += n
-        gap = song % 3 == 2
-        if gap:      # a silence between songs
-            out.append(y)
-            t += len(y) / sr
-            sil = int(4 * sr)
-            out.append(np.zeros(sil, dtype=np.float32))
-            for k in range(2):
-                truth.append((t + k * 2.0, 2.0, "waiting", -1))
-            t += sil / sr
-        else:        # a beatmatched blend: the last 16 bars overlap the next song's start
-            out.append(y)
-            t += len(y) / sr
         song += 1
-    audio = np.concatenate(out)
+    build_set.switches = switches
     return audio, truth, drops
 
 
@@ -182,6 +186,9 @@ def run(minutes=20.0, sr=44100, noise=0.0, gain=1.0, bpm=126.0, verbose=True):
         "section_accuracy": round(sec_hits / max(sec_total, 1), 3),
         "drops_true": len(drops), "drops_on_beat": caught,
         "songs_started_or_changed": sum(1 for _, e in events if e[0] in ("song_start", "song_change")),
+        "blends_in_set": len(build_set.switches),
+        "song_changes_heard_s": [round(float(e[2])) for _, e in events if e[0] == "song_change"],
+        "blend_starts_s": [round(x) for x in build_set.switches],
         "false_drop_cancels": sum(1 for _, e in events if e[0] == "drop_cancel"),
         "max_accents_held": max_accents, "actions": acts_n,
         "mem_peak_mb": round(peak / 1e6, 1),

@@ -169,6 +169,33 @@ The tests use generated dance tracks with a known grid (`ldvj/synth.py`). They c
 - **Real ports.** The virtual MIDI port, CoreMIDI controllers and Link with real peers were not tested on a Mac. Run `python -m ldvj ports` first to check them.
 - **Lightkey's side.** How Lightkey releases a cue (note-off or toggle) depends on how you set up each cue. If a cue doesn't release, add an explicit `off:` to it in the profile.
 
+## Automated cue learning (Setup tab)
+
+- **Auto-check every cue:** fires each Lightkey cue by name, watches for the rig to answer, lets go, and marks ✓ / ✗ with how many DMX channels moved.
+- **Auto-learn (MIDI):** for the MIDI route. It sends each cue's note on repeat while you control-click that cue in Lightkey → External Control → MIDI Learn, and moves to the next cue by itself once the lights answer.
+- **How it sees the rig answer:**
+  1. **sACN:** in Lightkey's DMX output settings, add an sACN output alongside your USB interface. The assistant listens on UDP 5568.
+  2. Lightkey's MIDI feedback.
+  3. Otherwise it asks you ✓/✗.
+- The show pauses while it runs.
+- **Fill the names in for me:** paste your cue names (or addresses copied with Copy OSC Address), one per line, and the assistant pairs them with its cues. Green means sure; yellow means check it. There's also an experimental option to read them from your `.lightkeyproj`.
+
+## When things go wrong
+
+- **All off** resets the rig: every cue off by name, all MIDI notes off, Resolume's piano clips let go, and the assistant forgets what it thought was up.
+- **● Record set** saves the audio (FLAC), what the assistant heard, and every correction you made, to `recordings/<date_time>/`. `python -m ldvj replay recordings/<date_time>` plays it back through the analysis and lines it up with your corrections. That's the fastest way to get the assistant tuned on your music.
+- The page shows **timing**: how late cues go out after the beat.
+
+## Claude (MCP)
+
+Add `http://localhost:8765/mcp` as an MCP server or custom connector. The tools:
+- `get_status`
+- `call_drop`, `drop_now`, `build_now`
+- `fix_grid`, `steer`, `set_mode`
+- `fire_cue`, `record`
+
+It's local only, unless you start the assistant with `--host 0.0.0.0`.
+
 ## Updating
 
 Click **Check for updates** at the top of the page. It's also checked a few seconds after the app starts, and the button turns green when a new version is ready. The window shows what's new. **Install update** downloads it, keeps your `profiles/my-rig.yaml`, `.venv` and settings, installs any new requirements, and restarts the app.
@@ -181,4 +208,4 @@ Click **Check for updates** at the top of the page. It's also checked a few seco
 
 Your own settings go in `profiles/my-rig.yaml` (copy `profiles/default.yaml` and rename the copy). The assistant uses it automatically, and updates never touch it.
 
-If the app is running from a git checkout instead of the ZIP, the update runs `git pull`. Updates come from the `claude/loving-wright-9msy09` branch; to use another branch, put `{"branch": "main"}` in `.update.json` next to this README.
+Pick the **channel** in the Updates window: **Stable** (tested) or **Sandbox** (newest features, less tested). If the app is running from a git checkout instead of the ZIP, the update runs `git pull`. Updates come from the `claude/loving-wright-9msy09` branch; to use another branch, put `{"branch": "main"}` in `.update.json` next to this README.

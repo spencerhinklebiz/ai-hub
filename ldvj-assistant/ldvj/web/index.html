@@ -87,6 +87,8 @@
 <div id="upd" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:10;display:flex;align-items:flex-start;justify-content:center;padding-top:80px">
   <section class="card" style="width:560px;max-width:92vw">
     <h2>Updates</h2>
+    <div class="row"><label>Channel</label><select id="upd-channel"><option value="stable">Stable (tested)</option>
+      <option value="sandbox">Sandbox (newest features, less tested)</option></select></div>
     <div id="upd-body" class="muted">Checking…</div>
     <div id="upd-token" class="hidden">
       <p class="muted">Your app lives in a private GitHub repo, so it needs a read-only key to look for updates. You only do this once; it's kept in your Mac's Keychain.</p>
@@ -642,6 +644,7 @@ const md = t => esc(t).replace(/^## (.*)$/gm, '<b>$1</b>').replace(/\*\*(.+?)\*\
   .replace(/^- (.*)$/gm, '• $1').replace(/\n/g, '<br>');
 function showUpdate(r) {
   const body = $('#upd-body');
+  if (r.channel) $('#upd-channel').value = r.channel;
   $('#upd-token').classList.toggle('hidden', !r.needs_token);
   $('#upd-install').classList.add('hidden');
   if (r.needs_token) { body.innerHTML = `You have v${r.current}.`; return; }
@@ -660,6 +663,11 @@ async function checkUpdates(open) {
 }
 $('#rec-btn').onclick = () => send({cmd: 'record'});
 $('#upd-btn').onclick = () => checkUpdates(true);
+$('#upd-channel').onchange = async e => {
+  $('#upd-body').textContent = 'Checking…';
+  showUpdate(await (await fetch('/api/update/channel', {method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({channel: e.target.value})})).json());
+};
 $('#upd-close').onclick = () => $('#upd').classList.add('hidden');
 $('#upd-save').onclick = async () => {
   const r = await (await fetch('/api/update/token', {method: 'POST', headers: {'Content-Type': 'application/json'},
