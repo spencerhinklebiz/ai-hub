@@ -35,6 +35,18 @@ class BeatPos:
         return f"{self.phrase + 1}.{self.bar_in_phrase + 1}.{self.beat_in_bar + 1}"
 
 
+def countdown(beats_left: int, beats_per_bar: int = 4) -> str:
+    """Bars.beats to go, counting down the way you'd call it: 3.4 3.3 3.2 3.1 2.4 ... 1.1.
+
+    With 4 beats left in 4/4 it reads 1.4; on the last beat before the drop, 1.1.
+    """
+    if beats_left <= 0:
+        return "0"
+    bars = (beats_left - 1) // beats_per_bar + 1
+    beat = (beats_left - 1) % beats_per_bar + 1
+    return f"{bars}.{beat}"
+
+
 class BeatClock:
     def __init__(self, bpm: float = 128.0, anchor: float = 0.0,
                  beats_per_bar: int = 4, phrase_bars: int = 8):
@@ -47,6 +59,7 @@ class BeatClock:
         self.downbeat_locked = False         # True once a person corrected it
         self.phrase_locked = False
         self.tempo_locked = False            # True when the tempo came from a person or Link
+        self.meter_locked = False            # True when a person set 3/4 or 4/4
         self._taps: list[float] = []
 
     # ---- time <-> beats -------------------------------------------------
@@ -125,6 +138,13 @@ class BeatClock:
         self.phrase_offset = bar % self.phrase_bars
         self.phrase_locked = True
         return b
+
+    def set_meter(self, beats_per_bar: int, lock: bool = True) -> None:
+        """3/4 or 4/4 (12/8 counts as 4/4). Keeps the current ONE where it is."""
+        self.beats_per_bar = int(beats_per_bar)
+        self.downbeat_offset %= self.beats_per_bar
+        if lock:
+            self.meter_locked = True
 
     def shift_downbeat(self, beats: int) -> None:
         self.downbeat_offset = (self.downbeat_offset + beats) % self.beats_per_bar

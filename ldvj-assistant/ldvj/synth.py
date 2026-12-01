@@ -1,23 +1,30 @@
-"""Synthetic dance tracks with a known beat grid, for tests and the demo mode."""
+"""Synthetic dance tracks with a known beat grid, for tests and the demo mode.
+
+Sections: intro (no kick: chords, shaker, claps), groove, breakdown, build, drop.
+meter=3 makes a 3/4 track (kick on the ONE, stabs on 2 and 3).
+"""
 from __future__ import annotations
 
 import numpy as np
 
+CHORDS = [(220.0, 277.2, 329.6), (196.0, 246.9, 293.7), (174.6, 220.0, 261.6), (196.0, 246.9, 329.6)]
+
 
 def make_track(bpm: float = 128.0, sr: int = 44100, offset: float = 0.37,
                layout=(("groove", 16), ("breakdown", 8), ("build", 8),
-                       ("drop", 16), ("groove", 8)), seed: int = 1):
+                       ("drop", 16), ("groove", 8)), seed: int = 1, meter: int = 4):
     """Returns (samples, sr, info). info has beat times and section starts."""
     rng = np.random.default_rng(seed)
     period = 60.0 / bpm
+    bar_len = meter * period
     total_bars = sum(n for _, n in layout)
-    dur = offset + total_bars * 4 * period + 1.0
+    dur = offset + total_bars * bar_len + 1.0
     n = int(dur * sr)
     y = np.zeros(n, dtype=np.float32)
 
     def add(sig, t, gain=1.0):
         i = int(t * sr)
-        if i >= n:
+        if i >= n or i < 0:
             return
         j = min(n, i + len(sig))
         y[i:j] += gain * sig[: j - i]
@@ -30,34 +37,61 @@ def make_track(bpm: float = 128.0, sr: int = 44100, offset: float = 0.37,
     ts = np.arange(int(0.12 * sr)) / sr
     snare = (rng.standard_normal(len(ts)) * np.exp(-ts * 30) * 0.6
              + np.sin(2 * np.pi * 190 * ts) * np.exp(-ts * 20) * 0.4).astype(np.float32)
+    clap = (rng.standard_normal(len(ts)) * np.exp(-ts * 40)).astype(np.float32)
+    clap = np.diff(clap, prepend=0).astype(np.float32)
     tb = np.arange(int(period / 2 * sr)) / sr
     bass = (np.sin(2 * np.pi * 55 * tb) * np.minimum(1, tb * 200) * np.exp(-tb * 4)).astype(np.float32)
-    tp = np.arange(int(4 * period * sr)) / sr
-    pad = (0.08 * (np.sin(2 * np.pi * 220 * tp) + np.sin(2 * np.pi * 277 * tp)
-                   + np.sin(2 * np.pi * 330 * tp))).astype(np.float32)
+    tp = np.arange(int(bar_len * sr)) / sr
+    env_p = np.minimum(1, tp * 30) * np.exp(-tp * 0.4)
+
+    def pad(chord):
+        return (0.08 * env_p * sum(np.sin(2 * np.pi * f * tp) for f in chord)).astype(np.float32)
+    pads = [pad(c) for c in CHORDS]
+    tst = np.arange(int(0.15 * sr)) / sr
+
+    def stab(chord):
+        return (0.12 * np.exp(-tst * 25) * sum(np.sin(2 * np.pi * 2 * f * tst) for f in chord)).astype(np.float32)
+    stabs = [stab(c) for c in CHORDS]
 
     beat_times = []
     section_starts = []
     bar = 0
     for name, bars in layout:
-        section_starts.append((bar, name, offset + bar * 4 * period))
+        section_starts.append((bar, name, offset + bar * bar_len))
         for b in range(bars):
-            t_bar = offset + (bar + b) * 4 * period
-            if name in ("breakdown", "build"):
-                add(pad, t_bar, 0.6)
-            for beat in range(4):
+            t_bar = offset + (bar + b) * bar_len
+            chord = (bar + b) % len(CHORDS)
+            if name in ("intro", "breakdown", "build"):
+                add(pads[chord], t_bar, 0.6)
+            for beat in range(meter):
                 t = t_bar + beat * period
                 beat_times.append(t)
+                if name == "intro":
+                    add(hat, t + period / 2, 0.12)
+                    add(hat, t, 0.06)
+                    if meter == 4 and beat in (1, 3):
+                        add(clap, t, 0.25)
+                    if meter == 3 and beat in (1, 2):
+                        add(stabs[chord], t, 0.5)
                 if name in ("groove", "drop"):
-                    add(kick, t, 0.9 if name == "groove" else 1.1)
+                    g = 0.9 if name == "groove" else 1.1
+                    if meter == 4 or beat == 0:
+                        add(kick, t, g)
                     add(hat, t + period / 2, 0.25)
-                    add(bass, t + period / 2, 0.5 if name == "groove" else 0.6)
-                    if beat in (1, 3):
-                        add(snare, t, 0.35)
+                    if meter == 4:
+                        add(bass, t + period / 2, 0.5 if name == "groove" else 0.6)
+                        if beat in (1, 3):
+                            add(snare, t, 0.35)
+                    else:
+                        if beat == 0:
+                            add(bass, t, 0.5)
+                        else:
+                            add(stabs[chord], t, 0.6)
                     if beat == 0:
                         add(hat, t, 0.3)   # crash-ish accent on the ONE
+                        add(stabs[chord], t, 0.3)
                 if name == "build":
-                    prog = (b * 4 + beat) / (bars * 4)
+                    prog = (b * meter + beat) / (bars * meter)
                     hits = 1 if prog < 0.25 else 2 if prog < 0.5 else 4 if prog < 0.75 else 8
                     for h in range(hits):
                         add(snare, t + h * period / hits, 0.08 + 0.17 * prog)
@@ -67,4 +101,4 @@ def make_track(bpm: float = 128.0, sr: int = 44100, offset: float = 0.37,
         bar += bars
     y /= max(1e-6, float(np.abs(y).max())) * 1.1
     return y, sr, {"bpm": bpm, "offset": offset, "beat_times": beat_times,
-                   "sections": section_starts}
+                   "sections": section_starts, "meter": meter}
