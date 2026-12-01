@@ -136,10 +136,14 @@ The tests use generated dance tracks with a known grid (`ldvj/synth.py`). They c
 
 ## Updating
 
-Your own settings go in `profiles/my-rig.yaml`. To make it, copy `profiles/default.yaml` and rename the copy. The assistant uses `my-rig.yaml` automatically when it's there, and updates never include that file, so they can't overwrite your edits.
+Click **Check for updates** at the top of the page. It's also checked a few seconds after the app starts, and the button turns green when a new version is ready. The window shows what's new. **Install update** downloads it, keeps your `profiles/my-rig.yaml`, `.venv` and settings, installs any new requirements, and restarts the app.
 
-To update:
-1. Unzip the new `ldvj-assistant.zip`.
-2. Copy `profiles/my-rig.yaml` from your old folder into the new folder's `profiles` folder.
-3. Optional: also copy the hidden `.venv` folder (press Cmd+Shift+. in Finder to show it). That skips the setup on the first launch.
-4. Delete the old folder.
+**One-time setup.** The code lives in a private GitHub repo, so the app needs a read-only key:
+1. On github.com, go to your picture → **Settings** → **Developer settings** → **Personal access tokens** → **Fine-grained tokens** → **Generate new token**.
+2. Under **Repository access**, choose **Only select repositories** → **ai-hub**.
+3. Under **Permissions** → **Repository**, set **Contents** to **Read-only**. Generate the token.
+4. Paste it into the Updates window. It's stored in your Mac's Keychain.
+
+Your own settings go in `profiles/my-rig.yaml` (copy `profiles/default.yaml` and rename the copy). The assistant uses it automatically, and updates never touch it.
+
+If the app is running from a git checkout instead of the ZIP, the update runs `git pull`. Updates come from the `claude/loving-wright-9msy09` branch; to use another branch, put `{"branch": "main"}` in `.update.json` next to this README.
