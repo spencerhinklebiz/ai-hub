@@ -262,3 +262,35 @@ def test_all_off_resets_the_rig(profile):
     assert any(x.startswith("MIDI cc ch2 #123") for x in sent)              # all notes off
     assert not e.director.active
     assert osc_to_command("/ldvj/all_off", []) == {"cmd": "all_off"}
+
+
+def test_matching_pasted_names_to_cues(profile):
+    from ldvj.connect import match_names
+    rows = [{"id": c.id, "name": c.name, "group": c.group, "lightkey": (c.lightkey or {}).get("cue")}
+            for c in profile.cues if c.group.startswith("lk_")]
+    pasted = ["STAGE - Party Mode", "Stage base fade", "Washes PARTY", "/live/Main/cue/Movers_Party/activate",
+              "Colour RED", "Blinders Party!!", "All Blackout", "Totally unrelated thing"]
+    m = match_names(rows, pasted)
+    assert m["stage_party"]["name"] == "STAGE - Party Mode"
+    assert m["stage_base"]["name"] == "Stage base fade"
+    assert m["wash_party"]["name"] == "Washes PARTY"
+    assert m["mover_party"]["name"] == "/live/Main/cue/Movers_Party/activate"
+    assert m["col_red"]["name"] == "Colour RED"
+    assert m["blind_party"]["name"] == "Blinders Party!!"
+    assert m["lk_blackout"]["name"] == "All Blackout"
+    assert "Totally unrelated thing" not in {v["name"] for v in m.values()}
+    assert len({v["name"] for v in m.values()}) == len(m)            # one name per cue
+
+
+def test_reading_names_out_of_a_keyed_archive():
+    import plistlib
+
+    from ldvj.connect import names_from_lightkey_project
+    archive = {"$archiver": "NSKeyedArchiver", "$version": 100000, "$top": {"root": plistlib.UID(1)},
+               "$objects": ["$null", {"$class": plistlib.UID(4), "name": plistlib.UID(2)}, "Stage Party",
+                            "Washes Base", {"$classname": "LXCue", "$classes": ["LXCue", "NSObject"]},
+                            "NSMutableArray", "6F9619FF-8B86-D011-B42D-00CF4FC964FF", "/Users/x/Show.lightkeyproj",
+                            "Blinders: hit"]}
+    names = names_from_lightkey_project(plistlib.dumps(archive, fmt=plistlib.FMT_BINARY))
+    assert names == ["Stage Party", "Washes Base", "Blinders: hit"]
+    assert names_from_lightkey_project(b"not a plist") == []

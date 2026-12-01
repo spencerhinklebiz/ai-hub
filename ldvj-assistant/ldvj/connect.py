@@ -225,3 +225,78 @@ def resolume_cues_from_layers(layers: list[dict], bg_layer: int | None, top: dic
                 cue["hold_beats"] = hold
             cues.append(cue)
     return cues
+
+
+# ------------------------------------------------------ matching cue names
+import difflib  # noqa: E402
+import re  # noqa: E402
+
+_SYN = {"colour": "color", "baseline": "base", "base": "base", "party": "party", "movement": "move",
+        "movers": "mover", "washes": "wash", "floods": "flood", "blinders": "blinder", "strike": "hit"}
+
+
+def _tokens(text: str) -> list[str]:
+    words = re.findall(r"[a-z0-9]+", text.lower().replace("_", " "))
+    return [_SYN.get(w, w.rstrip("s") if len(w) > 3 else w) for w in words]
+
+
+def match_names(cues: list[dict], candidates: list[str]) -> dict[str, dict]:
+    """Pair the assistant's Lightkey cues with names from your show (pasted, or read from the
+    project). cues: [{id, name, group, lightkey}]. Returns {cue id: {"name", "score"}} for the
+    best one-to-one pairs. Groups help: a 'Stage' cue prefers names with 'stage' in them."""
+    cand = []
+    for c in candidates:
+        c = c.strip()
+        if not c:
+            continue
+        p = None
+        if c.startswith("/"):
+            from .outputs import parse_lightkey_address
+            p = parse_lightkey_address(c)
+        cand.append({"raw": c, "name": (p or {}).get("cue") or (p or {}).get("palette") or c})
+    scores = []
+    for q in cues:
+        target = " ".join([q.get("lightkey") or "", q["name"], q["group"].replace("lk_", "")])
+        tq = set(_tokens(target))
+        for j, c in enumerate(cand):
+            tc = set(_tokens(c["name"]))
+            if not tc:
+                continue
+            overlap = len(tq & tc) / len(tc)
+            ratio = difflib.SequenceMatcher(None, " ".join(sorted(tq)), " ".join(sorted(tc))).ratio()
+            exact = 1.0 if (q.get("lightkey") or "").lower() == c["name"].lower() else 0.0
+            scores.append((max(exact, 0.65 * overlap + 0.35 * ratio), q["id"], j))
+    scores.sort(reverse=True)
+    out, used_q, used_c = {}, set(), set()
+    for sc, qid, j in scores:
+        if qid in used_q or j in used_c or sc < 0.45:
+            continue
+        used_q.add(qid)
+        used_c.add(j)
+        out[qid] = {"name": cand[j]["raw"], "score": round(sc, 2)}
+    return out
+
+
+def names_from_lightkey_project(data: bytes) -> list[str]:
+    """Best-effort: candidate cue names from a .lightkeyproj file (an NSKeyedArchiver plist).
+    Lightkey doesn't document the format, so this returns the human-looking strings in it for
+    you (and the matcher) to choose from; nothing is assumed about where cues live."""
+    import plistlib
+    try:
+        root = plistlib.loads(data)
+    except Exception:
+        return []
+    objs = root.get("$objects") if isinstance(root, dict) else None
+    strings = [o for o in (objs or []) if isinstance(o, str)]
+    keep, seen = [], set()
+    for s in strings:
+        t = s.strip()
+        if not (1 < len(t) <= 40) or t in seen:
+            continue
+        if t.startswith(("NS", "LX", "$", "/", "file:")) or re.fullmatch(r"[0-9A-F-]{16,}", t):
+            continue
+        if not re.search(r"[A-Za-z]", t) or "." in t and " " not in t:
+            continue
+        seen.add(t)
+        keep.append(t)
+    return keep

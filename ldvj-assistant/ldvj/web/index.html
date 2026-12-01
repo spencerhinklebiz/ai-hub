@@ -252,6 +252,14 @@
       <span id="learn-msg" class="muted"></span>
     </div>
     <div class="muted" style="margin:4px 0 8px">Best with Lightkey's DMX going out over <b>sACN</b> too (Lightkey's DMX output settings → add sACN): then the assistant sees each cue change the lights and needs nobody watching.</div>
+    <details style="margin:6px 0 10px"><summary class="muted" style="cursor:pointer">Fill the names in for me: paste your cue list, or read your Lightkey project</summary>
+      <div class="row"><textarea id="match-text" rows="5" style="flex:1;background:#1d2029;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:8px"
+        placeholder="One per line: cue names as they are in Lightkey, or addresses copied with External Control → Copy OSC Address"></textarea></div>
+      <div class="row"><button class="b" id="match-go">Match these to the cues</button>
+        <label class="muted">or your project file (experimental): <input type="file" id="match-file" accept=".lightkeyproj"></label>
+        <span class="muted" id="match-msg"></span></div>
+      <datalist id="lk-names"></datalist>
+    </details>
     <div class="row">
       <button class="b" id="setup-walk">Test all, one by one</button>
       <button class="b primary" id="setup-save" style="font-size:15px;padding:10px 16px">Save to my-rig.yaml</button>
@@ -573,6 +581,27 @@ $('#res-read').onclick = async () => {
   $('#rp-top').onchange = fillTop; $('#rp-bg').onchange = fillTop; fillTop();
   window.resPick = () => ({bg_layer: +$('#rp-bg').value || null, top_layer: +$('#rp-top').value || null,
     top: {blinder: +$('#rp-blinder').value || null, strobe: +$('#rp-strobe').value || null, blackout: +$('#rp-blackout').value || null}});
+};
+
+// ---------------- matching names
+function applyMatches(j) {
+  $('#lk-names').innerHTML = (j.names || []).map(n => `<option value="${esc(n)}">`).join('');
+  document.querySelectorAll('[data-lk]').forEach(i => i.setAttribute('list', 'lk-names'));
+  let n = 0;
+  for (const [id, m] of Object.entries(j.matches || {})) {
+    const input = document.querySelector(`[data-lk="${id}"]`); if (!input) continue;
+    input.value = m.name; n++;
+    input.style.borderColor = m.score >= 0.75 ? 'var(--ok)' : 'var(--warm)';
+    input.title = `matched (${Math.round(m.score * 100)}% sure)`;
+  }
+  $('#match-msg').textContent = `${j.found} names ${j.source === 'project' ? 'found in the project' : 'pasted'}; ${n} cues filled in ` +
+    '(green = sure, yellow = check it). Every field also suggests these names as you type. Then Auto-check, then Save.';
+}
+$('#match-go').onclick = async () => applyMatches(await (await fetch('/api/setup/match', {method: 'POST',
+  headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text: $('#match-text').value})})).json());
+$('#match-file').onchange = async e => {
+  const fd = new FormData(); fd.append('file', e.target.files[0]);
+  applyMatches(await (await fetch('/api/setup/match', {method: 'POST', body: fd})).json());
 };
 
 // ---------------- automated learning

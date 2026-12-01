@@ -11,8 +11,9 @@ from pathlib import Path
 from aiohttp import WSMsgType, web
 
 from . import updater
-from .connect import resolume_cues_from_layers, save_assignments
+from .connect import match_names, names_from_lightkey_project, resolume_cues_from_layers, save_assignments
 from .engine import Engine
+from .mcp import add_mcp
 from .outputs import lightkey_address, parse_lightkey_address
 from .timecoder import export_csv, export_midi, load_audio, timecode
 
@@ -223,6 +224,26 @@ def make_app(engine: Engine) -> web.Application:
     app.router.add_post("/api/learn/answer", learn_answer)
     app.router.add_post("/api/learn/stop", learn_stop)
     app.router.add_get("/api/learn/status", learn_status)
+    async def setup_match(request):
+        """Paste names / OSC addresses, or upload a .lightkeyproj: pair them with our cues."""
+        if request.content_type.startswith("multipart/"):
+            reader = await request.multipart()
+            data = b""
+            async for part in reader:
+                if part.name == "file":
+                    data = await part.read(decode=False)
+            names = names_from_lightkey_project(data)
+            source = "project"
+        else:
+            body = await request.json()
+            names = [x for x in (body.get("text") or "").splitlines() if x.strip()]
+            source = "pasted"
+        rows = _setup_rows()
+        return web.json_response({"source": source, "found": len(names), "names": names[:500],
+                                  "matches": match_names(rows, names)})
+
+    add_mcp(app, engine)
+    app.router.add_post("/api/setup/match", setup_match)
     app.router.add_get("/api/setup", setup_get)
     app.router.add_post("/api/setup/test", setup_test)
     app.router.add_post("/api/setup/save", setup_save)
