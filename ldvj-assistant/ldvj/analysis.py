@@ -246,6 +246,7 @@ class StructureTracker:
         self._early_bar = None
         self._drop_watch = None                       # (drop beat, section before it) until confirmed
         self.anchored = False                         # phrase/ONE set from the song start or a drop
+        self.fresh_grid_per_song = True               # live: a new song (after silence) clears corrections
         self.auto_downbeat = True
         self.auto_phrase = True
         if meter in (3, 4):
@@ -292,6 +293,10 @@ class StructureTracker:
                 self._loud_run = []
             if self._loud_run and self._loud_run[-1] - self._loud_run[0] >= 0.25:
                 self._reset_song()
+                # your ONE/phrase corrections belonged to the last song: this one gets counted fresh
+                # (corrections hold through DJ blends, which stay on the phrase; nudges always stay)
+                if self.fresh_grid_per_song:
+                    self.clock.downbeat_locked = self.clock.phrase_locked = False
                 s.song_active = True
                 s.song_start_t = self._loud_run[0]
                 self._loud_run = []
@@ -863,6 +868,7 @@ def analyze_track(samples: np.ndarray, sr: int, center_bpm: float = 128.0,
     if first_downbeat is not None:
         clock.mark_phrase(first_downbeat)
     st = StructureTracker(clock, meter)
+    st.fresh_grid_per_song = False          # a phrase start you typed in holds for the whole file
     for f in frames:
         for e in st.on_frame(f):
             if e[0] == "song_start":
@@ -870,6 +876,7 @@ def analyze_track(samples: np.ndarray, sr: int, center_bpm: float = 128.0,
     # second pass with the meter/downbeat/phrase it settled on, so early bars are labelled right
     clock.downbeat_locked = clock.phrase_locked = clock.meter_locked = True
     st = StructureTracker(clock, clock.beats_per_bar)
+    st.fresh_grid_per_song = False
     events = []
     for f in frames:
         events += st.on_frame(f)

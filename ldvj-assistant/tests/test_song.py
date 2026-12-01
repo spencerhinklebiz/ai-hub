@@ -92,3 +92,25 @@ def test_source_choice_is_remembered(profile, tmp_path, monkeypatch):
     assert eng_mod.load_settings() == {"audio_device": 3, "audio_channels": [3, 4]}
     e2 = eng_mod.Engine(profile, dry_run=True)
     assert (e2.audio_device, e2.audio_channels) == (3, [3, 4])
+
+
+def test_corrections_hold_for_the_song_and_clear_for_the_next(profile):
+    from ldvj.analysis import LiveAnalyzer
+    y, sr, info = make_track(offset=0.37, layout=(("groove", 24), ("silence", 4), ("groove", 24)))
+    clock = BeatClock(128, anchor=0.0)
+    la = LiveAnalyzer(sr, clock)
+    half = int((0.37 + 12 * 4 * P) * sr)
+    for i in range(0, half, 512):
+        la.feed(y[i:i + 512], i / sr)
+    # a person says the phrase starts 2 bars later than it thinks, during song 1
+    t = 0.37 + 12 * 4 * P + 0.01
+    clock.mark_phrase(t + 2 * 4 * P)
+    off = clock.phrase_offset
+    for i in range(half, int((0.37 + 22 * 4 * P) * sr), 512):
+        la.feed(y[i:i + 512], i / sr)
+    assert clock.phrase_offset == off and clock.phrase_locked        # held for the rest of the song
+    for i in range(int((0.37 + 22 * 4 * P) * sr), len(y), 512):
+        la.feed(y[i:i + 512], i / sr)
+    song2 = 0.37 + 28 * 4 * P
+    pos = clock.position(round(clock.beat_at(song2 + 8 * 4 * P)))
+    assert (pos.bar_in_phrase, pos.beat_in_bar) == (0, 0)             # song 2 counted from its own start

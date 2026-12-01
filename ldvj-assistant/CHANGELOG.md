@@ -1,5 +1,8 @@
 # What's new
 
+## v0.6.1
+- Your ONE and phrase corrections hold for the rest of the song, through DJ blends too, since those stay on the phrase. When a new song starts after silence, it's counted fresh from its own start. Grid nudges always stay.
+
 ## v0.6.0
 - **Spots new songs in a DJ blend.** Each song gets a fingerprint: its harmony (and key), its rhythm (where the kick and the percussion hit, in 16ths) and its overall sound. When the music moves away from that fingerprint and stays away, a new song is playing. It's counted from the phrase where the DJ brought it in, and it gets its own look at the next phrase top. Breakdowns, builds and drops don't count: only groove bars are compared.
 - The page shows the song number and its key (e.g. `song 3 · A min`), and "sounds different" while a blend is under way.
