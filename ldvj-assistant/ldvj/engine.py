@@ -9,7 +9,7 @@ import threading
 import time
 
 from .analysis import LiveAnalyzer
-from .clock import BeatClock
+from .clock import BeatClock, countdown
 from .director import Act, Director, Settings
 from .link import LinkSync
 from .outputs import MidiWatcher, Router, list_midi_ports
@@ -21,7 +21,7 @@ log = logging.getLogger("ldvj.engine")
 class Engine:
     def __init__(self, profile: Profile, mode: str = "headliner", dry_run: bool = False,
                  link_mode: str = "off", set_minutes: float = 60.0, center_bpm: float = 128.0,
-                 audio_device=None, demo: str | None = None):
+                 audio_device=None, demo: str | None = None, meter: str | int | None = None):
         self.profile = profile
         self.lock = threading.RLock()
         self.clock = BeatClock(bpm=center_bpm, anchor=time.monotonic(), phrase_bars=profile.phrase_bars)
@@ -29,6 +29,10 @@ class Engine:
         self.router = Router(profile, dry_run=dry_run)
         self.link = LinkSync(link_mode)
         self.center_bpm = center_bpm
+        m = meter if meter is not None else profile.raw.get("meter", "auto")
+        self.meter = int(m) if str(m) in ("3", "4") else "auto"
+        if self.meter != "auto":
+            self.clock.set_meter(self.meter)
         self.audio_device = audio_device if audio_device is not None else profile.inputs.get("audio_device")
         self.demo = demo
         self.analyzer: LiveAnalyzer | None = None
@@ -80,7 +84,7 @@ class Engine:
             info = sd.query_devices(dev, "input")
             sr = int(info["default_samplerate"])
             ch = min(2, int(info["max_input_channels"])) or 1
-            self.analyzer = LiveAnalyzer(sr, self.clock, self.center_bpm)
+            self.analyzer = LiveAnalyzer(sr, self.clock, self.center_bpm, self.meter)
 
             def cb(indata, frames, tinfo, status):
                 t0 = time.monotonic() - frames / sr
@@ -104,7 +108,7 @@ class Engine:
             y, sr, _ = make_track(layout=(("groove", 16), ("breakdown", 8), ("build", 8), ("drop", 16),
                                           ("groove", 8), ("breakdown", 8), ("build", 16), ("drop", 16)))
             name = "synthetic track"
-        self.analyzer = LiveAnalyzer(sr, self.clock, self.center_bpm)
+        self.analyzer = LiveAnalyzer(sr, self.clock, self.center_bpm, self.meter)
         self.audio_status = f"demo: playing {name} into the analyzer (no sound out)"
 
         def feeder():
@@ -122,7 +126,7 @@ class Engine:
                     i = 0
                     start = time.monotonic()
                     with self.lock:
-                        self.analyzer = LiveAnalyzer(sr, self.clock, self.center_bpm)
+                        self.analyzer = LiveAnalyzer(sr, self.clock, self.center_bpm, self.meter)
         t = threading.Thread(target=feeder, daemon=True)
         t.start()
         self._threads.append(t)
@@ -232,12 +236,39 @@ class Engine:
                 if self.link.mode == "follow":
                     self.link.shift = (self.clock.downbeat_offset - self.link.base_offset) % 4
                 self._note("phrase start set by hand")
-            elif cmd == "shift_beat":
-                self.clock.shift_downbeat(int(c.get("n", 1)))
+            elif cmd in ("shift_beat", "one_earlier", "one_later"):
+                # "the ONE is really a beat later/earlier": too late to tap it, too close to the drop to wait
+                n = -1 if cmd == "one_earlier" else 1 if cmd == "one_later" else int(c.get("n", 1))
+                self.clock.shift_downbeat(n)
+                if self.link.mode == "follow":
+                    self.link.shift = (self.clock.downbeat_offset - self.link.base_offset) % self.clock.beats_per_bar
+                d.shift_targets(n)
+                st = self._struct()
+                if st.drop_expected_beat is not None:
+                    st.drop_expected_beat += n
+                self._note(f"ONE moved {'later' if n > 0 else 'earlier'} by {abs(n)} beat{'s' if abs(n) != 1 else ''}")
+            elif cmd == "half_beat":
+                # locked to the offbeat: slide the whole grid half a beat
+                self.clock.nudge(self.clock.period / 2)
+                self.clock.tempo_locked = True
+                self._note("grid moved half a beat")
+            elif cmd == "meter":
+                m = c.get("value", "auto")
+                if m in (3, 4, "3", "4"):
+                    self.clock.set_meter(int(m))
+                    self._note(f"meter set to {int(m)}/4")
+                else:
+                    self.clock.meter_locked = False
+                if self.analyzer:
+                    self.analyzer.structure.meter_mode = "auto" if m not in (3, 4, "3", "4") else int(m)
+                if self.link.link is not None:
+                    self.link.link.quantum = self.clock.beats_per_bar
+                    self.link.quantum = self.clock.beats_per_bar
             elif cmd == "shift_bar":
                 self.clock.shift_phrase(int(c.get("n", 1)))
             elif cmd == "auto_grid":
                 self.clock.downbeat_locked = self.clock.phrase_locked = self.clock.tempo_locked = False
+                self.clock.meter_locked = False
             elif cmd == "nudge_ms":
                 self.clock.nudge(float(c.get("ms", 0)) / 1000.0)
             elif cmd == "tap":
@@ -317,12 +348,15 @@ class Engine:
             drop = None
             if drop_beat is not None and drop_beat >= pos.beat:
                 drop = {"beats": drop_beat - pos.beat, "label": self.clock.position(drop_beat).label(),
+                        "countdown": countdown(drop_beat - pos.beat, self.clock.beats_per_bar),
                         "confidence": round(conf, 2), "size": d.drop_size(now, st),
                         "requested": d.steer.drop_beat is not None}
             a = self.analyzer
             return {
                 "bpm": round(self.clock.bpm, 2),
+                "meter": self.clock.beats_per_bar, "meter_locked": self.clock.meter_locked,
                 "pos": {"label": pos.label(), "beat_in_bar": pos.beat_in_bar,
+                        "beats_per_bar": self.clock.beats_per_bar,
                         "bar_in_phrase": pos.bar_in_phrase, "phrase_bars": self.clock.phrase_bars,
                         "frac": round(frac, 3)},
                 "grid": {"downbeat_locked": self.clock.downbeat_locked, "phrase_locked": self.clock.phrase_locked,

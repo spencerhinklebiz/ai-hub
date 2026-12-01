@@ -12,6 +12,7 @@
 
 name: Default rig (Lightkey + Resolume)
 phrase_bars: 8
+meter: auto                       # auto, 4 (also use for 12/8) or 3
 
 outputs:
   midi_out: "LDVJ Assistant"      # created as a virtual port (macOS); or the name of an existing port, e.g. "IAC Driver Bus 1"
@@ -27,6 +28,8 @@ inputs:
 # Hardware buttons for the assistant itself (notes on channel 16 by default)
 controls:
   downbeat:      {note: 0,  ch: 16}   # "this is the ONE"
+  one_earlier:   {note: 9,  ch: 16}   # the ONE is really a beat earlier (no need to wait for it)
+  one_later:     {note: 10, ch: 16}   # the ONE is really a beat later
   phrase:        {note: 1,  ch: 16}   # "this is the top of a phrase"
   tap:           {note: 2,  ch: 16}
   drop_next:     {note: 3,  ch: 16}   # drop at the next phrase
@@ -38,8 +41,8 @@ controls:
 
 cues:
   # ---------------- Lights (Lightkey, MIDI ch 1) ----------------
-  - {id: wash_warm,   name: Ambient wash,        group: lights, energy: 1, zone: core, tags: [breakdown, ambient], on: [{midi: {note: 36, ch: 1}}]}
-  - {id: color_fade,  name: Slow colour fade,    group: lights, energy: 2, zone: core, tags: [groove, breakdown],  on: [{midi: {note: 37, ch: 1}}]}
+  - {id: wash_warm,   name: Ambient wash,        group: lights, energy: 1, zone: core, tags: [intro, breakdown, ambient], on: [{midi: {note: 36, ch: 1}}]}
+  - {id: color_fade,  name: Slow colour fade,    group: lights, energy: 2, zone: core, tags: [intro, groove, breakdown], on: [{midi: {note: 37, ch: 1}}]}
   - {id: groove_chase,name: Groove chase,        group: lights, energy: 3, zone: core, tags: [groove],             on: [{midi: {note: 38, ch: 1}}]}
   - {id: mover_pulse, name: Mover pulse,         group: lights, energy: 3, zone: full, tags: [groove],             on: [{midi: {note: 39, ch: 1}}]}
   - {id: peak_groove, name: Peak groove,         group: lights, energy: 4, zone: full, tags: [groove],             on: [{midi: {note: 45, ch: 1}}]}
@@ -56,7 +59,7 @@ cues:
 
   # ---------------- Video (Resolume, OSC) ----------------
   # Columns: build your Resolume composition so column 1 is gentle and column 6 is the biggest.
-  - {id: vid_ambient, name: "Video: ambient (col 1)", group: video, energy: 1, zone: core, tags: [breakdown, ambient], on: [{osc: {target: resolume, address: /composition/columns/1/connect, args: [1]}}]}
+  - {id: vid_ambient, name: "Video: ambient (col 1)", group: video, energy: 1, zone: core, tags: [intro, breakdown, ambient], on: [{osc: {target: resolume, address: /composition/columns/1/connect, args: [1]}}]}
   - {id: vid_groove,  name: "Video: groove (col 2)",  group: video, energy: 2, zone: core, tags: [groove],             on: [{osc: {target: resolume, address: /composition/columns/2/connect, args: [1]}}]}
   - {id: vid_groove2, name: "Video: groove+ (col 3)", group: video, energy: 3, zone: core, tags: [groove],             on: [{osc: {target: resolume, address: /composition/columns/3/connect, args: [1]}}]}
   - {id: vid_build,   name: "Video: build (col 4)",   group: video, energy: 3, zone: core, tags: [build],              on: [{osc: {target: resolume, address: /composition/columns/4/connect, args: [1]}}]}

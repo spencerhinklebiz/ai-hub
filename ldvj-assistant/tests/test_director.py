@@ -94,7 +94,7 @@ def test_copilot_countdown(profile):
     d = Director(profile, clock, "copilot")
     d.request_drop(64, None)
     run_beats(d, clock, StructureState(section=BUILD), [61])
-    assert d.alerts == ["DROP in 3 beats"]
+    assert d.alerts == ["DROP 1.3"]
 
 
 def test_breakdown_and_hold(profile):
@@ -106,3 +106,28 @@ def test_breakdown_and_hold(profile):
     assert any(a.cue.has("breakdown") for a in acts if a.kind == "on")
     d.steer.hold = True
     assert d.on_section(BUILD, 8, clock.position(32), StructureState(section=BUILD), 0) == []
+
+
+def test_intro_starts_safe(profile):
+    from ldvj.analysis import INTRO
+    clock = BeatClock(128, anchor=0.0)
+    d = Director(profile, clock, "headliner")
+    d.start_set(-10000)
+    acts = run_beats(d, clock, StructureState(section=INTRO, energy=1.0), range(0, 64))
+    on = [a.cue for a in acts if a.kind == "on"]
+    assert on and all(c.energy <= 2 and c.has("intro") for c in on)
+
+
+def test_moving_the_one_moves_a_called_drop(profile):
+    from ldvj.engine import Engine
+    eng = Engine(profile, mode="headliner", dry_run=True)
+    eng.command({"cmd": "drop_next"})
+    before = eng.director.steer.drop_beat
+    eng.command({"cmd": "one_later"})
+    assert eng.director.steer.drop_beat == before + 1
+    eng.command({"cmd": "one_earlier"})
+    eng.command({"cmd": "one_earlier"})
+    assert eng.director.steer.drop_beat == before - 1
+    eng.command({"cmd": "meter", "value": "3"})
+    assert eng.clock.beats_per_bar == 3 and eng.state()["pos"]["beats_per_bar"] == 3
+    assert eng.state()["drop"]["countdown"].count(".") == 1

@@ -42,3 +42,12 @@ def test_opener_timecode_stays_small(profile, tmp_path):
     sf.write(wav, y, sr)
     res, _, _ = timecode_file(wav, profile, out_dir=tmp_path, mode="opener")
     assert all(a.cue.zone == "core" and a.cue.energy <= 3 for a in res.acts if a.kind == "on")
+
+
+def test_three_four_clip_has_the_right_time_signature(profile, tmp_path):
+    y, sr, _ = make_track(meter=3, layout=(("groove", 8), ("build", 8), ("drop", 8)))
+    wav = tmp_path / "waltz.wav"
+    sf.write(wav, y, sr)
+    res, mid, _ = timecode_file(wav, profile, out_dir=tmp_path)
+    ts = next(m for m in mido.MidiFile(mid).tracks[0] if m.type == "time_signature")
+    assert (res.meter, ts.numerator, ts.denominator) == (3, 3, 4)

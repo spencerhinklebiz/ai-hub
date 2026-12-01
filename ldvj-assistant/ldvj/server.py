@@ -75,6 +75,7 @@ def make_app(engine: Engine) -> web.Application:
                 intensity=int(fields.get("intensity") or 5),
                 bpm=float(fields["bpm"]) if fields.get("bpm") else None,
                 first_downbeat=float(fields["downbeat"]) if fields.get("downbeat") else None,
+                meter=int(fields["meter"]) if fields.get("meter") in ("3", "4") else "auto",
             )
             mid = export_midi(res, engine.profile, out_dir / f"{src.stem}.cues.mid")
             csvp = export_csv(res, engine.profile, out_dir / f"{src.stem}.cues.csv")

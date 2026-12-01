@@ -35,3 +35,39 @@ def test_phrase_override_from_a_person():
     a = analyze_track(y, sr, first_downbeat=when)
     pos = a.clock.position(round(a.clock.beat_at(when)))
     assert (pos.beat_in_bar, pos.bar_in_phrase) == (0, 0)
+
+
+def test_intro_without_a_kick():
+    y, sr, _ = make_track(offset=0.37, layout=(("intro", 16), ("build", 8), ("drop", 16), ("breakdown", 8)))
+    a = analyze_track(y, sr)
+    assert abs(a.bpm - 128) < 0.2
+    b = a.clock.beat_at(0.37)
+    assert abs(b - round(b)) * 60 / 128 < 0.03                   # on the beat with no kick to go by
+    pos = a.clock.position(round(b))
+    assert pos.beat_in_bar == 0                                  # chord changes found the ONE
+    k = pos.bar
+    song = sorted((bar - k, s) for bar, s in a.sections)
+    assert not any(s in ("breakdown", "drop", "groove") for bar, s in song if bar < 16)   # the intro stays an intro
+    assert any(s == "build" and 15 <= bar <= 17 for bar, s in song)
+    assert [a.clock.position(d).bar - k for d in a.drops] == [24]
+
+
+@pytest.mark.parametrize("layout", [
+    (("groove", 16), ("breakdown", 8), ("build", 8), ("drop", 16)),
+    (("intro", 8), ("groove", 16), ("breakdown", 8), ("build", 8), ("drop", 16)),
+])
+def test_three_four_song(layout):
+    y, sr, _ = make_track(offset=0.37, layout=layout, meter=3)
+    a = analyze_track(y, sr)
+    assert a.clock.beats_per_bar == 3
+    assert abs(a.bpm - 128) < 0.2
+    pos = a.clock.position(round(a.clock.beat_at(0.37)))
+    assert pos.beat_in_bar == 0
+    k = pos.bar
+    drop_bar = sum(n for name, n in layout[:-1])
+    assert [a.clock.position(d).bar - k for d in a.drops] == [drop_bar]
+
+
+def test_meter_override():
+    y, sr, _ = make_track(offset=0.37, layout=(("groove", 8),), meter=3)
+    assert analyze_track(y, sr, meter=4).clock.beats_per_bar == 4

@@ -22,7 +22,7 @@
   h2 { font-size:12px; text-transform:uppercase; letter-spacing:.08em; color:var(--dim); margin:0 0 10px; font-weight:600; }
   .big { font-size:56px; font-weight:800; font-variant-numeric:tabular-nums; line-height:1; }
   .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:8px 0; }
-  .beats { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; margin:12px 0; }
+  .beats { display:grid; gap:6px; margin:12px 0; }
   .beat { height:46px; border-radius:8px; background:#1d2029; border:1px solid var(--line); }
   .beat.on { background:var(--accent); }
   .beat.one.on { background:var(--hot); }
@@ -94,14 +94,16 @@
     <div class="row"><span class="muted" style="width:52px">input</span><div class="meter" style="flex:1"><div id="level"></div></div></div>
     <h2 style="margin-top:16px">Fix the grid</h2>
     <div class="row">
+      <button class="b" data-cmd="one_earlier" title="← : the ONE is really a beat earlier">◀ ONE</button>
       <button class="b primary" data-cmd="downbeat" title="Space">THIS IS THE ONE</button>
-      <button class="b" data-cmd="phrase" title="Shift+Space">Phrase starts here</button>
+      <button class="b" data-cmd="one_later" title="→ : the ONE is really a beat later">ONE ▶</button>
     </div>
+    <div class="muted">Too late to tap it before a drop? Move the ONE a beat with ◀ / ▶ (or ← →). The drop moves with it.</div>
     <div class="row">
-      <button class="b" data-cmd="shift_beat" data-n="-1">◀ beat</button>
-      <button class="b" data-cmd="shift_beat" data-n="1">beat ▶</button>
+      <button class="b" data-cmd="phrase" title="Shift+Space">Phrase starts here</button>
       <button class="b" data-cmd="shift_bar" data-n="-1">◀ bar</button>
       <button class="b" data-cmd="shift_bar" data-n="1">bar ▶</button>
+      <button class="b" data-cmd="half_beat" title="Locked to the offbeat? Slide the grid half a beat">½ beat</button>
     </div>
     <div class="row">
       <button class="b" data-cmd="tap" title="T">Tap tempo</button>
@@ -112,6 +114,8 @@
       <button class="b" data-cmd="auto_grid">Back to auto</button>
     </div>
     <div class="row">
+      <label>Meter</label>
+      <select id="meter"><option value="auto">auto</option><option value="4">4/4 (and 12/8)</option><option value="3">3/4</option></select>
       <label>Ableton Link</label>
       <select id="link"><option value="off">off</option><option value="follow">follow Link</option><option value="lead">lead Link</option></select>
       <label>fire early</label><input id="latency" type="number" style="width:70px" min="0" max="200" step="5"> <span class="muted">ms</span>
@@ -138,6 +142,10 @@
       <button class="b" data-drop="4">in 4</button>
       <button class="b" data-drop="8">in 8</button>
       <button class="b" data-cmd="cancel_drop">Cancel</button>
+    </div>
+    <div class="row">
+      <button class="b" data-cmd="one_earlier">◀ ONE a beat earlier</button>
+      <button class="b" data-cmd="one_later">ONE a beat later ▶</button>
     </div>
     <div class="alerts" id="alerts"></div>
 
@@ -191,6 +199,7 @@
     <div class="row">
       <input type="file" id="tc-file" accept="audio/*">
       <label>Style</label><select id="tc-mode"><option value="headliner">headliner</option><option value="opener">opener</option></select>
+      <label>Meter</label><select id="tc-meter"><option value="auto">auto</option><option value="4">4/4</option><option value="3">3/4</option></select>
       <label>Biggest drop</label><select id="tc-int"><option>5</option><option>4</option><option>3</option><option>2</option></select>
       <label>BPM</label><input id="tc-bpm" type="number" step="0.01" placeholder="auto" style="width:90px">
       <label>A phrase starts at</label><input id="tc-down" type="number" step="0.001" placeholder="auto" style="width:90px"><span class="muted">sec</span>
@@ -211,8 +220,7 @@ function connect() {
   ws.onclose = () => setTimeout(connect, 1000);
 }
 
-// static layout
-for (let i = 0; i < 4; i++) $('#beats').insertAdjacentHTML('beforeend', `<div class="beat ${i===0?'one':''}"></div>`);
+$('#meter').onchange = e => send({cmd: 'meter', value: e.target.value});
 
 fetch('/api/info').then(r => r.json()).then(j => {
   info = j;
@@ -264,8 +272,8 @@ document.addEventListener('keydown', e => {
   else if (k === 'c' || k === 'C') send({cmd: 'cull'});
   else if (k === 'ArrowUp') send({cmd: 'bigger'});
   else if (k === 'ArrowDown') send({cmd: 'smaller'});
-  else if (k === 'ArrowLeft') send({cmd: 'shift_beat', n: -1});
-  else if (k === 'ArrowRight') send({cmd: 'shift_beat', n: 1});
+  else if (k === 'ArrowLeft') send({cmd: 'one_earlier'});
+  else if (k === 'ArrowRight') send({cmd: 'one_later'});
 });
 
 let first = true;
@@ -278,6 +286,12 @@ function render(s) {
   }
   $('#bpm').textContent = s.bpm.toFixed(1);
   $('#label').textContent = s.pos.label;
+  const bx = $('#beats');
+  if (bx.children.length !== s.pos.beats_per_bar) {
+    bx.style.gridTemplateColumns = `repeat(${s.pos.beats_per_bar},1fr)`;
+    bx.innerHTML = [...Array(s.pos.beats_per_bar)].map((_, i) => `<div class="beat ${i === 0 ? 'one' : ''}"></div>`).join('');
+  }
+  if (s.meter_locked && $('#meter').value === 'auto') $('#meter').value = String(s.meter);
   document.querySelectorAll('.beat').forEach((el, i) => el.classList.toggle('on', i === s.pos.beat_in_bar && s.pos.frac < 0.5));
   const ph = $('#phrase');
   if (ph.children.length !== s.pos.phrase_bars) {
@@ -286,7 +300,7 @@ function render(s) {
   }
   [...ph.children].forEach((c, i) => { c.className = 'cell ' + (i < s.pos.bar_in_phrase ? 'past' : i === s.pos.bar_in_phrase ? 'now' : ''); });
   const sec = $('#section'); sec.textContent = s.section; sec.className = 'section-badge ' + s.section;
-  $('#gridinfo').textContent = [
+  $('#gridinfo').textContent = [`${s.meter}/4${s.meter_locked ? '' : ' (auto)'}`,
     s.grid.tempo_locked ? 'tempo locked' : `tempo ${Math.round(s.grid.tempo_conf * 100)}%`,
     s.grid.downbeat_locked ? 'ONE set by hand' : 'ONE auto',
     s.grid.phrase_locked ? 'phrase set by hand' : 'phrase auto'].join(' · ');
@@ -299,9 +313,11 @@ function render(s) {
   pill($('#p-link'), s.link.mode === 'off' ? 'Link off' : `Link ${s.link.mode} · ${s.link.peers} peers`, s.link.mode !== 'off' && s.link.peers > 0);
 
   const d = s.drop, cd = $('#countdown');
-  if (d && d.beats <= 16 && (d.requested || d.confidence >= 0.5)) {
-    cd.textContent = d.beats <= 4 ? `DROP ${d.beats || '!'}` : `DROP in ${Math.ceil(d.beats / 4)} bars`;
-    cd.classList.toggle('blink', d.beats <= 4);
+  const bpb = s.pos.beats_per_bar;
+  if (d && d.beats <= 8 * bpb && (d.requested || d.confidence >= 0.5)) {
+    // bars.beats to go: 3.4 3.3 3.2 3.1 2.4 ... 1.1, then DROP
+    cd.textContent = d.beats > 0 ? `DROP ${d.countdown}` : 'DROP!';
+    cd.classList.toggle('blink', d.beats <= bpb);
   } else { cd.textContent = ''; cd.classList.remove('blink'); }
   $('#dropinfo').textContent = d
     ? `${d.requested ? 'You called it' : 'Predicted'} at ${d.label} · size ${d.size}` + (d.requested ? '' : ` · ${Math.round(d.confidence * 100)}% sure`)
@@ -334,7 +350,7 @@ function render(s) {
 $('#tc-go').onclick = async () => {
   const f = $('#tc-file').files[0]; if (!f) { $('#tc-out').innerHTML = '<p class="muted">Pick a song first.</p>'; return; }
   const fd = new FormData();
-  fd.append('mode', $('#tc-mode').value); fd.append('intensity', $('#tc-int').value);
+  fd.append('mode', $('#tc-mode').value); fd.append('meter', $('#tc-meter').value); fd.append('intensity', $('#tc-int').value);
   fd.append('bpm', $('#tc-bpm').value); fd.append('downbeat', $('#tc-down').value);
   fd.append('file', f);
   $('#tc-out').innerHTML = '<p class="muted">Listening to the whole song…</p>';

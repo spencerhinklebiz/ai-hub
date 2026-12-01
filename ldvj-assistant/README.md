@@ -54,16 +54,18 @@ Every guess the analysis makes can be overruled. Once you correct something, it 
 | Button | Key | |
 |---|---|---|
 | THIS IS THE ONE | `Space` | the beat you hit is beat 1 |
+| ◀ ONE / ONE ▶ | `←` `→` | the ONE is really a beat earlier/later. Use it when a drop is coming and it's too late to tap. A called drop moves with it. Also in the Drop panel. |
 | Phrase starts here | `Shift+Space` | the beat you hit is the top of a phrase |
-| ◀ beat / beat ▶ | `←` `→` | move the ONE by a beat |
 | ◀ bar / bar ▶ | | move the phrase start by a bar |
+| ½ beat | | the grid is on the offbeat: slide it half a beat |
 | Tap tempo, ½, ×2, ±10 ms | `T` | |
+| Meter | | auto, 4/4 or 3/4. Use 4/4 for 12/8. Also `--meter 3`, or `meter:` in the profile. |
 
 The same buttons can be mapped to a hardware controller. Use the `controls:` section of the profile (default: notes 0 to 8 on channel 16, listened for on the ports in `inputs.midi_in`).
 
 ## Steering
 
-- **Drop at next phrase** (`D`), or **in 1, 2, 4 or 8 bars**: tells it a drop is coming. It counts down and fires on that beat.
+- **Drop at next phrase** (`D`), or **in 1, 2, 4 or 8 bars**: tells it a drop is coming. It counts down in bars.beats (`3.4 3.3 3.2 3.1 2.4 … 1.1`, or `2.3 2.2 2.1 …` in 3/4) and fires on the drop.
 - **How big** (`1` to `5`): the size of the next drop. 5 means everything, including the blinder hit and a blackout on the beat before. In Opener mode the size is capped at 3.
 - **Bigger / Smaller** (`↑` `↓`): moves the ceiling for the rest of the set.
 - **Hold look** (`H`), **Blackout** (`B`), **Cull** (`C`).
@@ -71,6 +73,8 @@ The same buttons can be mapped to a hardware controller. Use the `controls:` sec
 
 ## How it reads the music
 
+- **No kick yet:** a song starts in **intro**. The grid comes from hats, claps and chord changes. The ONE comes from where the chords change. Only gentle cues tagged `intro` play (energy 1 to 2, rising a little as the intro fills out). It still follows a build in the intro, and the first kick starts the groove, or the drop if it came after a build. Until the grid is solid, it waits to hear a drop instead of firing early.
+- **3/4:** it compares how strong the downbeat evidence is in bars of 3 and bars of 4, and switches after about 8 beats of steady evidence. Set the meter by hand if you know it.
 - **Beat:** it combines kick-band and full-range onsets and estimates the tempo from them, favouring 128 (change that with `--bpm`). It locks on the kick, not the offbeat bass, and keeps the grid in time as the music plays.
 - **ONE and phrase:** big changes land on the ONE, and section changes land at the top of a phrase (8 bars by default; change `phrase_bars` in the profile).
 - **Breakdown:** the low end drops out. It's called on the first beat it happens.
@@ -87,7 +91,7 @@ Copy `profiles/default.yaml`, edit it, and run with `--profile myrig.yaml`. Each
   group: lights        # cues in a group replace each other
   energy: 4            # 1 gentle .. 5 everything
   zone: full           # core = Opener may use it; full = Headliner only
-  tags: [drop]         # ambient, breakdown, groove, build, drop, drop_hit, pre_drop, blackout
+  tags: [drop]         # intro, ambient, breakdown, groove, build, drop, drop_hit, pre_drop, blackout
   on:  [{midi: {note: 43, ch: 1}}]                 # or {midi: {cc: 20, ch: 1, value: 127}}
   # on: [{osc: {target: resolume, address: /composition/layers/2/clips/3/connect, args: [1]}}]
   # off: [...]         # optional; note cues release with a note-off by default
@@ -100,7 +104,7 @@ Copy `profiles/default.yaml`, edit it, and run with `--profile myrig.yaml`. Each
 pip install pytest && python -m pytest
 ```
 
-The tests use generated dance tracks with a known grid (`ldvj/synth.py`). They cover the tempo (124, 128 and 140), locking on the kick rather than the offbeat, finding the ONE when a song starts mid-bar, the breakdown, build and drop bars, a drop fired on the beat in a live replay, the opener limits, the headliner arc, the co-pilot safety net and culling, the MIDI clip and cue sheet, OSC reaching a socket, and the web page's commands and upload.
+The tests use generated dance tracks with a known grid (`ldvj/synth.py`). They cover the tempo (124, 128 and 140), songs that start with no kick, 3/4 songs, the bars.beats countdown, moving the ONE with a drop called, locking on the kick rather than the offbeat, finding the ONE when a song starts mid-bar, the breakdown, build and drop bars, a drop fired on the beat in a live replay, the opener limits, the headliner arc, the co-pilot safety net and culling, the MIDI clip and cue sheet, OSC reaching a socket, and the web page's commands and upload.
 
 ## Not yet proven
 

@@ -12,12 +12,11 @@ live engine and the offline TimeCoder.
 """
 from __future__ import annotations
 
-import math
 import random
 from dataclasses import dataclass
 
-from .analysis import BREAKDOWN, BUILD, DROP, GROOVE, StructureState
-from .clock import BeatClock, BeatPos
+from .analysis import BREAKDOWN, BUILD, DROP, GROOVE, INTRO, StructureState
+from .clock import BeatClock, BeatPos, countdown
 from .profile import Cue, Profile
 
 AUTONOMOUS = ("opener", "headliner")
@@ -135,12 +134,17 @@ class Director:
             fresh = [c for c in fresh if c.id != current[0].id] or fresh
         return self.rng.choice(fresh)
 
-    def _look(self, tag: str, target: int, beat: int, why: str, cap: int | None = None) -> list[Act]:
+    def _look(self, tag: str | tuple, target: int, beat: int, why: str, cap: int | None = None) -> list[Act]:
         acts = []
+        tags = (tag,) if isinstance(tag, str) else tag      # first tag that has cues in the group wins
         for group in self.profile.groups():
             if group == "accent":
                 continue
-            cue = self.pick(group, tag, target, cap)
+            cue = None
+            for tg in tags:
+                cue = self.pick(group, tg, target, cap)
+                if cue is not None:
+                    break
             if cue is None:
                 continue
             acts += self._activate(cue, beat, why)
@@ -206,10 +210,9 @@ class Director:
         drop_beat, conf = self.drop_target(struct)
         if drop_beat is not None and pos.beat < drop_beat:
             beats_left = drop_beat - pos.beat
-            bars_left = beats_left / self.clock.beats_per_bar
-            if bars_left <= 4:
-                self.alerts.append(f"DROP in {beats_left} beats" if beats_left <= 4
-                                   else f"DROP in {math.ceil(bars_left)} bars")
+            if beats_left <= 8 * self.clock.beats_per_bar:
+                # bars.beats to go, the way you'd count it in: 3.4 3.3 3.2 3.1 2.4 ... 1.1
+                self.alerts.append(f"DROP {countdown(beats_left, self.clock.beats_per_bar)}")
 
         if self.mode in AUTONOMOUS:
             acts += self._autonomous(pos, struct, t, drop_beat, conf)
@@ -224,7 +227,7 @@ class Director:
     def on_section(self, section: str, bar: int, pos: BeatPos | None = None,
                    struct: StructureState | None = None, t: float = 0.0) -> list[Act]:
         """New section heard. If it's still early in the bar, change the look right now."""
-        if section not in (BREAKDOWN, BUILD, GROOVE):
+        if section not in (INTRO, BREAKDOWN, BUILD, GROOVE):
             return []
         self.pending_section = section
         if pos is not None and struct is not None and self.mode in AUTONOMOUS \
@@ -237,7 +240,9 @@ class Director:
         sec = self.pending_section
         self.pending_section = None
         ceiling = self.ceiling(t)
-        if sec == BREAKDOWN:
+        if sec == INTRO:
+            acts += self._intro_look(pos, struct, "intro: safe look")
+        elif sec == BREAKDOWN:
             acts += self._look("breakdown", max(1, min(2, ceiling - 1)), pos.beat, "breakdown")
         elif sec == BUILD:
             acts += self._look("build", min(ceiling, 4), pos.beat, "build starts")
@@ -280,7 +285,9 @@ class Director:
             return acts
         size = self.drop_size(t, struct)
 
-        if drop_beat is not None and (conf >= self.settings.prefire_confidence or self.steer.drop_beat is not None):
+        # fire a predicted drop on the beat only when the grid is trustworthy; otherwise wait to hear it
+        sure = conf >= self.settings.prefire_confidence and struct.grid_conf >= 0.4
+        if drop_beat is not None and (sure or self.steer.drop_beat is not None):
             # blackout on the last beat before a big drop
             if pos.beat == drop_beat - 1 and size >= 4:
                 acts += self._accent("pre_drop", size, pos.beat, "breath before the drop")
@@ -305,6 +312,13 @@ class Director:
         if self.pending_section is not None and pos.beat_in_bar <= 1:
             return acts + self._pending_look(pos, struct, t)
 
+        # the intro (no kick yet): start safe, and only step up gently with the energy
+        if pos.is_downbeat and struct.section == INTRO:
+            bars_since = pos.bar - self.last_look_bar
+            if not self.active or (pos.is_phrase_start and bars_since >= self.settings.look_change_bars):
+                acts += self._intro_look(pos, struct, "intro: safe look")
+            return acts
+
         # rotate looks at phrase tops while grooving (not straight after a drop)
         if pos.is_downbeat and struct.section in (GROOVE, DROP):
             bars_since = pos.bar - self.last_look_bar
@@ -314,8 +328,21 @@ class Director:
         return acts
 
     def _groove_target(self, struct: StructureState, ceiling: int) -> int:
-        # energy 0..1 within the set maps onto 2..ceiling
+        # energy 0..1 within the set maps onto 2..ceiling; a shaky grid keeps it modest
+        if struct.grid_conf < 0.3:
+            ceiling = min(ceiling, 2)
         return max(1, min(ceiling, 2 + round(struct.energy * (ceiling - 2))))
+
+    def _intro_look(self, pos: BeatPos, struct: StructureState, why: str) -> list[Act]:
+        """Gentle, safe cues while there's no kick: energy 1, up to 2 as the intro fills out."""
+        target = 1 + (1 if struct.energy > 0.5 else 0)
+        self.last_look_bar = pos.bar
+        return self._look(("intro", "ambient", "breakdown"), target, pos.beat, why, cap=2)
+
+    def shift_targets(self, beats: int) -> None:
+        """The ONE moved by a person: a called drop moves with it."""
+        if self.steer.drop_beat is not None:
+            self.steer.drop_beat += beats
 
     # ------------------------------------------------------------------ copilot
     def note_user_cue(self, cue: Cue, on: bool, beat: int) -> None:

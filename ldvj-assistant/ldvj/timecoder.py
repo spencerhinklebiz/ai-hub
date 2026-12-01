@@ -40,10 +40,11 @@ class TimecodeResult:
     sections: list
     drops: list
     acts: list[TimedAct]
+    meter: int = 4
 
     def to_dict(self) -> dict:
         return {
-            "bpm": self.bpm, "first_downbeat_time": round(self.first_downbeat_time, 3),
+            "bpm": self.bpm, "meter": self.meter, "first_downbeat_time": round(self.first_downbeat_time, 3),
             "duration": round(self.duration, 2),
             "sections": [{"bar": b + 1, "section": s} for b, s in self.sections],
             "drops": self.drops,
@@ -62,9 +63,9 @@ def load_audio(path: str | Path) -> tuple[np.ndarray, int]:
 
 def timecode(samples: np.ndarray, sr: int, profile: Profile, mode: str = "headliner",
              intensity: int = 5, bpm: float | None = None,
-             first_downbeat: float | None = None) -> TimecodeResult:
+             first_downbeat: float | None = None, meter: str | int = "auto") -> TimecodeResult:
     ta = analyze_track(samples, sr, bpm=bpm, first_downbeat=first_downbeat,
-                       phrase_bars=profile.phrase_bars)
+                       phrase_bars=profile.phrase_bars, meter=meter)
     clock = ta.clock
     known_drops = sorted(ta.drops)
     # offline we already know where every section starts, so looks change on that exact bar
@@ -106,7 +107,7 @@ def timecode(samples: np.ndarray, sr: int, profile: Profile, mode: str = "headli
         acts.append(TimedAct(end_beat, clock.time_of_beat(end_beat), "off", cue, "end of song",
                              clock.position(end_beat).label()))
     return TimecodeResult(bpm=ta.bpm, first_downbeat_time=clock.time_of_beat(clock.downbeat_offset),
-                          downbeat_beat=clock.downbeat_offset, duration=ta.duration,
+                          downbeat_beat=clock.downbeat_offset, meter=clock.beats_per_bar, duration=ta.duration,
                           sections=ta.sections, drops=known_drops, acts=acts)
 
 
@@ -146,7 +147,7 @@ def export_midi(res: TimecodeResult, profile: Profile, path: str | Path) -> Path
     mid.tracks.append(tr)
     tr.append(mido.MetaMessage("track_name", name="LDVJ cues", time=0))
     tr.append(mido.MetaMessage("set_tempo", tempo=mido.bpm2tempo(res.bpm), time=0))
-    tr.append(mido.MetaMessage("time_signature", numerator=4, denominator=4, time=0))
+    tr.append(mido.MetaMessage("time_signature", numerator=res.meter, denominator=4, time=0))
     origin = res.downbeat_beat
     events = []   # (tick, order, msg)
     open_notes: dict[str, int] = {}
@@ -166,7 +167,7 @@ def export_midi(res: TimecodeResult, profile: Profile, path: str | Path) -> Path
                            mido.Message("note_off", channel=ch - 1, note=note, velocity=0)))
             del open_notes[a.cue.id]
     for b, s in res.sections:
-        events.append((max(0, (b * 4 + res.downbeat_beat - origin) * TPB), -1,
+        events.append((max(0, (b * res.meter + res.downbeat_beat - origin) * TPB), -1,
                        mido.MetaMessage("marker", text=s)))
     events.sort(key=lambda e: (e[0], e[1]))
     last = 0

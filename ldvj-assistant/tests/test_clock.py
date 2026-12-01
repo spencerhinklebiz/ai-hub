@@ -40,3 +40,18 @@ def test_next_boundary():
     assert c.next_boundary_beat(5, 8) == 32
     assert c.next_boundary_beat(31, 8) == 32
     assert c.next_boundary_beat(32, 8) == 64
+
+
+def test_countdown_reads_bars_dot_beats():
+    from ldvj.clock import countdown
+    seq = [countdown(b, 4) for b in range(12, 0, -1)]
+    assert seq == ["3.4", "3.3", "3.2", "3.1", "2.4", "2.3", "2.2", "2.1", "1.4", "1.3", "1.2", "1.1"]
+    assert [countdown(b, 3) for b in (6, 5, 4, 3, 2, 1)] == ["2.3", "2.2", "2.1", "1.3", "1.2", "1.1"]
+
+
+def test_three_four():
+    c = BeatClock(bpm=120, anchor=0.0)
+    c.set_meter(3)
+    assert c.meter_locked
+    assert [c.position(b).beat_in_bar for b in range(7)] == [0, 1, 2, 0, 1, 2, 0]
+    assert c.position(24).bar == 8 and c.position(24).is_phrase_start

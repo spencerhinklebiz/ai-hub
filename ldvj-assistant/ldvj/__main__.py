@@ -26,6 +26,7 @@ def main(argv=None) -> None:
     r.add_argument("--set-minutes", type=float, default=60)
     r.add_argument("--bpm", type=float, default=128, help="tempo to expect (helps with half/double-time)")
     r.add_argument("--link", default="off", choices=["off", "follow", "lead"])
+    r.add_argument("--meter", default=None, choices=["auto", "3", "4"], help="3/4 or 4/4 (12/8 counts as 4/4)")
     r.add_argument("--audio-device", default=None, help="part of the input device name")
     r.add_argument("--demo", nargs="?", const="synth", default=None,
                    help="feed a file (or a synthetic track) instead of the mic")
@@ -41,6 +42,7 @@ def main(argv=None) -> None:
     t.add_argument("--downbeat", type=float, default=None,
                    help="seconds into the file where a phrase starts (fixes a wrong ONE)")
     t.add_argument("--out", default=None, help="output folder (default: next to the song)")
+    t.add_argument("--meter", default="auto", choices=["auto", "3", "4"])
 
     sub.add_parser("ports", help="list MIDI and audio devices")
 
@@ -56,7 +58,7 @@ def main(argv=None) -> None:
         from .server import make_app
         engine = Engine(profile, mode=args.mode, dry_run=args.dry_run, link_mode=args.link,
                         set_minutes=args.set_minutes, center_bpm=args.bpm,
-                        audio_device=args.audio_device, demo=args.demo)
+                        audio_device=args.audio_device, demo=args.demo, meter=args.meter)
         print(f"\n  LD/VJ Assistant: open http://localhost:{args.port}\n")
         web.run_app(make_app(engine), host=args.host, port=args.port, print=None)
 
@@ -64,7 +66,8 @@ def main(argv=None) -> None:
         from .timecoder import timecode_file
         res, mid, csvp = timecode_file(args.file, profile, out_dir=args.out, mode=args.mode,
                                        intensity=args.intensity, bpm=args.bpm,
-                                       first_downbeat=args.downbeat)
+                                       first_downbeat=args.downbeat,
+                                       meter=int(args.meter) if args.meter != "auto" else "auto")
         print(f"{res.bpm:.2f} BPM, first downbeat at {res.first_downbeat_time:.3f}s")
         for b, s in res.sections:
             print(f"  bar {b + 1:>4}  {s}")
