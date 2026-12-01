@@ -10,3 +10,4 @@ profiles/my-rig.yaml
 .update-token
 .ldvj-settings.json
 recordings/
+.anthropic-key

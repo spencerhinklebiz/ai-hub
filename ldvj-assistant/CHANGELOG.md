@@ -1,5 +1,14 @@
 # What's new
 
+## v0.11.0 (sandbox)
+**Cue names from a screenshot** (Setup tab → Fill the names in for me → From a screenshot):
+- Take a screenshot of Lightkey's Live view (⌘⇧⌃4 copies it), press ⌘V on the Setup tab, or pick or drop the picture.
+- The assistant reads the names and joins labels that wrap onto two lines. It uses each frame's title to tell apart cues with the same name (Party under *Stage* vs Party under *Washes*), then fills the cue fields in. Green means sure; yellow means check it.
+- Names cut off with "…" are shown in yellow: finish them by hand.
+- Two readers:
+  - **This Mac:** built-in text recognition. Free, offline, nothing leaves the computer.
+  - **Claude:** reads crowded screens better. Needs an Anthropic API key, which is kept in the Keychain.
+
 ## v0.10.0 (sandbox)
 **Stress-tested.** A test that plays a long DJ set through the live path found and fixed:
 - **Beat grid:** held steady through breakdowns and builds, snapped onto each drop, quick to lock on, and kept on the kick when hats or rimshots are busy. Typical error is now 2 ms (95% within 10 ms), down from 145 ms at the 95th percentile.

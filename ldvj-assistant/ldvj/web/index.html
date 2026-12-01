@@ -260,6 +260,17 @@
       <div class="row"><button class="b" id="match-go">Match these to the cues</button>
         <label class="muted">or your project file (experimental): <input type="file" id="match-file" accept=".lightkeyproj"></label>
         <span class="muted" id="match-msg"></span></div>
+      <div class="row" id="shot-zone" style="border:1px dashed var(--line);border-radius:6px;padding:8px;margin-top:6px">
+        <b>From a screenshot:</b>
+        <label class="muted">pick a picture <input type="file" id="shot-file" accept="image/png,image/jpeg"></label>
+        <span class="muted">or copy one (⌘⇧⌃4) and press ⌘V here, or drop it on this box.</span>
+        <label class="muted">read with <select id="shot-reader"><option value="auto">best available</option>
+          <option value="mac">this Mac (free, offline)</option><option value="claude">Claude (API key)</option></select></label>
+        <span class="muted" id="shot-msg"></span></div>
+      <div class="row muted" id="claude-key-row" style="display:none">Claude reads crowded screens better. Anthropic API key:
+        <input type="password" id="claude-key" placeholder="sk-ant-..." style="width:220px">
+        <button class="b" id="claude-key-save">Save key</button> <span id="claude-key-msg">(kept in your Mac's Keychain)</span></div>
+      <div id="shot-frames" class="muted" style="margin:4px 0"></div>
       <datalist id="lk-names"></datalist>
     </details>
     <div class="row">
@@ -530,6 +541,9 @@ const groupNames = {lk_color: 'Colour looks', lk_stage: 'Stage dimmer', lk_blind
 async function loadSetup() {
   const j = await (await fetch('/api/setup')).json();
   setupRows = j.rows;
+  const rd = j.readers || {};
+  $('#shot-reader').querySelector('[value=mac]').disabled = !rd.mac;
+  if (!rd.mac && !rd.claude) $('#claude-key-row').style.display = '';
   $('#setup-msg').textContent = j.via === 'osc' ? '' : 'Lightkey is set to MIDI in the profile (lightkey: via: midi); names are used once it is set to osc.';
   let html = '', g = null;
   for (const r of j.rows) {
@@ -596,9 +610,45 @@ function applyMatches(j) {
     input.style.borderColor = m.score >= 0.75 ? 'var(--ok)' : 'var(--warm)';
     input.title = `matched (${Math.round(m.score * 100)}% sure)`;
   }
-  $('#match-msg').textContent = `${j.found} names ${j.source === 'project' ? 'found in the project' : 'pasted'}; ${n} cues filled in ` +
-    '(green = sure, yellow = check it). Every field also suggests these names as you type. Then Auto-check, then Save.';
+  for (const [id, m] of Object.entries(j.matches || {})) {
+    const input = document.querySelector(`[data-lk="${id}"]`);
+    if (input && m.truncated) { input.style.borderColor = 'var(--warm)';
+      input.title = 'cut off in the screenshot: finish the name exactly as it is in Lightkey'; }
+  }
+  const where = {project: 'found in the project', screenshot: `read off the screenshot (${j.reader === 'mac' ? 'this Mac' : 'Claude'})`}[j.source] || 'pasted';
+  const cut = (j.truncated || []).length ? ` ${j.truncated.length} ${j.truncated.length === 1 ? 'was' : 'were'} cut off: finish ${j.truncated.length === 1 ? 'it' : 'those'} by hand (yellow).` : '';
+  $(j.source === 'screenshot' ? '#shot-msg' : '#match-msg').textContent = `${j.found} names ${where}; ${n} cues filled in ` +
+    '(green = sure, yellow = check it).' + cut + ' Every field also suggests these names as you type. Then Auto-check, then Save.';
 }
+async function readShot(blob) {
+  if (!blob) return;
+  $('#shot-msg').textContent = 'reading the screenshot...'; $('#shot-frames').innerHTML = '';
+  const fd = new FormData(); fd.append('reader', $('#shot-reader').value); fd.append('file', blob, 'screenshot');
+  const j = await (await fetch('/api/setup/screenshot', {method: 'POST', body: fd})).json();
+  if (j.error) {
+    $('#shot-msg').textContent = j.error;
+    if (/API key/.test(j.error)) $('#claude-key-row').style.display = '';
+    return;
+  }
+  applyMatches(j);
+  $('#shot-frames').innerHTML = (j.frames || []).map(f => `<div><b>${esc(f.title || '(no frame title)')}</b>: ` +
+    f.cues.map(c => esc(c.name) + (c.truncated ? '…' : '')).join(', ') + '</div>').join('');
+}
+$('#shot-file').onchange = e => readShot(e.target.files[0]);
+document.addEventListener('paste', e => {
+  if (!$('#shot-zone').offsetParent) return;           // only while the Setup tab's box is open
+  const item = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith('image/'));
+  if (item) { e.preventDefault(); readShot(item.getAsFile()); }
+});
+$('#shot-zone').ondragover = e => e.preventDefault();
+$('#shot-zone').ondrop = e => { e.preventDefault(); readShot(e.dataTransfer.files[0]); };
+$('#shot-reader').onchange = () => { $('#claude-key-row').style.display = $('#shot-reader').value === 'claude' ? '' : 'none'; };
+$('#claude-key-save').onclick = async () => {
+  const j = await (await fetch('/api/setup/claude-key', {method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({key: $('#claude-key').value})})).json();
+  $('#claude-key').value = '';
+  $('#claude-key-msg').textContent = j.error || (j.claude ? 'saved: Claude is ready' : 'saved (install the anthropic package to use it)');
+};
 $('#match-go').onclick = async () => applyMatches(await (await fetch('/api/setup/match', {method: 'POST',
   headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text: $('#match-text').value})})).json());
 $('#match-file').onchange = async e => {

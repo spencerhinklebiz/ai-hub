@@ -8,3 +8,5 @@ aiohttp>=3.9         # local control surface
 aalink>=0.2          # Ableton Link
 PyYAML>=6.0          # rig profiles
 certifi>=2023.0     # trusted certificates for update checks
+anthropic>=2.0        # optional: Claude reads cue names off a screenshot (needs an API key)
+pyobjc-framework-Vision>=10.0; sys_platform == "darwin"   # the Mac's own text recognition, for screenshots

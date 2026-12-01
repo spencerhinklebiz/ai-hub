@@ -240,22 +240,28 @@ def _tokens(text: str) -> list[str]:
     return [_SYN.get(w, w.rstrip("s") if len(w) > 3 else w) for w in words]
 
 
-def match_names(cues: list[dict], candidates: list[str]) -> dict[str, dict]:
-    """Pair the assistant's Lightkey cues with names from your show (pasted, or read from the
-    project). cues: [{id, name, group, lightkey}]. Returns {cue id: {"name", "score"}} for the
-    best one-to-one pairs. Groups help: a 'Stage' cue prefers names with 'stage' in them."""
+def match_names(cues: list[dict], candidates: list) -> dict[str, dict]:
+    """Pair the assistant's Lightkey cues with names from your show (pasted, read from the
+    project, or read off a screenshot). cues: [{id, name, group, lightkey}]. A candidate is a
+    name (or OSC address), or {"name", "context", "truncated"}: context is the frame it sits in
+    (helps pick the right one, never becomes part of the name); truncated means the screenshot
+    cut it off, so it only has to match the start. Returns {cue id: {"name", "score", ...}} for
+    the best one-to-one pairs. Groups help: a 'Stage' cue prefers names with 'stage' in them."""
     cand = []
     for c in candidates:
-        c = c.strip()
-        if not c:
+        info = c if isinstance(c, dict) else {"name": c}
+        raw = (info.get("name") or "").strip()
+        if not raw:
             continue
         p = None
-        if c.startswith("/"):
+        if raw.startswith("/"):
             from .outputs import parse_lightkey_address
-            p = parse_lightkey_address(c)
-        cand.append({"raw": c, "name": (p or {}).get("cue") or (p or {}).get("palette") or c})
+            p = parse_lightkey_address(raw)
+        cand.append({"raw": raw, "name": (p or {}).get("cue") or (p or {}).get("palette") or raw,
+                     "context": info.get("context") or "", "truncated": bool(info.get("truncated"))})
     scores = []
     for q in cues:
+        lk = (q.get("lightkey") or "").lower()
         target = " ".join([q.get("lightkey") or "", q["name"], q["group"].replace("lk_", "")])
         tq = set(_tokens(target))
         for j, c in enumerate(cand):
@@ -264,16 +270,26 @@ def match_names(cues: list[dict], candidates: list[str]) -> dict[str, dict]:
                 continue
             overlap = len(tq & tc) / len(tc)
             ratio = difflib.SequenceMatcher(None, " ".join(sorted(tq)), " ".join(sorted(tc))).ratio()
-            exact = 1.0 if (q.get("lightkey") or "").lower() == c["name"].lower() else 0.0
-            scores.append((max(exact, 0.65 * overlap + 0.35 * ratio), q["id"], j))
+            name = c["name"].lower()
+            exact = 1.0 if lk == name or (c["truncated"] and lk and lk.startswith(name)) else 0.0
+            sc = 0.65 * overlap + 0.35 * ratio
+            if c["context"] and tq & set(_tokens(c["context"])):
+                sc += 0.1           # it sits in a frame that sounds like this cue's group
+            scores.append((max(exact, min(sc, 0.99)), q["id"], j))
     scores.sort(reverse=True)
     out, used_q, used_c = {}, set(), set()
     for sc, qid, j in scores:
-        if qid in used_q or j in used_c or sc < 0.45:
+        # a cut-off name has less to go on: it needs to fit clearly, or it's left for you
+        if qid in used_q or j in used_c or sc < (0.65 if cand[j]["truncated"] else 0.45):
             continue
         used_q.add(qid)
         used_c.add(j)
-        out[qid] = {"name": cand[j]["raw"], "score": round(sc, 2)}
+        m = {"name": cand[j]["raw"], "score": round(sc, 2)}
+        if cand[j]["truncated"]:
+            m["truncated"] = True
+        if cand[j]["context"]:
+            m["frame"] = cand[j]["context"]
+        out[qid] = m
     return out
 
 

@@ -179,6 +179,7 @@ The tests use generated dance tracks with a known grid (`ldvj/synth.py`). They c
   3. Otherwise it asks you ✓/✗.
 - The show pauses while it runs.
 - **Fill the names in for me:** paste your cue names (or addresses copied with Copy OSC Address), one per line, and the assistant pairs them with its cues. Green means sure; yellow means check it. There's also an experimental option to read them from your `.lightkeyproj`.
+- **From a screenshot:** screenshot Lightkey's Live view (⌘⇧⌃4 copies it to the clipboard), then press ⌘V in the Setup tab, or pick or drop the picture. It reads the cue names, uses each frame's title to place them, and fills the fields in. Names cut off with "…" turn yellow: finish those by hand. It reads with your Mac's own text recognition (free, offline) or with Claude if you add an Anthropic API key there (kept in the Keychain; better on crowded screens). Screenshot one or two frames at a time for the cleanest read.
 
 ## When things go wrong
 

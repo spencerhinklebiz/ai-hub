@@ -10,8 +10,13 @@ from pathlib import Path
 
 from aiohttp import WSMsgType, web
 
-from . import updater
-from .connect import match_names, names_from_lightkey_project, resolume_cues_from_layers, save_assignments
+from . import ocr, updater
+from .connect import (
+    match_names,
+    names_from_lightkey_project,
+    resolume_cues_from_layers,
+    save_assignments,
+)
 from .engine import Engine
 from .mcp import add_mcp
 from .outputs import lightkey_address, parse_lightkey_address
@@ -154,7 +159,8 @@ def make_app(engine: Engine) -> web.Application:
     async def setup_get(_):
         lk = engine.profile.outputs.get("lightkey") or {}
         return web.json_response({"via": lk.get("via", "osc"), "rows": _setup_rows(),
-                                  "profile": str(engine.profile_path or "")})
+                                  "profile": str(engine.profile_path or ""),
+                                  "readers": {"mac": ocr.mac_available(), "claude": ocr.claude_available()}})
 
     async def setup_test(request):
         body = await request.json()
@@ -242,7 +248,41 @@ def make_app(engine: Engine) -> web.Application:
         return web.json_response({"source": source, "found": len(names), "names": names[:500],
                                   "matches": match_names(rows, names)})
 
+    async def setup_screenshot(request):
+        """A screenshot of your Lightkey cues: read the names off it and pair them with our cues."""
+        reader, data = "auto", b""
+        reader_obj = await request.multipart()
+        async for part in reader_obj:
+            if part.name == "file":
+                data = await part.read(decode=False)
+            elif part.name == "reader":
+                reader = (await part.text()).strip() or "auto"
+        if not data:
+            return web.json_response({"error": "no picture came through"}, status=400)
+        try:
+            res = await asyncio.get_running_loop().run_in_executor(None, ocr.read_screenshot, data, reader)
+        except ocr.OCRUnavailable as e:
+            return web.json_response({"error": str(e), "unavailable": True}, status=400)
+        except Exception as e:      # a bad picture, the network, the API: say what happened
+            log.warning("screenshot reading failed: %s", e)
+            return web.json_response({"error": str(e)}, status=400)
+        cands = res["candidates"]
+        return web.json_response({"source": "screenshot", "reader": res["reader"], "found": len(cands),
+                                  "names": [c["name"] for c in cands][:500], "frames": res["frames"],
+                                  "truncated": [c["name"] for c in cands if c["truncated"]],
+                                  "matches": match_names(_setup_rows(), cands)})
+
+    async def setup_claude_key(request):
+        body = await request.json()
+        key = (body.get("key") or "").strip()
+        if not key:
+            return web.json_response({"error": "paste the key first"}, status=400)
+        await asyncio.get_running_loop().run_in_executor(None, ocr.save_api_key, key)
+        return web.json_response({"ok": True, "claude": ocr.claude_available()})
+
     add_mcp(app, engine)
+    app.router.add_post("/api/setup/screenshot", setup_screenshot)
+    app.router.add_post("/api/setup/claude-key", setup_claude_key)
     app.router.add_post("/api/setup/match", setup_match)
     app.router.add_get("/api/setup", setup_get)
     app.router.add_post("/api/setup/test", setup_test)
