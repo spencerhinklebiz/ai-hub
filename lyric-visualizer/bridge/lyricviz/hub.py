@@ -29,7 +29,7 @@ def clean_card(card: dict) -> dict | None:
 
 
 class Hub:
-    def __init__(self, scene=None, osc=None, fontbook=None, font_dir=None):
+    def __init__(self, scene=None, osc=None, fontbook=None, font_dir=None, imaginer=None):
         self.scene = scene
         self.osc = osc
         self.fontbook = fontbook
@@ -38,12 +38,16 @@ class Hub:
         self.outputs: set = set()
         self.state: dict = {"style": None, "card": None, "word": None}
         self.fonts: dict = {}  # name -> message (custom fonts, replayed to new outputs)
+        self.imaginer = imaginer  # sandbox: room conversations -> images (imagine.py)
 
     # ---------------------------------------------------- websocket clients
     async def join(self, ws, role: str):
         (self.outputs if role == "output" else self.controls).add(ws)
         if role == "output":
             for m in list(self.fonts.values()) + [self.state[k] for k in ("style", "card", "word") if self.state[k]]:
+                await self._send(ws, m)
+        if self.imaginer:
+            for m in self.imaginer.replay():
                 await self._send(ws, m)
 
     def leave(self, ws):
@@ -62,6 +66,10 @@ class Hub:
     # ---------------------------------------------------- from the control app
     async def from_control(self, msg: dict):
         t = msg.get("type")
+        if isinstance(t, str) and t.startswith("imagine:"):
+            if self.imaginer:
+                await self.imaginer.handle(msg)
+            return
         if t == "card":
             card = clean_card(msg.get("card"))
             if not card:
@@ -143,3 +151,12 @@ class Hub:
             self.osc.card(self.state["card"]["card"])
         if self.state["word"]:
             self.osc.word(self.state["word"]["i"])
+
+
+    # ---------------------------------------------------- sandbox
+    async def imagine_broadcast(self, msg, to="all"):
+        targets = self.controls if to == "controls" else self.outputs if to == "outputs" else self.controls | self.outputs
+        await self.broadcast(msg, targets)
+
+    async def imagine_card(self, card):
+        await self.from_control({"type": "card", "card": card} if card else {"type": "clear"})

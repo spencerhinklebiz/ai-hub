@@ -38,6 +38,17 @@ async def run(args):
 
     osc = None if args.no_osc else OSCOut([parse_target(t) for t in args.plugin])
     hub = Hub(scene=scene, osc=osc, fontbook=fontbook, font_dir=font_dir)
+    imaginer = None
+    if not args.no_imagine:
+        from .imagine import A1111Backend, ClaudeExtrapolator, Imaginer, ProceduralBackend
+        iw, ih = (int(x) for x in args.imagine_size.lower().split("x"))
+        if args.imagine_backend == "a1111":
+            backend = A1111Backend(args.a1111_url, iw, ih, steps=args.imagine_steps)
+        else:
+            backend = ProceduralBackend(iw, ih)
+        imaginer = Imaginer(backend, ClaudeExtrapolator(args.imagine_model), broadcast=hub.imagine_broadcast,
+                            scene=scene, show_card=hub.imagine_card)
+        hub.imaginer = imaginer
 
     if scene is not None:
         from .ndi import NDIOutput
@@ -54,6 +65,8 @@ async def run(args):
                 "plugins": [f"{h}:{p}" for h, p in (osc.targets if osc else {})]}
 
     app = build_app(hub, status, scene)
+    if imaginer:
+        imaginer.start()
     runner = web.AppRunner(app)
     await runner.setup()
     await web.TCPSite(runner, args.host, args.port).start()
@@ -67,6 +80,9 @@ async def run(args):
     else:
         print(f"  On your phone (Wi-Fi): http://{ip}:{args.port}   (microphone features need HTTPS)")
     print(f"  Browser output window: http://localhost:{args.port}/?output")
+    if imaginer:
+        print(f"  Sandbox, room to images: {'https' if ssl_ctx else 'http'}://{ip}:{args.port + (1 if ssl_ctx else 0)}/sandbox/"
+              f"   (image generator: {imaginer.backend.name})")
     if osc:
         await start_osc_in(hub, port=args.osc_in)
         print(f"  OSC: lyrics to plugin on UDP {', '.join(f'{h}:{p}' for h, p in osc.targets)}; commands in on UDP {args.osc_in}")
@@ -95,6 +111,13 @@ def main(argv=None):
     ap.add_argument("--osc-in", type=int, default=7401, help="UDP port for commands from Resolume / the plugin")
     ap.add_argument("--no-osc", action="store_true")
     ap.add_argument("--fonts-dir", help="shared fonts folder (default ~/Documents/Lyric Visualizer/Fonts)")
+    ap.add_argument("--no-imagine", action="store_true", help="turn off the conversation-imagery sandbox (/sandbox)")
+    ap.add_argument("--imagine-backend", default="procedural", choices=["procedural", "a1111"],
+                    help="sandbox image generator: built-in procedural art, or a local AUTOMATIC1111/Forge server")
+    ap.add_argument("--a1111-url", default="http://127.0.0.1:7860", help="AUTOMATIC1111/Forge address (started with --api)")
+    ap.add_argument("--imagine-size", default="1024x576", help="generated image size")
+    ap.add_argument("--imagine-steps", type=int, default=4, help="sampling steps (4 suits SDXL-Turbo)")
+    ap.add_argument("--imagine-model", default="claude-opus-5-5", help="Claude model for the optional extrapolate step")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args(argv)
     if not args.plugin:

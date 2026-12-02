@@ -91,7 +91,24 @@ def build_app(hub, status=lambda: {}, scene=None) -> web.Application:
         img = skia.Image.fromarray(arr, colorType=skia.kBGRA_8888_ColorType, alphaType=skia.kUnpremul_AlphaType)
         return web.Response(body=bytes(img.encodeToData()), content_type="image/png", headers={"Cache-Control": "no-store"})
 
+    async def imagine_image(request):
+        im = hub.imaginer
+        try:
+            data, ctype = im.images[int(request.match_info["id"])]
+        except (AttributeError, KeyError, ValueError):
+            raise web.HTTPNotFound()
+        return web.Response(body=data, content_type=ctype, headers={"Cache-Control": "max-age=3600"})
+
+    async def sandbox(request):
+        page = WEB / "sandbox" / "index.html"
+        if not page.exists():
+            raise web.HTTPNotFound(text="The room-imagery sandbox page isn't built yet")
+        return web.FileResponse(page, headers={"Cache-Control": "no-cache"})
+
     app.router.add_get("/ws", ws_handler)
+    app.router.add_get("/api/imagine/image/{id}", imagine_image)
+    app.router.add_get("/sandbox", sandbox)
+    app.router.add_get("/sandbox/", sandbox)
     app.router.add_get("/api/frame.png", frame)
     app.router.add_get("/api/info", info)
     app.router.add_get("/", index)
