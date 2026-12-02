@@ -35,9 +35,9 @@ def sync_shared(dest: Path | None = None) -> Path:
         target = dest / f.name
         if not target.exists() or target.stat().st_size != f.stat().st_size:
             shutil.copyfile(f, target)
-    lic = BUNDLED / "OFL.txt"
-    if lic.exists():
-        shutil.copyfile(lic, dest / "OFL.txt")
+    for name in ("OFL.txt", "LICENSE-APACHE-2.0.txt", "LICENSES.md"):
+        if (BUNDLED / name).exists():
+            shutil.copyfile(BUNDLED / name, dest / name)
     return dest
 
 

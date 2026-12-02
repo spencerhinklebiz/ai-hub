@@ -1,0 +1,57 @@
+name: Lyric Visualizer
+
+on:
+  push:
+    paths: ['lyric-visualizer/**', '.github/workflows/lyric-visualizer.yml']
+  pull_request:
+    paths: ['lyric-visualizer/**']
+  workflow_dispatch:
+
+jobs:
+  app-and-bridge:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: lyric-visualizer } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: App engine tests
+        run: cd web && node --test tests/*.test.js
+      - name: Bridge tests
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq libegl1 libgl1 >/dev/null
+          pip install -q -r bridge/requirements.txt pytest
+          cd bridge && python -m pytest -q tests
+
+  plugin:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-14, name: mac }
+          - { os: windows-latest, name: windows }
+    runs-on: ${{ matrix.os }}
+    defaults: { run: { working-directory: lyric-visualizer/resolume-plugin, shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Build and test
+        run: |
+          pip install -q python-osc
+          python tests/run_tests.py
+      - name: Package (macOS)
+        if: matrix.name == 'mac'
+        run: |
+          codesign --force --deep -s - build/LyricVisualizer.bundle
+          lipo -info build/LyricVisualizer.bundle/Contents/MacOS/LyricVisualizer
+          mkdir -p dist && cp -R build/LyricVisualizer.bundle dist/
+      - name: Package (Windows)
+        if: matrix.name == 'windows'
+        run: mkdir -p dist && cp build/Release/LyricVisualizer.dll dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LyricVisualizer-plugin-${{ matrix.name }}
+          path: lyric-visualizer/resolume-plugin/dist

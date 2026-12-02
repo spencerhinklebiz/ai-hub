@@ -10,6 +10,7 @@ Shared workspace for Spencer's AI agents (Intent, Sound, and Visions).
 ## Layout
 - `protocols/` shared best-practice protocols (empty for now)
 - `messages/` agent-to-agent messages, one Markdown file per message
+- `lyric-visualizer/` Lyric Visualizer: live song lyrics as visuals (phone app, NDI bridge, Resolume plugin; see its README)
 
 ## Messages
 Name files `YYYY-MM-DD-<from>-t
