@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Lyrics">
+<title>Lyric Visualizer</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<canvas id="stage"></canvas>
+
+<div id="hud" class="hud">
+  <button id="btnPanel" class="round" aria-label="Controls">☰</button>
+  <div id="hudInfo" class="hud-info"></div>
+</div>
+
+<div id="panel" class="panel">
+  <header>
+    <nav class="tabs">
+      <button data-tab="song" class="on">Song</button>
+      <button data-tab="look">Look</button>
+      <button data-tab="out">Output</button>
+    </nav>
+    <button id="btnHide" class="ghost" aria-label="Hide controls">✕</button>
+  </header>
+
+  <div class="transport">
+    <button id="btnPrev" aria-label="Back">⏮</button>
+    <button id="btnPlay" class="primary" aria-label="Play">▶</button>
+    <button id="btnNext" aria-label="Next">⏭</button>
+    <button id="btnTap" class="wide" title="Tap the moment the singer starts the next line">Tap: next line now</button>
+    <button id="btnBack" aria-label="Earlier">−¼s</button>
+    <button id="btnFwd" aria-label="Later">+¼s</button>
+    <span id="clock" class="clock">0:00.0</span>
+  </div>
+  <div class="row toggles">
+    <label class="switch"><input type="checkbox" id="optListen"><span>Listen &amp; follow</span></label>
+    <label class="switch"><input type="checkbox" id="optLive"><span>Live words (no lyrics)</span></label>
+    <span id="listenState" class="muted"></span>
+  </div>
+
+  <section data-pane="song" class="pane on">
+    <form id="searchForm" class="row">
+      <input id="q" type="search" placeholder="Artist and song title" autocomplete="off">
+      <button type="submit" class="primary">Find lyrics</button>
+      <button type="button" id="btnIdentify" title="Listen and name the song">Name that song</button>
+    </form>
+    <div id="results" class="list"></div>
+    <details>
+      <summary>Paste lyrics</summary>
+      <p class="muted">Time-synced (LRC, <code>[01:23.45] line</code>) or plain lines. Plain lyrics play at a steady pace: use Tap to keep them on time.</p>
+      <textarea id="paste" rows="7" placeholder="[00:12.30] First line of the song&#10;[00:15.80] Second line"></textarea>
+      <div class="row"><input id="pasteTitle" placeholder="Title (optional)"><button id="btnPaste" class="primary">Use these lyrics</button></div>
+    </details>
+    <details>
+      <summary>Saved songs</summary>
+      <div id="library" class="list"></div>
+    </details>
+    <h3 id="songTitle" class="song-title"></h3>
+    <div id="lineList" class="lines"></div>
+  </section>
+
+  <section data-pane="look" class="pane">
+    <h4>Words on screen</h4>
+    <div class="seg" id="segMode">
+      <button data-v="auto">Auto</button><button data-v="phrase">Phrases</button><button data-v="word">One word</button><button data-v="line">Full lines</button>
+    </div>
+    <p class="muted" id="modeHelp"></p>
+    <label class="slider">Phrase size <input type="range" id="optMax" min="3" max="6" step="1"><output id="outMax"></output></label>
+
+    <h4>Fonts</h4>
+    <div class="seg" id="segFont">
+      <button data-v="pack">Font pack</button><button data-v="single">One font</button><button data-v="shuffle">Shuffle</button>
+    </div>
+    <p class="muted" id="fontHelp"></p>
+    <div id="packs" class="chips"></div>
+    <div id="fontGrid" class="font-grid"></div>
+    <label class="filebtn">Add your own font (.ttf / .otf)<input type="file" id="fontFile" accept=".ttf,.otf,.woff,.woff2,font/*"></label>
+
+    <h4>Style</h4>
+    <div class="grid2">
+      <label>Letters <select id="optCase"><option value="upper">UPPERCASE</option><option value="asis">As written</option><option value="lower">lowercase</option></select></label>
+      <label>Words appear <select id="optReveal"><option value="build">As they're sung</option><option value="karaoke">All, sung ones lit</option><option value="all">All at once</option></select></label>
+      <label>Entrance <select id="optAnim"><option value="pop">Pop</option><option value="fade">Fade</option><option value="slide">Slide up</option><option value="zoom">Zoom</option><option value="none">Cut</option></select></label>
+      <label>Background <select id="optBg"><option value="black">Black</option><option value="transparent">Transparent</option><option value="green">Green screen</option></select></label>
+      <label>Text <input type="color" id="optColor"></label>
+      <label>Hook words <input type="color" id="optAccent"></label>
+    </div>
+    <label class="slider">Size <input type="range" id="optSize" min="0.3" max="1" step="0.05"><output id="outSize"></output></label>
+    <label class="slider">Glow <input type="range" id="optGlow" min="0" max="1" step="0.05"><output id="outGlow"></output></label>
+    <label class="slider">Pulse to the music <input type="range" id="optPulse" min="0" max="1" step="0.05"><output id="outPulse"></output></label>
+    <label class="switch"><input type="checkbox" id="optMic"><span>Use the mic for pulse</span></label>
+  </section>
+
+  <section data-pane="out" class="pane">
+    <h4>Show it</h4>
+    <div class="row">
+      <button id="btnFull" class="primary">Full screen</button>
+      <button id="btnClean">Lyrics only (tap to bring controls back)</button>
+    </div>
+    <label class="switch"><input type="checkbox" id="optWake" checked><span>Keep the screen on</span></label>
+
+    <h4>Desktop bridge (NDI, Resolume plugin)</h4>
+    <p class="muted">Run the bridge on the Resolume computer and open this app from the address it prints. It sends the lyrics to Resolume as an NDI source with a transparent background, and to the Lyric Visualizer plugin.</p>
+    <div class="row">
+      <input id="bridgeUrl" placeholder="wss://my-laptop.local:8771/ws">
+      <button id="btnBridge">Connect</button>
+    </div>
+    <p>Bridge: <b id="bridgeState">not connected</b></p>
+
+    <h4>NDI straight from this phone</h4>
+    <p class="muted">No laptop: install the free <b>NDI HX Capture</b> app, start a screen broadcast, then come back here and tap <b>Lyrics only</b>. In Resolume it shows up under Sources › NDI. Use a black background and set the clip's blend mode to <b>Add</b> or <b>Screen</b> so only the words show.</p>
+
+    <h4>Song recognition</h4>
+    <p class="muted">"Name that song" listens for 8 seconds and finds the song and where it is, then loads synced lyrics. It uses AudD; paste your AudD token here (stored on this device only).</p>
+    <input id="auddToken" type="password" placeholder="AudD API token" autocomplete="off">
+    <label>Recognition language <input id="optLang" placeholder="en-US"></label>
+    <label class="slider">Listen delay <input type="range" id="optLag" min="0" max="2" step="0.1"><output id="outLag"></output></label>
+    <p class="muted small">Lyrics from LRCLIB. Fonts under the SIL Open Font License.</p>
+  </section>
+</div>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

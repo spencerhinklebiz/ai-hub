@@ -1,0 +1,110 @@
+"""python -m lyricviz  — start the bridge."""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import logging
+from pathlib import Path
+
+from aiohttp import web
+
+from . import __version__
+from .fonts import BUNDLED, FontBook, sync_shared
+from .hub import Hub
+from .osc import OSCOut, start_osc_in
+from .server import build_app, lan_ip, make_cert
+
+log = logging.getLogger("lyricviz")
+
+
+def parse_target(s: str):
+    host, _, port = s.rpartition(":")
+    return (host or "127.0.0.1", int(port))
+
+
+async def run(args):
+    font_dir = sync_shared(Path(args.fonts_dir) if args.fonts_dir else None)
+    scene = ndi = None
+    fontbook = None
+    try:
+        from .render import Scene, family_of
+        fontbook = FontBook([BUNDLED, font_dir], family_of=family_of)
+        if not args.no_ndi:
+            w, h = (int(x) for x in args.size.lower().split("x"))
+            scene = Scene(w, h, fontbook, background=args.ndi_background)
+    except ImportError as e:
+        log.warning("Skia isn't installed (%s): NDI output is off", e)
+        fontbook = FontBook([BUNDLED, font_dir])
+
+    osc = None if args.no_osc else OSCOut([parse_target(t) for t in args.plugin])
+    hub = Hub(scene=scene, osc=osc, fontbook=fontbook, font_dir=font_dir)
+
+    if scene is not None:
+        from .ndi import NDIOutput
+        ndi = NDIOutput(scene, name=args.ndi_name, fps=args.fps)
+        if ndi.start():
+            log.info("NDI source '%s' is live at %s, %d fps (%s background)", args.ndi_name, args.size, args.fps, args.ndi_background)
+        else:
+            log.warning("%s", ndi.error)
+            log.warning("Install the NDI runtime (ndi.video/tools) or run with --no-ndi")
+
+    def status():
+        return {"ndi": bool(ndi and ndi.running), "ndi_error": ndi.error if ndi else "off",
+                "controls": len(hub.controls), "outputs": len(hub.outputs),
+                "plugins": [f"{h}:{p}" for h, p in (osc.targets if osc else {})]}
+
+    app = build_app(hub, status, scene)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    await web.TCPSite(runner, args.host, args.port).start()
+    ip = lan_ip()
+    print(f"\nLyric Visualizer bridge {__version__}")
+    print(f"  On this computer:      http://localhost:{args.port}")
+    ssl_ctx = None if args.no_https else make_cert(Path.home() / ".lyricviz")
+    if ssl_ctx:
+        await web.TCPSite(runner, args.host, args.port + 1, ssl_context=ssl_ctx).start()
+        print(f"  On your phone (Wi-Fi): https://{ip}:{args.port + 1}   (accept the certificate warning once)")
+    else:
+        print(f"  On your phone (Wi-Fi): http://{ip}:{args.port}   (microphone features need HTTPS)")
+    print(f"  Browser output window: http://localhost:{args.port}/?output")
+    if osc:
+        await start_osc_in(hub, port=args.osc_in)
+        print(f"  OSC: lyrics to plugin on UDP {', '.join(f'{h}:{p}' for h, p in osc.targets)}; commands in on UDP {args.osc_in}")
+    print(f"  Fonts folder (shared with the Resolume plugin): {font_dir}\n")
+    try:
+        await asyncio.Event().wait()
+    finally:
+        if ndi:
+            ndi.stop()
+        await runner.cleanup()
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="lyricviz", description="Lyric Visualizer bridge: phone app -> NDI and the Resolume plugin")
+    ap.add_argument("--host", default="0.0.0.0", help="address to listen on (default: all, so phones can connect)")
+    ap.add_argument("--port", type=int, default=8770, help="HTTP port; HTTPS uses the next one (default 8770/8771)")
+    ap.add_argument("--no-https", action="store_true")
+    ap.add_argument("--size", default="1920x1080", help="NDI resolution, e.g. 1920x1080 or 3840x2160")
+    ap.add_argument("--fps", type=int, default=30)
+    ap.add_argument("--ndi-name", default="Lyric Visualizer")
+    ap.add_argument("--ndi-background", default="transparent", choices=["transparent", "black", "green", "follow"],
+                    help="NDI background; 'follow' uses the app's setting (default transparent)")
+    ap.add_argument("--no-ndi", action="store_true")
+    ap.add_argument("--plugin", action="append", default=[], metavar="HOST:PORT",
+                    help="where the Resolume plugin listens (default 127.0.0.1:7400; plugins also announce themselves)")
+    ap.add_argument("--osc-in", type=int, default=7401, help="UDP port for commands from Resolume / the plugin")
+    ap.add_argument("--no-osc", action="store_true")
+    ap.add_argument("--fonts-dir", help="shared fonts folder (default ~/Documents/Lyric Visualizer/Fonts)")
+    ap.add_argument("-v", "--verbose", action="store_true")
+    args = ap.parse_args(argv)
+    if not args.plugin:
+        args.plugin = ["127.0.0.1:7400"]
+    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
+    try:
+        asyncio.run(run(args))
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()
