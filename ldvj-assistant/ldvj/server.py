@@ -35,7 +35,7 @@ def make_app(engine: Engine) -> web.Application:
         return web.FileResponse(WEB / "index.html")
 
     async def info(_):
-        return web.json_response(engine.info())
+        return web.json_response({**engine.info(), "channel": updater.channel()})
 
     async def ws(request):
         sock = web.WebSocketResponse(heartbeat=10)

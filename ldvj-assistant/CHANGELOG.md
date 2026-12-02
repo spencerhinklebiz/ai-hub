@@ -1,5 +1,10 @@
 # What's new
 
+## v0.11.1 (sandbox)
+- **Stable and Sandbox side by side.** Each copy keeps its own channel, so Check for updates in the Sandbox copy brings Sandbox updates, and in the Stable copy, Stable ones.
+- The Sandbox copy opens on port 8766 (Stable stays on 8765), so both can run at once. It shows a yellow **SANDBOX** badge.
+- The start script now opens the right page by itself.
+
 ## v0.11.0 (sandbox)
 **Cue names from a screenshot** (Setup tab → Fill the names in for me → From a screenshot):
 - Take a screenshot of Lightkey's Live view (⌘⇧⌃4 copies it), press ⌘V on the Setup tab, or pick or drop the picture.

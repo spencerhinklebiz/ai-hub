@@ -209,4 +209,10 @@ Click **Check for updates** at the top of the page. It's also checked a few seco
 
 Your own settings go in `profiles/my-rig.yaml` (copy `profiles/default.yaml` and rename the copy). The assistant uses it automatically, and updates never touch it.
 
-Pick the **channel** in the Updates window: **Stable** (tested) or **Sandbox** (newest features, less tested). If the app is running from a git checkout instead of the ZIP, the update runs `git pull`. Updates come from the `claude/loving-wright-9msy09` branch; to use another branch, put `{"branch": "main"}` in `.update.json` next to this README.
+**Stable and Sandbox side by side.** Keep two copies, each in its own folder:
+- **LDVJ Assistant** follows **Stable**: tested, for shows. It opens on http://localhost:8765.
+- **LDVJ Assistant Sandbox** follows **Sandbox**: newest features, less tested. It opens on http://localhost:8766 and shows a yellow **SANDBOX** badge.
+
+Each copy remembers its own channel, so **Check for updates** in each one only brings that channel's updates. Both can run at the same time. Each has its own `.venv`, `my-rig.yaml` and settings: copy your `profiles/my-rig.yaml` across if you want the same rig in both. They share the GitHub key in the Keychain, so you only paste it once.
+
+You can still switch one copy's channel in the Updates window. If the app is running from a git checkout instead of the ZIP, the update runs `git pull`. The channel is stored in `.update.json` next to this README (`{"branch": "..."}`).

@@ -111,8 +111,9 @@ def test_install_downloads_the_channel(tmp_path, monkeypatch):
 
 def test_switching_channels(tmp_path, monkeypatch):
     root = make_install(tmp_path)
-    assert updater.channel(root) == "stable"
+    assert updater.channel(root) == "stable" and updater.default_port(root) == 8765
     updater.set_channel("sandbox", root)
     assert updater.settings(root)["branch"] == "claude/ldvj-sandbox" and updater.channel(root) == "sandbox"
+    assert updater.default_port(root) == 8766          # a sandbox copy can run next to the stable one
     updater.set_channel("stable", root)
     assert updater.settings(root)["branch"] == "claude/loving-wright-9msy09"

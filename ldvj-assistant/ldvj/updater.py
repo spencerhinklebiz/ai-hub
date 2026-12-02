@@ -53,6 +53,15 @@ def channel(root: Path = ROOT) -> str:
     return next((k for k, v in CHANNELS.items() if v == b), b)
 
 
+# Stable and sandbox can be installed side by side, each in its own folder: each copy remembers
+# its channel in .update.json (kept through updates) and opens on its own port, so both can run.
+PORTS = {"stable": 8765, "sandbox": 8766}
+
+
+def default_port(root: Path = ROOT) -> int:
+    return PORTS.get(channel(root), 8765)
+
+
 def settings(root: Path = ROOT) -> dict:
     p = _settings_path(root)
     data = {"repo": REPO, "branch": BRANCH}

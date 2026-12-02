@@ -13,6 +13,5 @@ if [ ! -d .venv ]; then
   .venv/bin/pip install --upgrade pip >/dev/null
   .venv/bin/pip install -r requirements.txt || { read -r -p "Install failed (see above). Press Return to close."; exit 1; }
 fi
-( sleep 3; open "http://localhost:8765" ) &
-echo "LD/VJ Assistant is running. Leave this window open; close it (or press Ctrl+C) to stop."
-.venv/bin/python -m ldvj run "$@"
+echo "LD/VJ Assistant ($(basename "$PWD")) is running. Leave this window open; close it (or press Ctrl+C) to stop."
+.venv/bin/python -m ldvj run --open "$@"

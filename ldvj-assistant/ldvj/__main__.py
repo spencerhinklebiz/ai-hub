@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import logging
 from pathlib import Path
@@ -33,7 +34,8 @@ def main(argv=None) -> None:
     r.add_argument("--demo", nargs="?", const="synth", default=None,
                    help="feed a file (or a synthetic track) instead of the mic")
     r.add_argument("--dry-run", action="store_true", help="don't open MIDI/OSC, just log")
-    r.add_argument("--port", type=int, default=8765)
+    r.add_argument("--port", type=int, default=None, help="web page port (stable 8765, sandbox 8766)")
+    r.add_argument("--open", action="store_true", help="open the control page in the browser once it is up")
     r.add_argument("--host", default="127.0.0.1", help="0.0.0.0 to drive it from a tablet on the same network")
 
     t = sub.add_parser("timecode", help="analyse a song and write its cues")
@@ -67,8 +69,18 @@ def main(argv=None) -> None:
                         set_minutes=args.set_minutes, center_bpm=args.bpm,
                         audio_device=args.audio_device, demo=args.demo, meter=args.meter,
                         profile_path=args.profile)
-        print(f"\n  LD/VJ Assistant: open http://localhost:{args.port}\n")
-        web.run_app(make_app(engine), host=args.host, port=args.port, print=None)
+        from . import updater
+        port = args.port or updater.default_port()
+        edition = "" if updater.channel() == "stable" else f" ({updater.channel()})"
+        url = f"http://localhost:{port}"
+        print(f"\n  LD/VJ Assistant{edition}: open {url}\n")
+        app = make_app(engine)
+        if args.open:
+            async def open_page(_):
+                import webbrowser
+                asyncio.get_running_loop().call_later(1.0, webbrowser.open, url)
+            app.on_startup.append(open_page)
+        web.run_app(app, host=args.host, port=port, print=None)
 
     elif args.cmd == "timecode":
         from .timecoder import timecode_file

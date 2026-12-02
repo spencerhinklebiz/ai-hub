@@ -67,7 +67,7 @@
 </head>
 <body>
 <header>
-  <h1>LD/VJ ASSISTANT</h1>
+  <h1>LD/VJ ASSISTANT <span id="edition" style="display:none;font-size:11px;vertical-align:middle;padding:2px 7px;border-radius:9px;background:var(--warm);color:#111"></span></h1>
   <div class="tabs" id="tabs">
     <button data-mode="opener">Opener</button>
     <button data-mode="headliner">Headliner</button>
@@ -739,7 +739,13 @@ $('#upd-install').onclick = async () => {
   };
   setTimeout(poll, 2000);
 };
-fetch('/api/info').then(r => r.json()).then(j => { myVersion = j.version; $('#upd-btn').title = `v${j.version}`; });
+fetch('/api/info').then(r => r.json()).then(j => {
+  myVersion = j.version; $('#upd-btn').title = `v${j.version}`;
+  if (j.channel && j.channel !== 'stable') {        // the side-by-side test copy: make it obvious
+    $('#edition').textContent = j.channel.toUpperCase(); $('#edition').style.display = '';
+    document.title = `LD/VJ Assistant (${j.channel})`;
+  }
+});
 setTimeout(() => checkUpdates(false), 4000);
 
 connect();
