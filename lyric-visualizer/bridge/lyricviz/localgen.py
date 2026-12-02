@@ -12,8 +12,8 @@ One-step models only repaint at high noise levels, so strength maps onto timeste
 above 0.7 the reference itself fades until 1.0 is plain text-to-image.
 The tiny TAESD autoencoder replaces the full one by default: on a 4-core CPU a 512x320 keyframe
 takes ~0.25 s instead of ~1 s.
-The noise is fixed per seed, so consecutive keyframes of a steady scene stay steady instead of
-flickering; the melt covers the rest. Prompt embeddings are cached, so a new prompt costs one extra
+The noise walks slowly (see LocalSD.noise), so the picture keeps evolving in small related steps
+rather than flickering between unrelated images or freezing on one; the melt fills the gaps. Prompt embeddings are cached, so a new prompt costs one extra
 text-encoder pass and every other keyframe costs encoder + one UNet pass + decoder.
 """
 from __future__ import annotations
@@ -118,7 +118,19 @@ class LocalSD:
             self._emb[prompt] = e
         return e
 
-    def noise(self, seed: int) -> np.ndarray:
+    def noise(self, seed: int, walk: float = 0.0) -> np.ndarray:
+        """The starting noise. `walk` moves it smoothly through an endless chain of noise patterns:
+        1.0 = a completely new pattern, 0.1 = a small step. Small steps give a picture that keeps
+        drifting and reshaping while staying related to the frame before, which is what the melt needs."""
+        if not walk:
+            return self._base_noise(seed)
+        k = int(np.floor(walk))
+        f = float(walk - k)
+        a, b = self._base_noise(seed + k), self._base_noise(seed + k + 1)
+        # cos/sin blend keeps the noise at unit variance all the way through (a straight mix would fade it)
+        return (a * np.cos(f * np.pi / 2) + b * np.sin(f * np.pi / 2)).astype(np.float32)
+
+    def _base_noise(self, seed: int) -> np.ndarray:
         n = self._noise.get(seed)
         if n is None:
             n = np.random.default_rng(seed & 0xFFFFFFFF).standard_normal((1, 4, self.lh, self.lw)).astype(np.float32)
@@ -148,12 +160,13 @@ class LocalSD:
         return 999, max(0.0, 1.0 - (s - 0.7) / 0.3)
 
     # ---- the whole thing
-    def generate(self, prompt: str, image_rgb: np.ndarray | None = None, strength: float = 0.6, seed: int = 0) -> np.ndarray:
+    def generate(self, prompt: str, image_rgb: np.ndarray | None = None, strength: float = 0.6, seed: int = 0,
+                 walk: float = 0.0) -> np.ndarray:
         """One keyframe: HxWx3 uint8 RGB at (self.h, self.w). Without an image it's plain text-to-image."""
         with self.lock:
             t_all = time.monotonic()
             emb = self.embed(prompt)
-            noise = self.noise(seed)
+            noise = self.noise(seed, walk)
             if image_rgb is None:
                 t, lat = 999, noise
                 ab = self.abar[t]
@@ -201,15 +214,15 @@ class LocalBackend:
             self._loading = asyncio.get_running_loop().run_in_executor(None, self._load)
         return await self._loading
 
-    async def img2img(self, image: bytes, prompt: str, strength: float, seed: int, palette=()) -> bytes:
+    async def img2img(self, image: bytes, prompt: str, strength: float, seed: int, palette=(), walk: float = 0.0) -> bytes:
         sd = await self.warm()
-        return await asyncio.to_thread(self._run, sd, image, prompt, strength, seed)
+        return await asyncio.to_thread(self._run, sd, image, prompt, strength, seed, walk)
 
     @staticmethod
-    def _run(sd, image, prompt, strength, seed):
+    def _run(sd, image, prompt, strength, seed, walk=0.0):
         from .melt import cv2
         from .stream import encode_jpeg, fit
         bgr = cv2.imdecode(np.frombuffer(image, np.uint8), cv2.IMREAD_COLOR) if image else None
         rgb = None if bgr is None else cv2.cvtColor(fit(bgr, sd.w, sd.h), cv2.COLOR_BGR2RGB)
-        out = sd.generate(prompt, rgb, strength, seed)
+        out = sd.generate(prompt, rgb, strength, seed, walk)
         return encode_jpeg(cv2.cvtColor(out, cv2.COLOR_RGB2BGR), 88)

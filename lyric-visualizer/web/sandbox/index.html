@@ -56,9 +56,11 @@
         <h2>Live AI</h2>
         <label><span>Keyframes a second</span><input type="range" id="fps" min="0.5" max="5" step="0.5"><b id="fpsV"></b></label>
         <label><span>Reference strength</span><input type="range" id="strength" min="0" max="1" step="0.05"><b id="strengthV"></b></label>
+        <label><span>Evolve</span><input type="range" id="evolve" min="0" max="1" step="0.05"><b id="evolveV"></b></label>
         <label><span>Liquid wobble</span><input type="range" id="wobble" min="0" max="1" step="0.05"><b id="wobbleV"></b></label>
         <label><span>In between</span><select id="melt"><option value="flow">Melt (shapes flow)</option><option value="dissolve">Dissolve</option></select></label>
-        <p class="note">Strength: low keeps your reference video's shapes, high lets the AI repaint freely, 1 ignores the reference.
+        <p class="note">Evolve: how fast the picture keeps changing on its own (0 holds still until the room says something new; 0.25 gives a fresh composition about every four seconds, drifting the whole time).
+          Strength: low keeps your reference video's shapes, high lets the AI repaint freely, 1 ignores the reference.
           Reference: <b id="refKind"></b>. To use this phone's camera, open <b id="camUrl"></b>.</p>
       </section>
       <section>
@@ -133,7 +135,7 @@ function setupDirector() {
   $('preview').onerror = () => setTimeout(() => { $('preview').src = '/api/imagine/live.mjpg?fps=12&t=' + Date.now(); }, 2000);
   $('style').innerHTML = STYLES.map(s => `<option>${s}</option>`).join('');
   const live = k => () => send({ type: 'imagine:live', settings: { [k]: k === 'melt' ? $(k).value : +$(k).value } });
-  for (const k of ['fps', 'strength', 'wobble']) { $(k).oninput = () => { $(k + 'V').textContent = $(k).value; }; $(k).onchange = live(k); }
+  for (const k of ['fps', 'strength', 'evolve', 'wobble']) { $(k).oninput = () => { $(k + 'V').textContent = $(k).value; }; $(k).onchange = live(k); }
   $('melt').onchange = live('melt');
   const set = (k, v) => send({ type: 'imagine:settings', settings: { [k]: v } });
   for (const k of ['balance', 'interval']) { $(k).oninput = () => { $(k + 'V').textContent = $(k).value; }; $(k).onchange = () => set(k, +$(k).value); }
@@ -152,7 +154,7 @@ function render(m) {
   for (const k of ['balance', 'interval']) if (document.activeElement !== $(k)) { $(k).value = s[k]; $(k + 'V').textContent = s[k]; }
   for (const k of ['claude', 'words', 'frozen']) $(k).classList.toggle('on', !!s[k]);
   if (L.available) {
-    for (const k of ['fps', 'strength', 'wobble']) if (document.activeElement !== $(k)) { $(k).value = L.settings[k]; $(k + 'V').textContent = L.settings[k]; }
+    for (const k of ['fps', 'strength', 'evolve', 'wobble']) if (document.activeElement !== $(k)) { $(k).value = L.settings[k]; $(k + 'V').textContent = L.settings[k]; }
     $('melt').value = L.settings.melt;
     $('liveBtn').textContent = L.on ? 'Stop live AI' : 'Start live AI';
     $('liveBtn').classList.toggle('on', !!L.on);

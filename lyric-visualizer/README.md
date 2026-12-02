@@ -147,7 +147,9 @@ Then open `https://<computer>:8771/sandbox/`:
 **Reference** (`--reference`): `feedback` (default: each picture grows out of the last, a slow dream),
 `camera:0` (a webcam on the bridge computer), a path to an image or video (videos loop), or `push`
 (phone camera only). The reference sets the layout: low strength keeps its shapes, 0.8 (the default)
-keeps the layout and repaints everything else, 1 ignores it.
+keeps the layout and repaints everything else, 1 ignores it. **Evolve** sets how fast the picture keeps
+changing on its own (default 0.25: a fresh composition about every four seconds, drifting the whole time;
+0 holds still until the room says something new).
 
 Other generators (`--live-backend`): `local` (the default when OpenVINO is installed), `fal` (cloud,
 paid per image, needs `FAL_KEY`), `a1111` (an AUTOMATIC1111/Forge server on a GPU machine, `--a1111-url`),

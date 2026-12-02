@@ -137,7 +137,7 @@ class FilterBackend:
     name = "test-filter"
     ai = False
 
-    async def img2img(self, image: bytes, prompt: str, strength: float, seed: int, palette=()) -> bytes:
+    async def img2img(self, image: bytes, prompt: str, strength: float, seed: int, palette=(), walk: float = 0.0) -> bytes:
         return await asyncio.to_thread(self._run, image, strength, seed, palette)
 
     def _run(self, image, strength, seed, palette):
@@ -182,11 +182,12 @@ class FalBackend:
             "num_images": 1, "sync_mode": True, "enable_safety_checker": True,
         }
 
-    async def img2img(self, image: bytes, prompt: str, strength: float, seed: int, palette=()) -> bytes:
+    async def img2img(self, image: bytes, prompt: str, strength: float, seed: int, palette=(), walk: float = 0.0) -> bytes:
         if not self.key:
             raise RuntimeError("no fal key: set FAL_KEY (get one at fal.ai > Dashboard > Keys)")
         s = await self._sess()
         headers = {"Authorization": f"Key {self.key}", "Content-Type": "application/json"}
+        seed = seed + int(walk * 3)  # no noise blending in the cloud: a new seed a few times per evolve step
         async with s.post(f"{self.base}/{self.model}", json=self.body(image, prompt, strength, seed), headers=headers) as r:
             if r.status != 200:
                 raise RuntimeError(f"fal answered {r.status}: {(await r.text())[:200]}")
@@ -215,10 +216,11 @@ class A1111Img2Img:
     def __init__(self, url="http://127.0.0.1:7860", steps=4, cfg=1.5, sampler="Euler a", width=768, height=432):
         self.url, self.steps, self.cfg, self.sampler, self.w, self.h = url.rstrip("/"), steps, cfg, sampler, width, height
 
-    async def img2img(self, image: bytes, prompt: str, strength: float, seed: int, palette=()) -> bytes:
+    async def img2img(self, image: bytes, prompt: str, strength: float, seed: int, palette=(), walk: float = 0.0) -> bytes:
         import aiohttp
         body = {"init_images": [base64.b64encode(image).decode()], "prompt": prompt, "negative_prompt": NEGATIVE,
-                "denoising_strength": float(strength), "steps": self.steps, "cfg_scale": self.cfg, "seed": int(seed) & 0x7FFFFFFF,
+                "denoising_strength": float(strength), "steps": self.steps, "cfg_scale": self.cfg,
+                "seed": (int(seed) + int(walk * 3)) & 0x7FFFFFFF,
                 "sampler_name": self.sampler, "width": self.w, "height": self.h}
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60)) as s:
             async with s.post(f"{self.url}/sdapi/v1/img2img", json=body) as r:
@@ -229,7 +231,9 @@ class A1111Img2Img:
 
 
 # --------------------------------------------------------------------------- the live loop
-LIVE_DEFAULT = {"live": False, "fps": 3.0, "strength": 0.55, "inflight": 2, "wobble": 0.35, "melt": "flow"}
+# evolve: how fast the picture keeps changing on its own, in "new pictures" per second (0 = hold still
+# while nothing changes; 0.25 = a fresh composition about every four seconds, drifting the whole time)
+LIVE_DEFAULT = {"live": False, "fps": 3.0, "strength": 0.55, "inflight": 2, "wobble": 0.12, "melt": "flow", "evolve": 0.25}
 
 
 class LiveStream:
@@ -251,7 +255,9 @@ class LiveStream:
         self.stats = {"sent": 0, "shown": 0, "dropped": 0, "failed": 0, "ms": 0, "fps": 0.0}
         self._shown_times: list[float] = []
         self.error = ""
-        self._seed_frame = None  # first-frame canvas when there's no reference and nothing on screen yet
+        self._seed_frame = None
+        self._walk = 0.0  # position along the noise walk (see LocalSD.noise)
+        self._walk_t = 0.0  # first-frame canvas when there's no reference and nothing on screen yet
 
     def configure(self, s: dict):
         for k, v in (s or {}).items():
@@ -261,6 +267,7 @@ class LiveStream:
         st = self.settings
         st["fps"] = min(5.0, max(0.5, st["fps"]))
         st["strength"] = min(1.0, max(0.0, st["strength"]))
+        st["evolve"] = min(2.0, max(0.0, st["evolve"]))
         st["inflight"] = int(min(getattr(self.backend, "max_inflight", 4), max(1, st["inflight"])))
         self.melter.wobble = min(1.0, max(0.0, st["wobble"]))
         if st["melt"] in ("flow", "dissolve"):
@@ -331,13 +338,16 @@ class LiveStream:
         if ref is None:
             return None
         self._seq += 1
-        return self._seq, ref, prompt, palette, seed
+        now = time.monotonic()
+        self._walk += self.settings["evolve"] * (now - self._walk_t) if self._walk_t else 0.0
+        self._walk_t = now
+        return self._seq, ref, prompt, palette, seed, self._walk
 
-    async def _one(self, seq, ref, prompt, palette, seed):
+    async def _one(self, seq, ref, prompt, palette, seed, walk=0.0):
         t0 = time.monotonic()
         try:
             self.stats["sent"] += 1
-            data = await self.backend.img2img(ref, prompt, self.settings["strength"], seed, palette)
+            data = await self.backend.img2img(ref, prompt, self.settings["strength"], seed, palette, walk=walk)
         except asyncio.CancelledError:
             raise
         except Exception as e:

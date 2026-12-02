@@ -74,7 +74,7 @@ class SlowBackend:
     def __init__(self):
         self.calls = 0
 
-    async def img2img(self, image, prompt, strength, seed, palette=()):
+    async def img2img(self, image, prompt, strength, seed, palette=(), walk=0.0):
         self.calls += 1
         n = self.calls
         await asyncio.sleep(0.3 if n == 1 else 0.05)
@@ -221,3 +221,32 @@ def test_local_model_makes_an_image():
     assert out.shape == (320, 512, 3) and out.std() > 10
     again = sd.generate("a glowing sun over a dark ocean, painterly", ref, 0.6, 1)
     assert np.abs(out.astype(int) - again).mean() < 2, "same input and seed gives the same frame (no flicker)"
+
+
+def test_noise_walk_is_smooth_and_keeps_moving():
+    from lyricviz.localgen import LocalSD
+    sd = LocalSD.__new__(LocalSD)  # just the noise maths, no model
+    sd.lh, sd.lw, sd._noise = 8, 8, {}
+    a, b, far = sd.noise(5, 0.0), sd.noise(5, 0.1), sd.noise(5, 3.0)
+    assert np.allclose(sd.noise(5, 1.0), sd.noise(6, 0.0), atol=1e-5), "whole steps land on the next pattern"
+    step = np.abs(b - a).mean()
+    assert 0 < step < 0.5 * np.abs(far - a).mean(), "a small step changes a little; a long walk changes a lot"
+    assert 0.8 < sd.noise(5, 0.5).std() < 1.2, "halfway stays at full strength (no fading to grey)"
+
+
+def test_live_loop_walks_with_evolve():
+    walks = []
+
+    class Rec(FilterBackend):
+        async def img2img(self, image, prompt, strength, seed, palette=(), walk=0.0):
+            walks.append(walk)
+            return await super().img2img(image, prompt, strength, seed, palette)
+
+    async def go():
+        lv = LiveStream(Rec(), Reference("feedback"), Melter(160, 90), prompt_fn=lambda: ("sea", [], 1), size=(160, 96))
+        lv._seed_frame = np.full((96, 160, 3), 90, np.uint8)
+        lv.configure({"live": True, "fps": 5, "evolve": 0.5})
+        await asyncio.sleep(1.0)
+        lv.stop()
+    asyncio.run(go())
+    assert len(walks) >= 3 and walks == sorted(walks) and walks[-1] > 0.2
