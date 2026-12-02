@@ -4,3 +4,4 @@ opencv-python-headless>=4.8   # the melt between keyframes, video/camera referen
 openvino>=2024.0              # runs the image model on the CPU (or Intel graphics)
 transformers>=4.40            # the prompt tokenizer only (no PyTorch needed)
 huggingface_hub>=0.23         # downloads the model the first time (~3 GB, kept in ~/.lyricviz/models)
+psutil>=5.9                   # the resource manager (keeps the AI out of Resolume's and Lightkey's way)

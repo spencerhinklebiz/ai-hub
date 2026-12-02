@@ -1,0 +1,14 @@
+# Apple Silicon Macs (M1/M2/M3/M4): the live AI on the Neural Engine, leaving the CPU and GPU to Resolume and Lightkey.
+#   pip install -r bridge/requirements.txt -r bridge/requirements-apple.txt
+#   python -m lyricviz.localgen convert     # once, ~5 minutes: builds the Neural Engine models
+#   python -m lyricviz.localgen bench       # what this Mac manages, picture sizes and pictures a second
+# These versions are tested together for the conversion; newer torch/transformers pairs can fail it.
+opencv-python-headless>=4.8
+torch==2.7.0
+coremltools==9.0
+transformers==4.46.3
+diffusers==0.32.2
+safetensors>=0.4
+huggingface_hub>=0.23
+numpy<2.3
+psutil>=5.9

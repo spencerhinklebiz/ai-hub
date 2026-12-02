@@ -110,7 +110,7 @@ def build_app(hub, status=lambda: {}, scene=None) -> web.Application:
         # the melted live picture as MJPEG: an <img> tag on any phone or browser can show it
         lv = live_stream()
         from .stream import encode_jpeg
-        fps = min(30.0, max(1.0, float(request.query.get("fps", 20))))
+        asked = min(30.0, max(1.0, float(request.query.get("fps", 20))))
         resp = web.StreamResponse(headers={"Content-Type": "multipart/x-mixed-replace; boundary=frame",
                                            "Cache-Control": "no-store"})
         await resp.prepare(request)
@@ -122,6 +122,7 @@ def build_app(hub, status=lambda: {}, scene=None) -> web.Application:
                     jpg = await asyncio.to_thread(encode_jpeg, f, 80)
                     await resp.write(b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + str(len(jpg)).encode()
                                      + b"\r\n\r\n" + jpg + b"\r\n")
+                fps = min(asked, getattr(hub, "preview_fps", 30))  # the resource manager may slow previews
                 await asyncio.sleep(max(0.0, 1 / fps - (asyncio.get_running_loop().time() - t0)))
         except (ConnectionResetError, asyncio.CancelledError):
             pass

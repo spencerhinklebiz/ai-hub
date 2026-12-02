@@ -16,6 +16,7 @@
   label { display:flex; align-items:center; justify-content:space-between; gap:10px; margin: 8px 0; }
   label span { color: var(--dim); }
   input[type=range] { flex: 1; max-width: 55%; }
+  select { max-width: 60%; }
   select, input[type=text] { background:#0f0f15; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:7px 9px; font:inherit; }
   button { background:#23232e; color:var(--text); border:1px solid var(--line); border-radius:9px; padding:9px 14px; font:inherit; cursor:pointer; }
   button.on { background: var(--acc); color:#111; border-color: var(--acc); font-weight: 700; }
@@ -54,7 +55,7 @@
       </section>
       <section>
         <h2>Live AI</h2>
-        <label><span>Keyframes a second</span><input type="range" id="fps" min="0.5" max="5" step="0.5"><b id="fpsV"></b></label>
+        <label><span>Keyframes a second</span><input type="range" id="fps" min="0.5" max="10" step="0.5"><b id="fpsV"></b></label>
         <label><span>Reference strength</span><input type="range" id="strength" min="0" max="1" step="0.05"><b id="strengthV"></b></label>
         <label><span>Evolve</span><input type="range" id="evolve" min="0" max="1" step="0.05"><b id="evolveV"></b></label>
         <label><span>Liquid wobble</span><input type="range" id="wobble" min="0" max="1" step="0.05"><b id="wobbleV"></b></label>
@@ -62,6 +63,15 @@
         <p class="note">Evolve: how fast the picture keeps changing on its own (0 holds still until the room says something new; 0.25 gives a fresh composition about every four seconds, drifting the whole time).
           Strength: low keeps your reference video's shapes, high lets the AI repaint freely, 1 ignores the reference.
           Reference: <b id="refKind"></b>. To use this phone's camera, open <b id="camUrl"></b>.</p>
+      </section>
+      <section id="resPanel" hidden>
+        <h2>Resources</h2>
+        <label><span>Who comes first</span><select id="profile"></select></label>
+        <div class="row"><button id="resOn">Manager on</button></div>
+        <div id="resMeters" class="status" style="margin-top:8px"></div>
+        <div id="resLimit" class="prompt"></div>
+        <div id="resAdvice" class="note"></div>
+        <div id="resEvents" class="note"></div>
       </section>
       <section>
         <h2>The room</h2>
@@ -144,6 +154,8 @@ function setupDirector() {
   for (const k of ['claude', 'words', 'frozen']) $(k).onclick = () => set(k, !(state && state.settings[k]));
   $('now').onclick = () => send({ type: 'imagine:now' });
   $('forget').onclick = () => { if (confirm('Forget everything the room has said?')) send({ type: 'imagine:forget' }); };
+  $('profile').onchange = () => send({ type: 'imagine:resources', profile: $('profile').value });
+  $('resOn').onclick = () => { const r = state && state.live && state.live.resources; send({ type: 'imagine:resources', enabled: !(r && r.enabled) }); };
   $('liveBtn').onclick = () => send({ type: 'imagine:live', settings: { live: !(state && state.live && state.live.on) } });
 }
 function render(m) {
@@ -161,12 +173,35 @@ function render(m) {
     $('refKind').textContent = L.reference + (L.reference_error ? ` (${L.reference_error})` : '');
     $('liveStatus').innerHTML = (L.ai ? '' : '<span class="warn">TEST FILTER, not AI. </span>') + (L.status || '') +
       (L.on ? ` · melt ${L.melt_ms} ms/frame` : '');
+    renderResources(L);
   } else {
     $('liveBtn').disabled = true; $('liveStatus').textContent = L.status || 'Live AI is off on this bridge.';
   }
   $('prompt').textContent = m.prompt ? 'Prompt: ' + m.prompt : (m.status || '');
   $('convs').innerHTML = (m.conversations || []).map(c => `<div class="conv"><b>${esc(c.source)}</b> · ${Math.round(c.share * 100)}%
      <span class="status">${(c.top || []).map(esc).join(', ')}</span><div class="bar"><i style="width:${Math.round(c.share * 100)}%"></i></div></div>`).join('');
+}
+function renderResources(L) {
+  const r = L.resources;
+  $('resPanel').hidden = !r;
+  if (!r) return;
+  if ($('profile').options.length === 0) $('profile').innerHTML = Object.entries(r.profiles).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
+  if (document.activeElement !== $('profile')) $('profile').value = r.profile;
+  $('resOn').textContent = r.enabled ? 'Manager on' : 'Manager off';
+  $('resOn').classList.toggle('on', !!r.enabled);
+  const m = r.metrics || {}, sh = m.show || {}, apps = m.apps || {};
+  const bits = [];
+  if (m.cpu != null) bits.push(`CPU ${Math.round(m.cpu)}% (AI and bridge ${Math.round(m.bridge_cpu)}%)`);
+  if (m.mem_avail_mb != null) bits.push(`memory free ${(m.mem_avail_mb / 1024).toFixed(1)} of ${(m.mem_total_mb / 1024).toFixed(0)} GB`);
+  if (m.pressure && m.pressure !== 'normal') bits.push(`<span class="warn">memory pressure ${esc(m.pressure)}</span>`);
+  if (m.thermal && m.thermal !== 'normal') bits.push('<span class="warn">hot, slowed down</span>');
+  for (const [a, v] of Object.entries(apps)) bits.push(`${esc(a)} ${Math.round(v.cpu)}% CPU, ${(v.mem_mb / 1024).toFixed(1)} GB`);
+  if (sh.ndi_late_frac != null) bits.push(`NDI ${sh.ndi_late_frac < 0.01 ? 'smooth' : `<span class="warn">${Math.round(sh.ndi_late_frac * 100)}% frames late</span>`}`);
+  bits.push(`AI ${(L.stats && L.stats.fps) || 0} pictures/s, aiming for ${L.aim_fps}, ${L.size ? L.size.join('x') : ''}`);
+  $('resMeters').innerHTML = bits.join(' · ');
+  $('resLimit').textContent = r.limiting.length ? `Holding back (step ${r.level} of ${r.max_level}): ${r.limiting.join(', ')}` : 'No limits: the AI has all it asked for.';
+  $('resAdvice').innerHTML = (r.advice || []).map(t => '💡 ' + esc(t)).join('<br>');
+  $('resEvents').innerHTML = (r.events || []).slice(0, 5).map(e => `${new Date(e.t * 1000).toLocaleTimeString()} ${esc(e.msg)}`).join('<br>');
 }
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 

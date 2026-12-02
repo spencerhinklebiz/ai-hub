@@ -23,6 +23,33 @@ def parse_target(s: str):
     return (host or "127.0.0.1", int(port))
 
 
+def local_available() -> bool:
+    """Is there an engine for the free local model? (OpenVINO, or torch + coremltools on Apple Silicon)"""
+    import importlib.util as u
+    if not u.find_spec("transformers"):
+        return False
+    return bool(u.find_spec("openvino") or u.find_spec("torch"))
+
+
+def start_ai_process(args, w, h):
+    """Run the AI in its own low-priority process on this machine: the show apps get the CPU first, and a crash
+    or memory spike in the AI can't take the bridge (and the NDI output) down with it."""
+    import secrets
+    import subprocess
+    import sys
+    from .stream import RemoteBackend
+    token = secrets.token_urlsafe(24)
+    port = args.ai_process_port
+    cmd = [sys.executable, "-m", "lyricviz.worker", "--host", "127.0.0.1", "--port", str(port), "--nice", "10", "--with-parent",
+           "--engine", args.engine, "--compute", args.compute, "--model", args.local_model, "--size", f"{w}x{h}"]
+    env = dict(os.environ, LYRICVIZ_WORKER_TOKEN=token)  # in the environment, not the command line (ps shows that)
+    proc = subprocess.Popen(cmd, env=env)
+    log.info("AI runs in its own low-priority process (pid %d)", proc.pid)
+    backend = RemoteBackend(f"http://127.0.0.1:{port}", token, timeout=20.0, retry_after=3.0, label="AI process")
+    backend.process = proc
+    return backend
+
+
 def make_live(args):
     """Live mode (AI keyframes from a reference, melted to smooth video), if OpenCV is installed."""
     if args.live_backend == "off":
@@ -39,17 +66,32 @@ def make_live(args):
     lw, lh = (int(x) for x in args.live_size.lower().split("x"))
     mw, mh = (int(x) for x in args.melt_size.lower().split("x"))
     kind = args.live_backend
-    if kind == "auto":  # free first: the local model if OpenVINO is installed
-        try:
-            import openvino  # noqa: F401
-            import transformers  # noqa: F401
+    if kind == "auto":  # free first: the local model if an engine for it is installed
+        if args.worker_url:
+            kind = "remote"
+        elif local_available():
             kind = "local"
-        except ImportError:
+        else:
             kind = "fal" if os.environ.get("FAL_KEY") else "filter"
-    if kind == "local":
-        from .localgen import LocalBackend
+    if kind in ("local", "remote") or args.ai_process:
         lw, lh = lw // 64 * 64, lh // 64 * 64
-        backend = LocalBackend(args.local_model, lw, lh, device=args.local_device, vae=args.local_vae)
+    if args.ai_process and kind in ("auto", "local"):
+        backend = start_ai_process(args, lw, lh)
+    elif kind == "remote":
+        from .stream import RemoteBackend
+        if not args.worker_url:
+            raise SystemExit("--live-backend remote needs --worker-url")
+        fallback = None
+        if local_available() and not args.no_fallback:
+            from .localgen import LocalBackend
+            fallback = LocalBackend(args.local_model, lw, lh, device=args.local_device, vae=args.local_vae,
+                                    engine=args.engine, compute=args.compute)
+        backend = RemoteBackend(args.worker_url, os.environ.get("LYRICVIZ_WORKER_TOKEN", ""), args.worker_fingerprint,
+                                fallback=fallback)
+    elif kind == "local":
+        from .localgen import LocalBackend
+        backend = LocalBackend(args.local_model, lw, lh, device=args.local_device, vae=args.local_vae,
+                               engine=args.engine, compute=args.compute)
     elif kind == "fal":
         backend = FalBackend(args.fal_model, steps=args.live_steps)
     elif kind == "a1111":
@@ -60,6 +102,49 @@ def make_live(args):
     if not getattr(backend, "ai", True):
         log.warning("live mode is using the TEST FILTER (not AI). Set FAL_KEY or pass --live-backend fal|a1111 for real images")
     return live
+
+
+def start_resources(args, imaginer, ndi, hub):
+    """The resource manager: caps the live AI so the show (NDI, Resolume, Lightkey) always comes first."""
+    live = imaginer.live if imaginer else None
+    if live is None or args.profile == "off":
+        return None
+    try:
+        from .resources import ResourceManager, Sampler
+        sampler = Sampler()
+    except ImportError:
+        log.warning("resource manager is off: pip install psutil")
+        return None
+
+    async def apply(lim):
+        hub.preview_fps = lim["preview_fps"]
+        await live.apply_limits(lim)
+
+    def show_stats():
+        d = {"ai_fps": live.stats.get("fps", 0)}
+        if ndi is not None and ndi.running:
+            d.update(ndi_frames=ndi.frames, ndi_late=ndi.late)
+        return d
+
+    rm = ResourceManager(apply, show_stats, sampler, profile=args.profile)
+    imaginer.resources = rm
+
+    async def loop():
+        last_pub = 0.0
+        while True:
+            await asyncio.sleep(rm.interval)
+            try:
+                await rm.tick()
+                now = asyncio.get_running_loop().time()
+                if now - last_pub > 4:  # the director page's Resources panel
+                    last_pub = now
+                    await imaginer.publish_state()
+            except Exception:
+                log.exception("resource manager")
+
+    rm.task = asyncio.get_running_loop().create_task(loop())
+    log.info("resource manager on (%s profile)", args.profile)
+    return rm
 
 
 async def run(args):
@@ -100,6 +185,8 @@ async def run(args):
             log.warning("%s", ndi.error)
             log.warning("Install the NDI runtime (ndi.video/tools) or run with --no-ndi")
 
+    resources = start_resources(args, imaginer, ndi, hub)
+
     def status():
         return {"ndi": bool(ndi and ndi.running), "ndi_error": ndi.error if ndi else "off",
                 "controls": len(hub.controls), "outputs": len(hub.outputs),
@@ -135,8 +222,13 @@ async def run(args):
     try:
         await asyncio.Event().wait()
     finally:
+        if resources is not None:
+            resources.task.cancel()
         if imaginer:
             await imaginer.stop()
+            proc = getattr(imaginer.live.backend, "process", None) if imaginer.live is not None else None
+            if proc is not None:
+                proc.terminate()
         if ndi:
             ndi.stop()
         await runner.cleanup()
@@ -165,7 +257,7 @@ def main(argv=None):
     ap.add_argument("--imagine-size", default="1024x576", help="generated image size")
     ap.add_argument("--imagine-steps", type=int, default=4, help="sampling steps (4 suits SDXL-Turbo)")
     ap.add_argument("--imagine-model", default="claude-opus-5-5", help="Claude model for the optional extrapolate step")
-    ap.add_argument("--live-backend", default="auto", choices=["auto", "local", "fal", "a1111", "filter", "off"],
+    ap.add_argument("--live-backend", default="auto", choices=["auto", "local", "remote", "fal", "a1111", "filter", "off"],
                     help="live mode keyframes: local (free, this computer's processor via OpenVINO), fal (cloud, paid, needs"
                          " FAL_KEY), a1111 (a GPU machine), filter (offline test, not AI); auto = local when OpenVINO is installed")
     ap.add_argument("--local-model", default="sdxs", help="local model: sdxs (fastest), sd-turbo, or a folder")
@@ -178,6 +270,18 @@ def main(argv=None):
     ap.add_argument("--live-size", default="576x320", help="keyframe size (local models round to multiples of 64)")
     ap.add_argument("--melt-size", default="960x540", help="melt working size (CPU cost grows with it)")
     ap.add_argument("--live-steps", type=int, default=4, help="sampling steps per keyframe")
+    ap.add_argument("--engine", default="auto", choices=["auto", "openvino", "coreml", "torch"],
+                    help="local AI engine: coreml (Apple Neural Engine), openvino (Intel), torch (NVIDIA / Apple GPU)")
+    ap.add_argument("--compute", default="ne", choices=["ne", "gpu", "all"],
+                    help="Core ML: ne = Neural Engine (leaves the GPU to Resolume), gpu, all")
+    ap.add_argument("--profile", default="balanced", choices=["show", "balanced", "max", "off"],
+                    help="resource manager: show = Resolume/Lightkey first, max = AI takes all that's free, off")
+    ap.add_argument("--ai-process", action="store_true",
+                    help="run the local AI in its own low-priority process (the show apps get the CPU first)")
+    ap.add_argument("--ai-process-port", type=int, default=8776)
+    ap.add_argument("--worker-url", default="", help="AI worker on another machine, e.g. https://studio-mac.local:8775")
+    ap.add_argument("--worker-fingerprint", default="", help="the worker's certificate fingerprint (it prints it)")
+    ap.add_argument("--no-fallback", action="store_true", help="don't fall back to the local AI when the worker is down")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args(argv)
     if not args.plugin:

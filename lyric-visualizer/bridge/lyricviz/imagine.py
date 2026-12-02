@@ -276,6 +276,7 @@ class Imaginer:
             if scene is not None:
                 scene.melter = live.melter
         self.live_status = ""
+        self.resources = None  # resources.ResourceManager, when live mode and psutil are available
 
     # ---- messages from the sandbox pages
     async def handle(self, msg: dict):
@@ -300,6 +301,14 @@ class Imaginer:
             await self.publish_state()
         elif t == "imagine:live":
             await self.set_live(msg.get("settings") or {})
+        elif t == "imagine:resources" and self.resources is not None:
+            if "profile" in msg:
+                self.resources.set_profile(msg["profile"])
+            if "enabled" in msg:
+                self.resources.enabled = bool(msg["enabled"])
+                if self.live is not None:
+                    await self.live.apply_limits(self.resources.limits)
+            await self.publish_state()
         elif t == "imagine:now":
             self._wake.set()
         elif t == "imagine:forget":
@@ -373,7 +382,9 @@ class Imaginer:
             return {"available": False, "status": self.live_status}
         return {"available": True, "on": lv.running, "settings": lv.settings, "backend": lv.backend.name,
                 "ai": getattr(lv.backend, "ai", True), "reference": lv.ref.kind, "reference_error": lv.ref.error,
-                "stats": lv.stats, "melt_ms": round(lv.melter.stats["frame_ms"], 1), "status": self.live_status}
+                "stats": lv.stats, "melt_ms": round(lv.melter.stats["frame_ms"], 1), "status": self.live_status,
+                "aim_fps": lv.fps, "size": list(lv.size),
+                "resources": self.resources.state() if self.resources is not None else None}
 
     # ---- the loop
     def start(self):

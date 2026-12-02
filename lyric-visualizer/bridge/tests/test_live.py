@@ -226,7 +226,8 @@ def test_local_model_makes_an_image():
 def test_noise_walk_is_smooth_and_keeps_moving():
     from lyricviz.localgen import LocalSD
     sd = LocalSD.__new__(LocalSD)  # just the noise maths, no model
-    sd.lh, sd.lw, sd._noise = 8, 8, {}
+    sd.engine = type("E", (), {"w": 64, "h": 64})()
+    sd._noise = {}
     a, b, far = sd.noise(5, 0.0), sd.noise(5, 0.1), sd.noise(5, 3.0)
     assert np.allclose(sd.noise(5, 1.0), sd.noise(6, 0.0), atol=1e-5), "whole steps land on the next pattern"
     step = np.abs(b - a).mean()

@@ -151,10 +151,54 @@ keeps the layout and repaints everything else, 1 ignores it. **Evolve** sets how
 changing on its own (default 0.25: a fresh composition about every four seconds, drifting the whole time;
 0 holds still until the room says something new).
 
-Other generators (`--live-backend`): `local` (the default when OpenVINO is installed), `fal` (cloud,
+Other generators (`--live-backend`): `local` (the default when OpenVINO or Core ML is installed), `remote` (see below), `fal` (cloud,
 paid per image, needs `FAL_KEY`), `a1111` (an AUTOMATIC1111/Forge server on a GPU machine, `--a1111-url`),
 `filter` (an offline test that is clearly labelled as not AI). Useful options: `--local-model sd-turbo`
 (richer, about half the speed), `--local-device GPU` (Intel graphics), `--live-size`, `--melt-size`.
+
+**Apple Silicon Macs (M1 and later).** The AI runs on the Neural Engine, a part of the chip that sits
+idle during a show, so the CPU and GPU stay free for Resolume and Lightkey:
+
+```
+pip install -r bridge/requirements.txt -r bridge/requirements-apple.txt
+cd bridge
+python -m lyricviz.localgen convert        # once, about 5 minutes (close other apps on an 8 GB Mac)
+python -m lyricviz.localgen bench          # pictures a second at each size, on this Mac
+python -m lyricviz --engine coreml --ai-process --profile show
+```
+
+`--compute gpu` uses the graphics chip instead (try both with `bench --compute gpu`; the Neural Engine
+leaves the GPU to Resolume). On an Intel Mac, `requirements-live.txt` and OpenVINO as above.
+
+**Resource manager** (on whenever live AI is). Every two seconds it checks the CPU, free memory, macOS
+memory pressure, heat, how much Resolume and Lightkey are using, and whether the NDI output is keeping
+its frame rate. When the machine gets busy it steps the AI down, cheapest first: browser preview rate,
+then AI pictures a second, picture size, dissolve instead of melt, and finally fewer CPU cores. Pressure
+moves it down at once; it only gives back after 12 seconds of headroom, so it doesn't see-saw. It never
+raises anything above what the director set. The director page's **Resources** panel shows all of this,
+what it's holding back and why, and tips (for example "close browsers on an 8 GB Mac").
+`--profile show` (Resolume and Lightkey first), `balanced` (default), `max` (rehearsal or a machine only
+for AI), `off`. `--ai-process` runs the AI in its own low-priority process: the show apps always get the
+processor first, and if the AI ever crashes or runs out of memory, the NDI output and lyrics carry on.
+
+**AI on another machine** (a spare Mac, a gaming PC, or a rented cloud machine). On that machine:
+
+```
+cd bridge && LYRICVIZ_WORKER_TOKEN=<long random secret> python -m lyricviz.worker --https
+```
+
+It prints a certificate fingerprint. On the show Mac:
+
+```
+LYRICVIZ_WORKER_TOKEN=<same secret> python -m lyricviz --worker-url https://<machine>:8775 --worker-fingerprint <fingerprint>
+```
+
+Only a small reference picture and the prompt travel; the answer is one JPEG. If the worker stops
+answering, the show Mac falls back to its own AI within a few seconds and switches back when the worker
+returns (`--no-fallback` to turn that off). For a cloud machine, `bridge/deploy/worker-setup.sh` sets
+it up; a compute-optimised Intel Xeon with 8+ cores (AWS c7i, Google C3) runs about twice this laptop's
+speed, an NVIDIA GPU machine (`--engine torch`) much more. Allow port 8775 from your venue's address only,
+and keep the token secret (it's never put on the command line of the process).
 
 Privacy: what the phones hear stays in the bridge's memory for five minutes and is never written to disk.
 Claude is off until the director turns it on; then the last minute of each conversation goes to the Anthropic API.

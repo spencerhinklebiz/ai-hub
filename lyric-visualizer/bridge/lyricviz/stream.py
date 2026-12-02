@@ -230,6 +230,109 @@ class A1111Img2Img:
         return base64.b64decode(data["images"][0].split(",", 1)[-1])
 
 
+class RemoteBackend:
+    """Pictures from an AI worker on another machine (python -m lyricviz.worker), falling back to a local
+    backend while the worker can't be reached. Also used for a local worker in its own low-priority process."""
+    ai = True
+    default_strength = 0.8
+    max_inflight = 2  # one picture travelling while the worker makes the next
+
+    def __init__(self, url, token="", fingerprint="", fallback=None, timeout=6.0, retry_after=10.0, label=None):
+        self.url = url.rstrip("/")
+        self.token = token
+        self.fingerprint = fingerprint
+        self.fallback = fallback
+        self.timeout = timeout
+        self.retry_after = retry_after
+        self.label = label or "remote " + self.url.split("://", 1)[-1].split("/")[0]
+        self.down_until = 0.0
+        self.error = ""
+        self.size = (576, 320)
+        self.stats = {"remote": 0, "fallback": 0, "failures": 0}
+        self._session = None
+
+    @property
+    def name(self):
+        if self.down_until > time.monotonic() and self.fallback is not None:
+            return f"{self.fallback.name} (fallback: {self.label} unreachable)"
+        return self.label
+
+    @property
+    def sd(self):  # for the worker's /health and the UI: "ready" once we've had a picture
+        return self if self.stats["remote"] else None
+
+    def _ssl(self):
+        if self.fingerprint:
+            import aiohttp
+            return aiohttp.Fingerprint(bytes.fromhex(self.fingerprint.replace(":", "")))
+        return None
+
+    async def _sess(self):
+        import aiohttp
+        if self._session is None or self._session.closed:
+            self._session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=self.timeout),
+                                                  headers={"Authorization": f"Bearer {self.token}"} if self.token else {})
+        return self._session
+
+    async def warm(self):
+        try:
+            s = await self._sess()
+            async with s.get(f"{self.url}/health", ssl=self._ssl()) as r:
+                if r.status != 200:
+                    raise RuntimeError(f"worker answered {r.status}")
+                return await r.json()
+        except Exception as e:
+            self._mark_down(e)
+            return None
+
+    def _mark_down(self, e):
+        self.stats["failures"] += 1
+        self.error = str(e) or type(e).__name__
+        self.down_until = time.monotonic() + self.retry_after
+        log.warning("AI worker %s unreachable (%s)%s", self.label, self.error,
+                    "; using the local AI meanwhile" if self.fallback is not None else "")
+
+    async def img2img(self, image: bytes, prompt: str, strength: float, seed: int, palette=(), walk: float = 0.0) -> bytes:
+        if self.down_until > time.monotonic() and self.fallback is not None:
+            self.stats["fallback"] += 1
+            return await self.fallback.img2img(image, prompt, strength, seed, palette, walk=walk)
+        body = {"image": base64.b64encode(image).decode() if image else "", "prompt": prompt, "strength": strength,
+                "seed": int(seed), "walk": float(walk)}
+        try:
+            s = await self._sess()
+            async with s.post(f"{self.url}/img2img", json=body, ssl=self._ssl()) as r:
+                if r.status != 200:
+                    raise RuntimeError(f"worker answered {r.status}: {(await r.text())[:120]}")
+                data = await r.read()
+            self.stats["remote"] += 1
+            self.down_until = 0.0
+            self.error = ""
+            return data
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            self._mark_down(e)
+            if self.fallback is None:
+                raise RuntimeError(f"AI worker unreachable: {self.error}")
+            self.stats["fallback"] += 1
+            return await self.fallback.img2img(image, prompt, strength, seed, palette, walk=walk)
+
+    async def set_size(self, w, h, threads=None):
+        self.size = (w, h)
+        try:
+            s = await self._sess()
+            async with s.post(f"{self.url}/config", json={"size": [w, h], "threads": threads}, ssl=self._ssl()) as r:
+                await r.read()
+        except Exception as e:
+            log.info("couldn't resize the AI worker: %s", e)
+        if self.fallback is not None and hasattr(self.fallback, "set_size"):
+            await self.fallback.set_size(w, h, threads)
+
+    async def close(self):
+        if self._session is not None:
+            await self._session.close()
+
+
 # --------------------------------------------------------------------------- the live loop
 # evolve: how fast the picture keeps changing on its own, in "new pictures" per second (0 = hold still
 # while nothing changes; 0.25 = a fresh composition about every four seconds, drifting the whole time)
@@ -257,7 +360,10 @@ class LiveStream:
         self.error = ""
         self._seed_frame = None
         self._walk = 0.0  # position along the noise walk (see LocalSD.noise)
-        self._walk_t = 0.0  # first-frame canvas when there's no reference and nothing on screen yet
+        self._walk_t = 0.0
+        self.limits = {"fps": 99.0, "melt": "flow"}
+        self._full_size = None
+        self._threads = None  # set by the resource manager; caps the settings above  # first-frame canvas when there's no reference and nothing on screen yet
 
     def configure(self, s: dict):
         for k, v in (s or {}).items():
@@ -265,17 +371,43 @@ class LiveStream:
                 d = LIVE_DEFAULT[k]
                 self.settings[k] = bool(v) if isinstance(d, bool) else type(d)(v)
         st = self.settings
-        st["fps"] = min(5.0, max(0.5, st["fps"]))
+        st["fps"] = min(10.0, max(0.5, st["fps"]))
         st["strength"] = min(1.0, max(0.0, st["strength"]))
         st["evolve"] = min(2.0, max(0.0, st["evolve"]))
         st["inflight"] = int(min(getattr(self.backend, "max_inflight", 4), max(1, st["inflight"])))
         self.melter.wobble = min(1.0, max(0.0, st["wobble"]))
-        if st["melt"] in ("flow", "dissolve"):
-            self.melter.mode = st["melt"] if cv2 is not None else "dissolve"
+        self._apply_melt()
         if st["live"]:
             self.start()
         else:
             self.stop()
+
+    def _apply_melt(self):
+        mode = self.settings["melt"] if self.settings["melt"] in ("flow", "dissolve") else "flow"
+        if self.limits.get("melt") == "dissolve":
+            mode = "dissolve"
+        self.melter.mode = mode if cv2 is not None else "dissolve"
+
+    @property
+    def fps(self) -> float:
+        """What we actually aim for: the director's setting, capped by the resource manager."""
+        return min(self.settings["fps"], self.limits.get("fps", 99.0))
+
+    async def apply_limits(self, lim: dict):
+        """From the resource manager: fps cap, picture size, melt mode, CPU threads."""
+        from .localgen import SIZES
+        self.limits = {"fps": lim.get("fps", 99.0), "melt": lim.get("melt", "flow")}
+        self._apply_melt()
+        if not hasattr(self.backend, "set_size"):  # cloud / A1111 / filter: nothing local to shrink
+            return
+        if self._full_size is None:
+            self._full_size = tuple(self.size)
+        idx = int(lim.get("size", 0))
+        w, h = self._full_size if idx == 0 else SIZES[min(len(SIZES) - 1, idx)]
+        if (w, h) != tuple(self.size) or lim.get("threads") != self._threads:
+            self._threads = lim.get("threads")
+            await self.backend.set_size(w, h, self._threads)
+            self.size = (w, h)
 
     @property
     def running(self) -> bool:
@@ -324,7 +456,7 @@ class LiveStream:
                 t = asyncio.get_running_loop().create_task(self._one(*job))
                 tasks.add(t)
                 t.add_done_callback(tasks.discard)
-                await asyncio.sleep(max(0.0, 1.0 / self.settings["fps"] - (time.monotonic() - t0)))
+                await asyncio.sleep(max(0.0, 1.0 / self.fps - (time.monotonic() - t0)))
         finally:
             for t in tasks:
                 t.cancel()
