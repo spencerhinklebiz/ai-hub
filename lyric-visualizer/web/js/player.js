@@ -1,6 +1,7 @@
 // Song clock, card playback and auto-sync from heard words.
 import { buildCards, cardAt, wordAt } from './analyze.js';
 import { normWord } from './lyrics.js';
+import { cleanCards } from './clean.js';
 
 export class Clock {
   constructor(now = () => performance.now() / 1000) {
@@ -25,6 +26,7 @@ export class Player {
     this.cards = [];
     this.mode = 'auto';
     this.maxWords = 5;
+    this.clean = 'off';
     this.cur = -1;
     this.word = -1;
   }
@@ -33,7 +35,7 @@ export class Player {
     this.rebuild();
   }
   rebuild() {
-    this.cards = buildCards(this.lines, { mode: this.mode, maxWords: this.maxWords });
+    this.cards = cleanCards(buildCards(this.lines, { mode: this.mode, maxWords: this.maxWords }), this.clean);
     this.cur = -2; // force a card event on next tick
     this.word = -2;
   }
@@ -42,6 +44,12 @@ export class Player {
     if (maxWords) this.maxWords = maxWords;
     this.rebuild();
   }
+  setClean(mode) {
+    this.clean = mode;
+    this.rebuild();
+  }
+  /** True once the last card has gone by (the song is over, or nearly). */
+  get finished() { return this.cards.length > 0 && this.clock.time > this.cards[this.cards.length - 1].end + 2; }
   get time() { return this.clock.time; }
   tick() {
     const t = this.clock.time;

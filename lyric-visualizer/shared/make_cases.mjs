@@ -17,3 +17,12 @@ const out = defs.map((d) => {
 });
 fs.writeFileSync(new URL('./layout_cases.json', import.meta.url), JSON.stringify(out, null, 1));
 console.log(out.map((o) => `${o.name}: ${o.expect.size.toFixed(2)} ${JSON.stringify(o.expect.lines)}`).join('\n'));
+
+// Kinetic placement: every renderer must place card N the same way.
+import { cardMotion, rand01 } from '../web/js/motion.js';
+const motion = {
+  rand: [0, 1, 2, 7, 12345, 4294967295, 99999999].map((s) => ({ seed: s, r: rand01(s) })),
+  cards: [[0, 'word'], [1, 'phrase'], [2, 'word'], [17, 'line'], [255, 'phrase'], [100000, 'word']].map(([id, layout]) => ({ id, layout, expect: cardMotion(id, layout, 'kinetic') })),
+};
+fs.writeFileSync(new URL('./motion_cases.json', import.meta.url), JSON.stringify(motion, null, 1));
+console.log(`motion: ${motion.cards.length} cards`);

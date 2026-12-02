@@ -10,7 +10,8 @@ import logging
 log = logging.getLogger("lyricviz")
 
 CARD_FIELDS = ("id", "layout", "font", "chorus", "words")
-COMMANDS = {"next", "prev", "tap", "play", "pause", "toggle", "restart", "nudge", "mode", "font", "pack", "fontMode", "style"}
+COMMANDS = {"next", "prev", "tap", "play", "pause", "toggle", "restart", "nudge", "mode", "font", "pack", "fontMode", "style",
+            "nextSong", "prevSong", "hide", "clean"}
 
 
 def clean_card(card: dict) -> dict | None:

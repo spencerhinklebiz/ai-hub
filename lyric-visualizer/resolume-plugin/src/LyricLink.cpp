@@ -224,6 +224,7 @@ bool ApplyMessage( LyricState& st, const OscMessage& m, double now )
 		s.pulse  = num( 6, s.pulse );
 		s.glow   = num( 7, s.glow );
 		s.margin = num( 8, s.margin );
+		if( !str( 9 ).empty() ) s.motion = str( 9 );// added in 0.2; older bridges send 9 args
 		Style& o = st.style;
 		bool relayout = s.textCase != o.textCase || s.size != o.size || s.margin != o.margin;
 		st.style      = s;

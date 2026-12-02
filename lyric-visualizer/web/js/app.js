@@ -6,6 +6,8 @@ import { Renderer, DEFAULT_STYLE } from './renderer.js';
 import { LiveComposer } from './live.js';
 import { BridgeLink } from './link.js';
 import { searchLyrics, getLyrics, identifySong, libraryList, librarySave, libraryRemove } from './sources.js';
+import { cleanCards } from './clean.js';
+import { Setlist } from './setlist.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -15,7 +17,7 @@ const OUTPUT_ONLY = params.has('output');
 const SETTINGS_KEY = 'lv:settings';
 const defaults = {
   ...DEFAULT_STYLE, mode: 'auto', maxWords: 5, mic: false, wake: true,
-  bridgeUrl: '', auddToken: '', lang: navigator.language || 'en-US', lag: 0.6, customFonts: [],
+  bridgeUrl: '', auddToken: '', lang: navigator.language || 'en-US', lag: 0.6, customFonts: [], clean: 'off',
 };
 const S = { ...defaults, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') };
 const save = () => localStorage.setItem(SETTINGS_KEY, JSON.stringify(S));
@@ -65,17 +67,44 @@ const bridge = new BridgeLink({
   onMessage: (m) => { if (OUTPUT_ONLY) outputMessage(m); else if (m.type === 'font' && m.data) addFontData(m.name, unb64(m.data)); },
 });
 
+let hidden = false;
+let currentWord = -1;
 function showCard(card) {
+  if (card && S.clean !== 'off') card = cleanCards([card], S.clean)[0] || null; // live words aren't pre-cleaned
   currentCard = card;
-  if (!card) { renderer.showCard(null); bridge.send({ type: 'clear' }); return; }
+  currentWord = -1;
+  if (!card || hidden) { renderer.showCard(null); bridge.send({ type: 'clear' }); return; }
   const font = fontFor(card, S);
   renderer.showCard(card, font);
   bridge.send({ type: 'card', card: { id: card.id, layout: card.layout, chorus: card.chorus, font, words: card.words.map((w) => ({ text: w.text, emph: !!w.emph })) } });
 }
 function showWord(i) {
+  currentWord = i;
+  if (hidden) return;
   renderer.setWord(i);
   bridge.send({ type: 'word', i });
 }
+/** Blank every output without stopping the song; showing again picks up where the song is. */
+function setHidden(h) {
+  hidden = h;
+  $('btnBlank').classList.toggle('on', hidden);
+  $('btnBlank').textContent = hidden ? 'Show' : 'Hide';
+  const c = currentCard;
+  const w = currentWord;
+  showCard(c);
+  if (c && w >= 0) showWord(w);
+  updateHud();
+}
+function updateHud() {
+  const parts = [];
+  if (hidden) parts.push('<b>LYRICS HIDDEN</b>');
+  if (S.clean !== 'off') parts.push('clean');
+  const nx = setlist.upNext;
+  if (player.finished && nx) parts.push(`up next: ${esc(nx.title)}`);
+  $('hudInfo').innerHTML = parts.join(' · ');
+}
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
 function pushStyle() {
   renderer.setStyle(styleOf());
   document.body.classList.toggle('transparent', S.bg === 'transparent');
@@ -97,13 +126,16 @@ function outputMessage(m) {
 const player = new Player({ onCard: (c) => { if (!S_live) showCard(c); }, onWord: (i) => { if (!S_live) showWord(i); } });
 player.mode = S.mode;
 player.maxWords = S.maxWords;
+player.clean = S.clean;
+const setlist = new Setlist();
 let song = null;
 let flat = [];
 let S_live = false;
 const live = new LiveComposer({ onCard: (c) => { if (S_live) showCard(c); }, onWord: (i) => { if (S_live) showWord(i); } });
 
-function loadSong(s) {
+function loadSong(s, { fromSetlist = false } = {}) {
   song = s;
+  if (!fromSetlist) { const k = setlist.items.findIndex((x) => x.title === s.title && x.artist === (s.artist || '')); if (k >= 0) { setlist.index = k; setlist.save(); } }
   const lines = timeWords(parseLyrics(s.lyrics));
   player.load(lines);
   flat = flattenWords(lines);
@@ -115,6 +147,9 @@ function loadSong(s) {
   renderLibrary();
   renderer.hint = s.synced ? 'Press play when the song starts — or turn on Listen & follow' : 'Press play, then Tap at each new line';
   showCard(null);
+  updatePlay();
+  if ($('setlist')) renderSetlist();
+  updateHud();
 }
 
 function renderLines() {
@@ -140,6 +175,41 @@ function highlightLine() {
 const fmt = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
 function updatePlay() { $('btnPlay').textContent = player.clock.playing ? '⏸' : '▶'; }
 
+function setClean(mode) {
+  S.clean = mode;
+  player.setClean(mode);
+  syncControls();
+  save();
+  updateHud();
+}
+function songStep(dir) {
+  const s = dir > 0 ? setlist.next() : setlist.prev();
+  if (s) { loadSong(s, { fromSetlist: true }); renderSetlist(); }
+}
+function renderSetlist() {
+  const el = $('setlist');
+  el.innerHTML = '';
+  $('setCount').textContent = setlist.items.length ? `(${setlist.index + 1 > 0 ? setlist.index + 1 + ' of ' : ''}${setlist.items.length})` : '';
+  setlist.items.forEach((s, i) => {
+    const row = document.createElement('div');
+    row.className = 'set-row' + (i === setlist.index ? ' now' : '');
+    const b = document.createElement('button');
+    b.className = 'song';
+    b.textContent = `${i + 1}. ${s.title}${s.artist ? ' — ' + s.artist : ''}${s.synced ? '' : ' (plain)'}`;
+    b.onclick = () => { setlist.go(i); loadSong(s, { fromSetlist: true }); renderSetlist(); };
+    row.append(b);
+    for (const [label, fn] of [['▲', () => setlist.move(i, -1)], ['▼', () => setlist.move(i, 1)], ['✕', () => setlist.remove(i)]]) {
+      const x = document.createElement('button');
+      x.className = 'mini';
+      x.textContent = label;
+      x.onclick = () => { fn(); renderSetlist(); };
+      row.append(x);
+    }
+    el.append(row);
+  });
+  if (!setlist.items.length) el.innerHTML = '<p class="muted">Load a song and tap “+ Add this song” to build the night’s order. Then “Next song” (or a Resolume button) loads each one.</p>';
+}
+
 function command(m) {
   const c = m.cmd;
   if (c === 'next') player.next();
@@ -150,6 +220,10 @@ function command(m) {
   else if (c === 'toggle') player.clock.playing ? player.clock.pause() : player.clock.play();
   else if (c === 'nudge') player.clock.nudge(Number(m.value) || 0);
   else if (c === 'restart') { player.clock.seek(0); player.clock.play(); }
+  else if (c === 'hide') setHidden(m.value === undefined || m.value === null ? !hidden : !!Number(m.value));
+  else if (c === 'nextSong') songStep(1);
+  else if (c === 'prevSong') songStep(-1);
+  else if (c === 'clean' && ['off', 'mask', 'skip'].includes(m.value)) setClean(m.value);
   else if (c === 'mode' && ['auto', 'phrase', 'word', 'line'].includes(m.value)) { S.mode = m.value; player.setMode(S.mode, S.maxWords); syncControls(); save(); }
   else if (c === 'font') {
     const names = allFontNames();
@@ -300,9 +374,10 @@ function renderFonts() {
 function syncControls() {
   document.querySelectorAll('#segMode button').forEach((b) => b.classList.toggle('on', b.dataset.v === S.mode));
   document.querySelectorAll('#segFont button').forEach((b) => b.classList.toggle('on', b.dataset.v === S.fontMode));
+  document.querySelectorAll('#segClean button').forEach((b) => b.classList.toggle('on', b.dataset.v === S.clean));
   $('modeHelp').textContent = MODE_HELP[S.mode];
   $('fontHelp').textContent = FONT_HELP[S.fontMode];
-  for (const [id, k] of [['optCase', 'case'], ['optReveal', 'reveal'], ['optAnim', 'anim'], ['optBg', 'bg'], ['optColor', 'color'], ['optAccent', 'accent'], ['optSize', 'size'], ['optGlow', 'glow'], ['optPulse', 'pulse'], ['optMax', 'maxWords'], ['optLag', 'lag'], ['auddToken', 'auddToken'], ['optLang', 'lang'], ['bridgeUrl', 'bridgeUrl']]) $(id).value = S[k];
+  for (const [id, k] of [['optCase', 'case'], ['optReveal', 'reveal'], ['optAnim', 'anim'], ['optBg', 'bg'], ['optMotion', 'motion'], ['optColor', 'color'], ['optAccent', 'accent'], ['optSize', 'size'], ['optGlow', 'glow'], ['optPulse', 'pulse'], ['optMax', 'maxWords'], ['optLag', 'lag'], ['auddToken', 'auddToken'], ['optLang', 'lang'], ['bridgeUrl', 'bridgeUrl']]) $(id).value = S[k];
   for (const [id, k] of [['outSize', 'size'], ['outGlow', 'glow'], ['outPulse', 'pulse'], ['outMax', 'maxWords']]) $(id).textContent = S[k];
   $('outLag').textContent = `${S.lag}s`;
   $('optMic').checked = !!S.mic;
@@ -333,6 +408,11 @@ function wire() {
   $('btnTap').onclick = () => { player.tapLine(); updatePlay(); };
   $('btnBack').onclick = () => player.clock.nudge(-0.25);
   $('btnFwd').onclick = () => player.clock.nudge(0.25);
+  $('btnBlank').onclick = () => setHidden(!hidden);
+  $('btnSongNext').onclick = () => songStep(1);
+  $('btnSongPrev').onclick = () => songStep(-1);
+  $('btnSetAdd').onclick = () => { if (song) { setlist.add(song); if (setlist.index < 0) setlist.index = setlist.items.length - 1; setlist.save(); renderSetlist(); } };
+  document.querySelectorAll('#segClean button').forEach((b) => { b.onclick = () => setClean(b.dataset.v); });
   $('optListen').onchange = (e) => { listenOn = e.target.checked; refreshRecognition(); };
   $('optLive').onchange = (e) => { S_live = e.target.checked; live.mode = S.mode; showCard(null); refreshRecognition(); };
 
@@ -365,7 +445,7 @@ function wire() {
   document.querySelectorAll('#segMode button').forEach((b) => { b.onclick = () => { S.mode = b.dataset.v; live.mode = S.mode; player.setMode(S.mode, S.maxWords); syncControls(); save(); }; });
   document.querySelectorAll('#segFont button').forEach((b) => { b.onclick = () => { S.fontMode = b.dataset.v; syncControls(); pushStyle(); }; });
   const bindStyle = (id, k, num) => { $(id).oninput = (e) => { S[k] = num ? Number(e.target.value) : e.target.value; syncControls(); pushStyle(); }; };
-  bindStyle('optCase', 'case'); bindStyle('optReveal', 'reveal'); bindStyle('optAnim', 'anim'); bindStyle('optBg', 'bg');
+  bindStyle('optCase', 'case'); bindStyle('optReveal', 'reveal'); bindStyle('optAnim', 'anim'); bindStyle('optBg', 'bg'); bindStyle('optMotion', 'motion');
   bindStyle('optColor', 'color'); bindStyle('optAccent', 'accent'); bindStyle('optSize', 'size', true); bindStyle('optGlow', 'glow', true); bindStyle('optPulse', 'pulse', true);
   $('optMax').oninput = (e) => { S.maxWords = Number(e.target.value); live.maxWords = Math.min(S.maxWords, 5); player.setMode(S.mode, S.maxWords); syncControls(); save(); };
   $('optLag').oninput = (e) => { S.lag = Number(e.target.value); syncControls(); save(); };
@@ -396,6 +476,8 @@ function wire() {
     else if (e.key === 'ArrowLeft') player.prev();
     else if (e.key === 'Enter' || e.key === 't') $('btnTap').click();
     else if (e.key === 'h') document.body.classList.toggle('clean');
+    else if (e.key === 'b') setHidden(!hidden);
+    else if (e.key === 'n') songStep(1);
     else if (e.key === 'f') $('btnFull').click();
   });
 }
@@ -411,6 +493,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 // ------------------------------------------------------------------ main loop
 let lastLevelSent = 0;
+let lastHud = 0;
 function frame() {
   if (!OUTPUT_ONLY) {
     if (S_live) live.tick(); else player.tick();
@@ -419,6 +502,7 @@ function frame() {
     const now = performance.now();
     if (analyser && now - lastLevelSent > 66) { bridge.send({ type: 'level', v: Math.round(lv * 100) / 100 }); lastLevelSent = now; }
     $('clock').textContent = fmt(player.time);
+    if (now - lastHud > 250) { updateHud(); lastHud = now; }
     highlightLine();
   }
   renderer.draw();
@@ -435,6 +519,7 @@ async function main() {
     wire();
     syncControls();
     renderLibrary();
+    renderSetlist();
     renderer.hint = 'Find a song, paste lyrics, or turn on Live words';
     const url = S.bridgeUrl || (params.has('bridge') ? params.get('bridge') || BridgeLink.defaultUrl() : await bridgeHere());
     if (url) { $('bridgeUrl').value = url; bridge.connect(url); }

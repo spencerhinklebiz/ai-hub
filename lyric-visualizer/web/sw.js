@@ -1,12 +1,12 @@
 // Offline cache: the app, its fonts, and the last lyrics searches work without a connection.
-const VERSION = 'lv-0.1.0';
+const VERSION = 'lv-0.2.0';
 const CORE = ['./', 'index.html', 'css/app.css', 'manifest.webmanifest', 'icons/icon-192.png',
-  'js/app.js', 'js/analyze.js', 'js/layout.js', 'js/link.js', 'js/live.js', 'js/lyrics.js', 'js/player.js', 'js/renderer.js', 'js/sources.js',
+  'js/app.js', 'js/analyze.js', 'js/layout.js', 'js/link.js', 'js/live.js', 'js/lyrics.js', 'js/player.js', 'js/renderer.js', 'js/sources.js', 'js/clean.js', 'js/motion.js', 'js/setlist.js',
   ...['Anton', 'BebasNeue', 'ArchivoBlack', 'Bungee', 'RubikMonoOne', 'Monoton', 'Oswald', 'Inter', 'PlayfairDisplay', 'AbrilFatface',
     'Righteous', 'SpaceMono', 'PermanentMarker', 'Caveat', 'Pacifico', 'PressStart2P'].map((f) => `fonts/${f}.ttf`)];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(VERSION).then((c) => c.addAll(CORE)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== VERSION).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== VERSION && k !== VERSION + '-data').map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 self.addEventListener('fetch', (e) => {
   const u = new URL(e.request.url);

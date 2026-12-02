@@ -38,6 +38,7 @@
     <button id="btnTap" class="wide" title="Tap the moment the singer starts the next line">Tap: next line now</button>
     <button id="btnBack" aria-label="Earlier">−¼s</button>
     <button id="btnFwd" aria-label="Later">+¼s</button>
+    <button id="btnBlank" title="Hide the lyrics on every output without losing your place (B)">Hide</button>
     <span id="clock" class="clock">0:00.0</span>
   </div>
   <div class="row toggles">
@@ -53,6 +54,15 @@
       <button type="button" id="btnIdentify" title="Listen and name the song">Name that song</button>
     </form>
     <div id="results" class="list"></div>
+    <details id="setlistBox" open>
+      <summary>Setlist <span id="setCount" class="muted"></span></summary>
+      <div class="row">
+        <button id="btnSongPrev">◀ Song</button>
+        <button id="btnSongNext" class="primary">Next song ▶</button>
+        <button id="btnSetAdd">+ Add this song</button>
+      </div>
+      <div id="setlist" class="list"></div>
+    </details>
     <details>
       <summary>Paste lyrics</summary>
       <p class="muted">Time-synced (LRC, <code>[01:23.45] line</code>) or plain lines. Plain lyrics play at a steady pace: use Tap to keep them on time.</p>
@@ -84,11 +94,18 @@
     <div id="fontGrid" class="font-grid"></div>
     <label class="filebtn">Add your own font (.ttf / .otf)<input type="file" id="fontFile" accept=".ttf,.otf,.woff,.woff2,font/*"></label>
 
+    <h4>Clean mode</h4>
+    <div class="seg" id="segClean">
+      <button data-v="off">Off</button><button data-v="mask">Mask (F***)</button><button data-v="skip">Leave out</button>
+    </div>
+    <p class="muted">For weddings, corporate and all-ages shows: explicit words are masked or left out on every output.</p>
+
     <h4>Style</h4>
     <div class="grid2">
       <label>Letters <select id="optCase"><option value="upper">UPPERCASE</option><option value="asis">As written</option><option value="lower">lowercase</option></select></label>
       <label>Words appear <select id="optReveal"><option value="build">As they're sung</option><option value="karaoke">All, sung ones lit</option><option value="all">All at once</option></select></label>
       <label>Entrance <select id="optAnim"><option value="pop">Pop</option><option value="fade">Fade</option><option value="slide">Slide up</option><option value="zoom">Zoom</option><option value="none">Cut</option></select></label>
+      <label>Placement <select id="optMotion"><option value="center">Centred</option><option value="kinetic">Kinetic (tilts and moves)</option></select></label>
       <label>Background <select id="optBg"><option value="black">Black</option><option value="transparent">Transparent</option><option value="green">Green screen</option></select></label>
       <label>Text <input type="color" id="optColor"></label>
       <label>Hook words <input type="color" id="optAccent"></label>

@@ -7,11 +7,14 @@ import time
 import numpy as np
 import skia
 
+import math
+
 from .layout import BASELINE_SHIFT, apply_case, layout_card
+from .motion import card_motion
 
 DEFAULT_STYLE = {
     "case": "upper", "reveal": "build", "anim": "pop", "color": "#ffffff", "accent": "#ffd23f",
-    "bg": "transparent", "size": 0.9, "margin": 0.07, "pulse": 0.5, "glow": 0.0,
+    "bg": "transparent", "size": 0.9, "margin": 0.07, "pulse": 0.5, "glow": 0.0, "motion": "center",
 }
 
 
@@ -174,8 +177,12 @@ class Scene:
             col = parse_color(st.get("color", "#ffffff"))
             acc = parse_color(st.get("accent", "#ffd23f"))
             glow = float(st.get("glow", 0))
+            ms, mdx, mdy, mrot = card_motion(card.get("id"), card.get("layout", "phrase"), st.get("motion", "center"))
+            scale *= ms
             c.save()
-            c.translate(self.w / 2, self.h / 2 + dy)
+            c.translate(self.w / 2 + mdx * bw, self.h / 2 + mdy * bh + dy)
+            if mrot:
+                c.rotate(math.degrees(mrot))
             c.scale(scale, scale)
             for line in L["lines"]:
                 for w in line["words"]:

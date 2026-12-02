@@ -30,7 +30,7 @@ private:
 
 	// parameters
 	float pFont = 0, pSize = 0.5f, pCase = 0, pAnim = 0, pReveal = 0, pPulse = 0.5f;
-	float pAppColors = 1, pRed = 1, pGreen = 1, pBlue = 1, pStatus = 1;
+	float pAppColors = 1, pRed = 1, pGreen = 1, pBlue = 1, pStatus = 1, pMotion = 0, pPulseSource = 0;
 	std::string pPort = "7400", pBridge = "127.0.0.1:7401";
 
 	std::shared_ptr< lyric::LyricLink > link;

@@ -85,3 +85,10 @@ h4 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: v
 .lines button .t { font-size: 11px; opacity: .6; margin-right: 6px; font-variant-numeric: tabular-nums; }
 details { margin: 8px 0; }
 summary { cursor: pointer; color: var(--muted); padding: 6px 0; }
+
+.list .set-row { display: flex; gap: 4px; align-items: center; }
+.list .set-row .song { flex: 1; text-align: left; }
+.list .set-row.now .song { border-color: var(--on); background: #1c2740; }
+.list .set-row button.mini { min-width: 36px; padding: 6px; }
+#btnBlank.on { background: #7a1020; border-color: #c0213a; }
+.hud-info b { color: #ff6b81; }

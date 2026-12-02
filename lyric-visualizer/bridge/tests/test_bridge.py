@@ -119,10 +119,16 @@ def test_osc_card_to_plugin_and_commands_back(book, tmp_path):
         c.send_message("/lyric/next", 0.0)  # button release: ignored
         c.send_message("/lyric/font", "Monoton")
         c.send_message("/lyric/style/size", 0.5)
+        c.send_message("/lyric/song/next", 1.0)
+        c.send_message("/lyric/hide", 1.0)
+        c.send_message("/lyric/hide", 0.0)  # release
+        c.send_message("/lyric/hide/set", 0)
+        c.send_message("/lyric/clean", "mask")
         await asyncio.sleep(0.2)
         transport.close()
         cmds = [(m["cmd"], m.get("value"), m.get("key")) for m in got]
-        assert cmds == [("next", None, None), ("font", "Monoton", None), ("style", 0.5, "size")]
+        assert cmds == [("next", None, None), ("font", "Monoton", None), ("style", 0.5, "size"), ("nextSong", None, None),
+                        ("hide", None, None), ("hide", 0, None), ("clean", "mask", None)]
         plugin.close()
     asyncio.run(go())
 
@@ -175,3 +181,28 @@ def test_websocket_relay_control_to_output(aiohttp_client=None):
         finally:
             await client.close()
     asyncio.run(go())
+
+
+MOTION = json.loads((Path(__file__).resolve().parents[2] / "shared" / "motion_cases.json").read_text())
+
+
+def test_motion_matches_web():
+    from lyricviz.motion import card_motion, rand01
+    for r in MOTION["rand"]:
+        assert rand01(r["seed"]) == pytest.approx(r["r"], abs=1e-12)
+    for c in MOTION["cards"]:
+        e = c["expect"]
+        assert card_motion(c["id"], c["layout"], "kinetic") == pytest.approx((e["scale"], e["dx"], e["dy"], e["rot"]), abs=1e-12)
+    assert card_motion(5, "word", "center") == (1.0, 0.0, 0.0, 0.0)
+
+
+def test_kinetic_render_moves_the_words(book):
+    sc = Scene(320, 180, fontbook=book)
+    card = {"id": 2, "layout": "word", "font": "Anton", "words": [{"text": "FIRE"}]}
+    frames = []
+    for motion in ("center", "kinetic"):
+        sc.set_style({"bg": "transparent", "anim": "none", "motion": motion})
+        sc.show_card(card)
+        frames.append(sc.render())
+    assert frames[0][..., 3].max() > 0 and frames[1][..., 3].max() > 0
+    assert not np.array_equal(frames[0], frames[1])

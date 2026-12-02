@@ -1,6 +1,7 @@
 // Lyric Visualizer — Resolume (FFGL 2) source plugin.
 // Draws the lyrics sent by the Lyric Visualizer app (through the bridge) with a transparent background.
 #include "LyricSource.h"
+#include "Motion.h"
 
 #include <algorithm>
 #include <cmath>
@@ -28,6 +29,12 @@ enum Param : FFUInt32
 	P_STATUS,
 	P_PORT,
 	P_BRIDGE,
+	// added in 0.2 (appended so saved compositions keep their values)
+	P_HIDE,
+	P_SONG_NEXT,
+	P_SONG_PREV,
+	P_MOTION,
+	P_PULSE_SOURCE,
 };
 
 static const char* kFonts[] = { "From app", "Anton", "Bebas Neue", "Archivo Black", "Bungee", "Rubik Mono One", "Monoton",
@@ -40,13 +47,16 @@ static const char* kAnims[]   = { "From app", "Pop", "Fade", "Slide", "Zoom", "C
 static const char* kAnimIds[] = { "", "pop", "fade", "slide", "zoom", "none" };
 static const char* kReveals[] = { "From app", "As sung", "All, sung lit", "All at once" };
 static const char* kRevealIds[] = { "", "build", "karaoke", "all" };
+static const char* kMotions[]    = { "From app", "Centred", "Kinetic" };
+static const char* kMotionIds[]  = { "", "center", "kinetic" };
+static const char* kPulseSources[] = { "App (mic)", "Resolume beat", "Both" };
 
 static CFFGLPluginInfo PluginInfo(
 	PluginFactory< LyricSource >,
 	"LyVz",
 	"Lyric Visualizer",
 	2, 1,// FFGL API
-	0, 1,// plugin version 0.1
+	0, 2,// plugin version 0.2
 	FF_SOURCE,
 	"Song lyrics from the Lyric Visualizer app, one word or a phrase at a time",
 	"Lyric Visualizer" );
@@ -58,17 +68,27 @@ out vec2 uv;
 void main() { gl_Position = vPosition; uv = vUV; }
 )";
 
-// The text texture is premultiplied. Entrance animation = scale about the centre, slide, fade.
+// The text texture is premultiplied, rows bottom-up. The card is placed like the app's canvas:
+// screen = centre + Translate + Rotate(Rot) * Scale * (text - centre), in pixels with y pointing down.
+// We invert that per pixel to find where to sample the text.
 static const char kFragment[] = R"(#version 410 core
 uniform sampler2D Text;
 uniform float Scale;
-uniform float OffsetY;
+uniform vec2 Translate;
+uniform float Rot;
+uniform vec2 Size;
 uniform float Alpha;
 in vec2 uv;
 out vec4 fragColor;
 void main()
 {
-	vec2 p = ( uv - 0.5 ) / Scale + 0.5 + vec2( 0.0, OffsetY );
+	vec2 q = ( uv - 0.5 ) * Size;
+	q.y = -q.y;
+	q -= Translate;
+	float c = cos( Rot ), s = sin( Rot );
+	vec2 t = vec2( c * q.x + s * q.y, -s * q.x + c * q.y ) / Scale;
+	t.y = -t.y;
+	vec2 p = t / Size + 0.5;
 	if( p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0 ) { fragColor = vec4( 0.0 ); return; }
 	fragColor = texture( Text, p ) * Alpha;
 }
@@ -85,6 +105,16 @@ static bool ParseHex( const std::string& c, std::array< float, 3 >& out )
 	if( *end ) return false;
 	out = { ( ( v >> 16 ) & 255 ) / 255.f, ( ( v >> 8 ) & 255 ) / 255.f, ( v & 255 ) / 255.f };
 	return true;
+}
+
+// 0: the app's mic level, 1: a kick on every Resolume beat, 2: whichever is bigger.
+float PulseLevel( float appLevel, int source, float barPhase )
+{
+	float ph   = barPhase * 4 - std::floor( barPhase * 4 );
+	float beat = std::exp( -6.f * ph );
+	if( source == 1 ) return beat;
+	if( source == 2 ) return std::max( appLevel, beat );
+	return appLevel;
 }
 
 static float Ease( float x )
@@ -119,6 +149,13 @@ LyricSource::LyricSource()
 	SetParamInfo( P_STATUS, "Show status", FF_TYPE_BOOLEAN, true );
 	SetParamInfo( P_PORT, "Listen port", FF_TYPE_TEXT, pPort.c_str() );
 	SetParamInfo( P_BRIDGE, "Bridge address", FF_TYPE_TEXT, pBridge.c_str() );
+	SetParamInfo( P_HIDE, "Hide lyrics", FF_TYPE_EVENT, false );
+	SetParamInfo( P_SONG_NEXT, "Next song", FF_TYPE_EVENT, false );
+	SetParamInfo( P_SONG_PREV, "Previous song", FF_TYPE_EVENT, false );
+	SetOptionParamInfo( P_MOTION, "Placement", 3, 0 );
+	for( int k = 0; k < 3; ++k ) SetParamElementInfo( P_MOTION, k, kMotions[ k ], (float)k );
+	SetOptionParamInfo( P_PULSE_SOURCE, "Pulse from", 3, 0 );
+	for( int k = 0; k < 3; ++k ) SetParamElementInfo( P_PULSE_SOURCE, k, kPulseSources[ k ], (float)k );
 
 	ConnectLink();
 }
@@ -274,7 +311,7 @@ upload:
 
 draw:
 	{
-		float a = 1, scale = 1, dy = 0;
+		float a = 1, scale = 1, dy = 0, tx = 0, ty = 0, rot = 0;
 		if( st.hasCard && !hint )
 		{
 			int animIdx      = (int)std::lround( pAnim );
@@ -285,7 +322,15 @@ draw:
 			else if( anim == "slide" ) { a = std::min( 1.f, age / 0.15f ); dy = 0.06f * ( 1 - 2 * st.style.margin ) * ( 1 - Ease( age / 0.25f ) ); }
 			else if( anim == "zoom" ) { a = std::min( 1.f, age / 0.15f ); scale = 0.85f + 0.15f * Ease( age / 0.3f ); }
 			smoothLevel += ( st.level - smoothLevel ) * 0.35f;
-			scale *= 1 + st.style.pulse * ( pPulse * 2 ) * smoothLevel * 0.1f;
+			scale *= 1 + st.style.pulse * ( pPulse * 2 ) * PulseLevel( smoothLevel, (int)std::lround( pPulseSource ), barPhase ) * 0.1f;
+			int motIdx         = (int)std::lround( pMotion );
+			std::string motion = motIdx > 0 && motIdx < 3 ? kMotionIds[ motIdx ] : st.style.motion;
+			auto mo            = lyric::MotionFor( st.cardId, st.layout, motion );
+			float margin       = std::min( 0.4f, std::max( 0.f, st.style.margin ) );
+			scale *= (float)mo.scale;
+			tx  = (float)( mo.dx * W * ( 1 - 2 * margin ) );
+			ty  = (float)( mo.dy * H * ( 1 - 2 * margin ) ) + dy * H;// slide: starts lower and rises
+			rot = (float)mo.rot;
 		}
 		if( texW == 0 ) return FF_SUCCESS;
 		ScopedShaderBinding sb( shader.GetGLID() );
@@ -293,7 +338,9 @@ draw:
 		ScopedTextureBinding tb( GL_TEXTURE_2D, texture );
 		glUniform1i( shader.FindUniform( "Text" ), 0 );
 		glUniform1f( shader.FindUniform( "Scale" ), scale );
-		glUniform1f( shader.FindUniform( "OffsetY" ), dy );// slide: content starts lower and rises
+		glUniform2f( shader.FindUniform( "Translate" ), tx, ty );
+		glUniform1f( shader.FindUniform( "Rot" ), rot );
+		glUniform2f( shader.FindUniform( "Size" ), (float)W, (float)H );
 		glUniform1f( shader.FindUniform( "Alpha" ), a );
 		quad.Draw();
 	}
@@ -319,6 +366,11 @@ FFResult LyricSource::SetFloatParameter( unsigned int index, float value )
 	case P_BACK: if( value > 0.5f ) Command( "/lyric/prev" ); break;
 	case P_TAP: if( value > 0.5f ) Command( "/lyric/tap" ); break;
 	case P_PLAY: if( value > 0.5f ) Command( "/lyric/toggle" ); break;
+	case P_HIDE: if( value > 0.5f ) Command( "/lyric/hide" ); break;
+	case P_SONG_NEXT: if( value > 0.5f ) Command( "/lyric/song/next" ); break;
+	case P_SONG_PREV: if( value > 0.5f ) Command( "/lyric/song/prev" ); break;
+	case P_MOTION: pMotion = value; break;
+	case P_PULSE_SOURCE: pPulseSource = value; break;
 	default: return FF_FAIL;
 	}
 	return FF_SUCCESS;
@@ -347,6 +399,8 @@ float LyricSource::GetFloatParameter( unsigned int index )
 	case P_GREEN: return pGreen;
 	case P_BLUE: return pBlue;
 	case P_STATUS: return pStatus;
+	case P_MOTION: return pMotion;
+	case P_PULSE_SOURCE: return pPulseSource;
 	default: return 0.f;
 	}
 }

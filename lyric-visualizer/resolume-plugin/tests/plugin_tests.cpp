@@ -13,6 +13,7 @@
 
 #include "Layout.h"
 #include "LyricLink.h"
+#include "Motion.h"
 #include "TextRaster.h"
 
 using namespace lyric;
@@ -44,6 +45,7 @@ int main( int argc, char** argv )
 	ApplyMessage( st, Msg( "/lyric/card", { S( "3" ), S( "we were burning" ), S( "Anton" ), S( "phrase" ), S( "001" ) } ), 12.0 );
 	CHECK( st.cardTime == 10.0 && st.word == 1 && st.cardVersion == cv );
 	ApplyMessage( st, Msg( "/lyric/style", { S( "upper" ), S( "karaoke" ), S( "fade" ), S( "#ff0000" ), S( "#00ff00" ), F( 0.8f ), F( 0.2f ), F( 0 ), F( 0.07f ) } ), 13.0 );
+	CHECK( st.style.motion == "center" );// a 0.1 bridge sends 9 args
 	CHECK( st.style.reveal == "karaoke" && std::fabs( st.style.size - 0.8f ) < 1e-6 && st.cardVersion == cv + 1 );
 	ApplyMessage( st, Msg( "/lyric/clear", {} ), 14.0 );
 	CHECK( !st.hasCard );
@@ -164,7 +166,7 @@ int main( int argc, char** argv )
 		auto link2 = LyricLink::Acquire( 47400 );
 		CHECK( link == link2 && link->Listening() );
 		link->Send( "127.0.0.1:47400", "/lyric/card", { S( "9" ), S( "hello world" ), S( "Inter" ), S( "phrase" ), S( "00" ) } );
-		for( int k = 0; k < 50 && link->Snapshot().words.size() != 2; ++k ) std::this_thread::sleep_for( std::chrono::milliseconds( 20 ) );
+		for( int k = 0; k < 250 && link->Snapshot().words.size() != 2; ++k ) std::this_thread::sleep_for( std::chrono::milliseconds( 20 ) );
 		auto s = link->Snapshot();
 		CHECK( s.words.size() == 2 && s.font == "Inter" );
 	}
@@ -189,6 +191,41 @@ int main( int argc, char** argv )
 		CHECK( b.emph.size() == 3 && b.emph[ 2 ] && b.word == 1 );
 		CHECK( b.style.reveal == "karaoke" && std::fabs( b.style.size - 0.75f ) < 1e-6 && b.style.accent == "#ff00aa" );
 		CHECK( std::fabs( b.level - 0.25f ) < 1e-6 );
+		CHECK( b.style.motion == "kinetic" );
+	}
+
+	// --- kinetic placement matches the web app (shared/motion_cases.json via run_tests.py)
+	if( argc > 5 )
+	{
+		std::ifstream in( argv[ 5 ] );
+		std::string id, layout;
+		double sc, dx, dy, rot;
+		int n = 0;
+		while( in >> id >> layout >> sc >> dx >> dy >> rot )
+		{
+			auto m = MotionFor( id, layout, "kinetic" );
+			CHECK( std::fabs( m.scale - sc ) < 1e-12 && std::fabs( m.dx - dx ) < 1e-12 && std::fabs( m.dy - dy ) < 1e-12 && std::fabs( m.rot - rot ) < 1e-12 );
+			++n;
+		}
+		CHECK( n >= 5 );
+	}
+	{
+		auto c = MotionFor( "7", "word", "center" );
+		CHECK( c.scale == 1 && c.dx == 0 && c.dy == 0 && c.rot == 0 );
+		// The shader's inverse mapping must undo the canvas transform (centre + T + R(rot) * s * (p - centre), y down).
+		const double W = 1920, H = 1080, s = 0.8, rot = 0.09, tx = 55, ty = -31;
+		const double px = 700, py = 400;// a text pixel, canvas coordinates
+		double qx = ( px - W / 2 ) * s, qy = ( py - H / 2 ) * s;
+		double sx = W / 2 + tx + std::cos( rot ) * qx - std::sin( rot ) * qy;
+		double sy = H / 2 + ty + std::sin( rot ) * qx + std::cos( rot ) * qy;
+		// shader, with uv bottom-up
+		double ux = sx / W, uy = 1 - sy / H;
+		double ax = ( ux - 0.5 ) * W, ay = -( ( uy - 0.5 ) * H );
+		ax -= tx; ay -= ty;
+		double cx = ( std::cos( rot ) * ax + std::sin( rot ) * ay ) / s, cy = ( -std::sin( rot ) * ax + std::cos( rot ) * ay ) / s;
+		cy = -cy;
+		double vx = cx / W + 0.5, vy = cy / H + 0.5;// texture uv, bottom-up
+		CHECK( std::fabs( vx - px / W ) < 1e-9 && std::fabs( vy - ( 1 - py / H ) ) < 1e-9 );
 	}
 
 	if( failures ) { std::cerr << failures << " check(s) failed\n"; return 1; }

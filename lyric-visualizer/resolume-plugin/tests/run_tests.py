@@ -5,6 +5,7 @@ Feeds the C++ side the exact OSC bytes the bridge sends, and the shared layout c
 import argparse
 import socket
 import struct
+import json
 import subprocess
 import sys
 import tempfile
@@ -21,7 +22,8 @@ def bridge_datagrams(path: Path):
     rx.bind(("127.0.0.1", 0))
     rx.settimeout(2)
     out = OSCOut([("127.0.0.1", rx.getsockname()[1])])
-    out.style({"case": "upper", "reveal": "karaoke", "anim": "fade", "color": "#ffffff", "accent": "#ff00aa", "size": 0.75})
+    out.style({"case": "upper", "reveal": "karaoke", "anim": "fade", "color": "#ffffff", "accent": "#ff00aa", "size": 0.75,
+              "motion": "kinetic"})
     out.card({"id": 4, "font": "Permanent Marker", "layout": "phrase",
               "words": [{"text": "Don't"}, {"text": "let"}, {"text": "go", "emph": True}]})
     out.word(1)
@@ -43,12 +45,16 @@ def main():
     tmp = Path(tempfile.mkdtemp())
     cases = tmp / "cases.txt"
     cases.write_text(subprocess.run([sys.executable, str(HERE / "cases_to_text.py")], check=True, capture_output=True, text=True).stdout)
+    motion = tmp / "motion.txt"
+    mc = json.loads((ROOT.parent / "shared" / "motion_cases.json").read_text())
+    motion.write_text("".join(f"{c['id']} {c['layout']} {c['expect']['scale']!r} {c['expect']['dx']!r} {c['expect']['dy']!r} {c['expect']['rot']!r}\n"
+                              for c in mc["cards"]))
     dgrams = tmp / "bridge.osc"
     bridge_datagrams(dgrams)
     exe = build / ("plugin_tests.exe" if sys.platform == "win32" else "plugin_tests")
     if not exe.exists():
         exe = build / "Release" / "plugin_tests.exe"
-    r = subprocess.run([str(exe), str(ROOT.parent / "web" / "fonts"), str(cases), str(tmp / "hold.pgm"), str(dgrams)])
+    r = subprocess.run([str(exe), str(ROOT.parent / "web" / "fonts"), str(cases), str(tmp / "hold.pgm"), str(dgrams), str(motion)])
     sys.exit(r.returncode)
 
 

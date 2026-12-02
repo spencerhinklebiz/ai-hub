@@ -29,7 +29,11 @@ The phone (or any browser) is the brain: it loads the lyrics, keeps time and dec
 
 **Live words** shows the words as they're recognised, with no lyrics loaded. Use it when there are no lyrics to find (a live MC, an unreleased track).
 
-Keyboard (laptop): Space play/pause · → next · ← back · Enter tap · H hide controls · F full screen.
+**Setlist.** Load a song and tap **+ Add this song** to build the night's order; reorder with ▲▼. **Next song ▶** loads the next one ready to start (or press a Resolume button, see below). After the last line, the corner shows what's up next.
+
+**Hide** blanks the lyrics on every output (instrumental breaks, speeches, the wrong song) without stopping the song. Press **Show** and they come back where the song is.
+
+Keyboard (laptop): Space play/pause · → next · ← back · Enter tap · B hide/show lyrics · N next song · H hide controls · F full screen.
 
 ## 2. The look
 
@@ -44,6 +48,10 @@ Keyboard (laptop): Space play/pause · → next · ← back · Enter tap · H hi
 - **One font**: tap any font.
 - **Shuffle**: a different font for each line. Tap fonts to pick which ones are in the shuffle.
 - **Add your own font**: any .ttf or .otf. It's kept on the device and sent to the bridge and the plugin, so every output uses it.
+
+**Clean mode** for weddings, corporate and all-ages shows: explicit words are masked (`F***`) or left out, on every output.
+
+**Placement**: *Centred*, or *Kinetic*, where each card lands at its own small tilt and offset for a more designed look. The phone, the NDI output and the plugin place each card the same way.
 
 Also: UPPERCASE / as written / lowercase · words appear as they're sung, all at once, or all with the sung ones lit · entrance (pop, fade, slide up, zoom, cut) · text and hook colours · background (black, transparent, green screen) · size · glow · pulse to the music (uses the mic).
 
@@ -84,7 +92,9 @@ The plugin draws the lyrics inside Resolume (Arena or Avenue 7.x+), so there's n
 **Parameters** (each one can be mapped to MIDI or the dashboard)
 - **Font**: *From app*, or any of the 16 fonts. **Size**: 0.5 = the app's size. **Letters**, **Entrance**, **Words appear**: *From app*, or set here.
 - **Pulse**: 0.5 = the app's amount. **Colours from app**: off uses **Red/Green/Blue**.
-- **Next**, **Back**, **Tap next line**, **Play/Pause**: control the app from Resolume.
+- **Next**, **Back**, **Tap next line**, **Play/Pause**, **Hide lyrics**, **Next song**, **Previous song**: control the app from Resolume.
+- **Placement**: *From app*, *Centred* or *Kinetic*.
+- **Pulse from**: *App (mic)*, *Resolume beat* (pulses on Resolume's BPM, no mic needed) or *Both*.
 - **Listen port** (default 7400) and **Bridge address** (default `127.0.0.1:7401`; use the bridge computer's IP if the bridge runs on another computer).
 
 Build it yourself: `cd resolume-plugin && python3 tests/run_tests.py` (CMake 3.16+, a C++17 compiler; it downloads Resolume's FFGL SDK). The plugin is `build/LyricVisualizer.bundle` on Mac and `build/Release/LyricVisualizer.dll` on Windows.
@@ -98,6 +108,9 @@ Send to the bridge on **UDP 7401**:
 | `/lyric/next` `/lyric/prev` `/lyric/tap` | next card · back · the singer just started the next line |
 | `/lyric/play` `/lyric/pause` `/lyric/toggle` `/lyric/restart` | transport |
 | `/lyric/nudge <seconds>` | move earlier (−) or later (+) |
+| `/lyric/song/next` `/lyric/song/prev` | next / previous song in the setlist |
+| `/lyric/hide` · `/lyric/hide/set 1\|0` | toggle hiding the lyrics · hide (1) or show (0) |
+| `/lyric/clean off\|mask\|skip` | clean mode |
 | `/lyric/mode auto\|phrase\|word\|line` | words on screen |
 | `/lyric/font <name or number>` | one font (a 0–1 fader picks across the 16) |
 | `/lyric/pack <name>` · `/lyric/fontmode pack\|single\|shuffle` | font pack / font mode |

@@ -4,13 +4,15 @@ Out (to every plugin that said hello, and 127.0.0.1:7400):
   /lyric/card  ,sssss  id  words(space separated)  font  layout(word|phrase|line)  emph("0110")
   /lyric/word  ,i      index of the last word sung (-1 = none yet)
   /lyric/clear
-  /lyric/style ,sssssffff  case reveal anim color accent  size pulse glow margin
+  /lyric/style ,sssssffffs  case reveal anim color accent  size pulse glow margin motion(center|kinetic)
   /lyric/level ,f      0..1 (music level, for pulse)
 
 In:
   /lyric/next /lyric/prev /lyric/tap /lyric/play /lyric/pause /lyric/toggle /lyric/restart
   /lyric/nudge f (seconds)   /lyric/mode s (auto|phrase|word|line)   /lyric/font s|i   /lyric/pack s
   /lyric/fontmode s (pack|single|shuffle)   /lyric/style/<key> value
+  /lyric/song/next /lyric/song/prev (setlist)   /lyric/hide (toggle)   /lyric/hide/set i (1 hide, 0 show)
+  /lyric/clean s (off|mask|skip)
   /lyric/hello [i port]  a plugin announcing itself: it gets the lyrics from then on
 A button press from Resolume sends 1 then 0: the 0 is ignored.
 """
@@ -71,7 +73,7 @@ class OSCOut:
         self._send("/lyric/style", [str(s.get("case", "upper")), str(s.get("reveal", "build")), str(s.get("anim", "pop")),
                                     str(s.get("color", "#ffffff")), str(s.get("accent", "#ffd23f")),
                                     float(s.get("size", 0.9)), float(s.get("pulse", 0.5)), float(s.get("glow", 0)),
-                                    float(s.get("margin", 0.07))])
+                                    float(s.get("margin", 0.07)), str(s.get("motion", "center"))])
 
 
 def _pressed(args):
@@ -93,6 +95,19 @@ def build_dispatcher(hub, loop) -> Dispatcher:
 
     for cmd in ("next", "prev", "tap", "play", "pause", "toggle", "restart"):
         d.map(f"/lyric/{cmd}", simple(cmd))
+
+    d.map("/lyric/song/next", simple("nextSong"))
+    d.map("/lyric/song/prev", simple("prevSong"))
+
+    d.map("/lyric/hide", simple("hide"))  # a button: each press toggles (release is ignored)
+
+    def hide_set(addr, *args):
+        if args:
+            v = args[0]
+            on = str(v).lower() not in ("0", "0.0", "false", "off", "")
+            run(hub.command("hide", 1 if on else 0))
+    d.map("/lyric/hide/set", hide_set)  # /lyric/hide/set 1 hides, 0 shows
+    d.map("/lyric/clean", lambda a, *args: args and run(hub.command("clean", str(args[0]))))
 
     d.map("/lyric/nudge", lambda a, *args: args and run(hub.command("nudge", float(args[0]))))
     d.map("/lyric/mode", lambda a, *args: args and run(hub.command("mode", str(args[0]))))

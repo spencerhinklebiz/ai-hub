@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0 — 2026-12-02
+Show features.
+- **Setlist**: build the night's order in the Song tab (reorder, remove), then **Next song** loads each one. Also from Resolume (plugin buttons **Next song** / **Previous song**, OSC `/lyric/song/next` `/lyric/song/prev`) and the N key. When a song ends the corner shows what's up next. Kept on the device.
+- **Hide lyrics**: one button blanks the words on every output (phone, NDI, plugin) without losing your place; press again and they come back where the song is. Plugin button **Hide lyrics**, OSC `/lyric/hide` (toggle) or `/lyric/hide/set 1|0`, B key.
+- **Clean mode** (Look tab) for weddings, corporate and all-ages shows: explicit words are masked (`F***`) or left out on every output, including Live words. OSC `/lyric/clean off|mask|skip`.
+- **Kinetic placement** (Look → Placement): each card lands at its own small tilt and offset instead of dead centre. The phone, NDI and plugin place every card identically (shared test cases).
+- Plugin: **Pulse from** *Resolume beat* (or *Both*) pulses the words on Resolume's BPM, with no mic needed. **Placement** can be set per clip.
+- Saved lyrics now survive app updates (the offline cache kept only the app files).
+
 ## 0.1.0 — 2026-12-02
 First version.
 - App (phone, tablet, laptop): lyrics from LRCLIB, paste or saved songs; play, tap-to-sync, nudge; Listen & follow (speech recognition keeps the lyrics on time); Name that song (AudD); Live words.

@@ -31,7 +31,7 @@ std::vector< uint8_t > BuildOsc( const std::string& address, const std::vector< 
 
 struct Style
 {
-	std::string textCase = "upper", reveal = "build", anim = "pop", color = "#ffffff", accent = "#ffd23f";
+	std::string textCase = "upper", reveal = "build", anim = "pop", color = "#ffffff", accent = "#ffd23f", motion = "center";
 	float size = 0.9f, pulse = 0.5f, glow = 0.f, margin = 0.07f;
 };
 

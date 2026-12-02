@@ -1,11 +1,12 @@
 // Canvas renderer. Same look as the bridge's NDI renderer and the Resolume plugin.
 import { layoutCard, applyCase, BASELINE_SHIFT } from './layout.js';
+import { cardMotion } from './motion.js';
 
 export const DEFAULT_STYLE = {
   fontMode: 'pack', pack: 'Bold', font: 'Anton', shuffleSet: [],
   case: 'upper', reveal: 'build', anim: 'pop',
   color: '#ffffff', accent: '#ffd23f', bg: 'black',
-  size: 0.9, margin: 0.07, pulse: 0.5, glow: 0,
+  size: 0.9, margin: 0.07, pulse: 0.5, glow: 0, motion: 'center',
 };
 
 const ease = (x) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
@@ -100,9 +101,12 @@ export class Renderer {
     const an = cardAnim(style.anim, now - this.shownAt, box.h);
     const pulse = 1 + style.pulse * this.lvl * 0.1;
     const L = this.layout;
+    const mo = cardMotion(this.card.id, this.card.layout, style.motion);
+    const s = an.scale * pulse * mo.scale;
     ctx.save();
-    ctx.translate(W / 2, H / 2 + an.dy);
-    ctx.scale(an.scale * pulse, an.scale * pulse);
+    ctx.translate(W / 2 + mo.dx * box.w, H / 2 + mo.dy * box.h + an.dy);
+    ctx.rotate(mo.rot);
+    ctx.scale(s, s);
     ctx.font = `${L.size}px "${this.font}"`;
     ctx.textBaseline = 'alphabetic';
     if (style.glow > 0) { ctx.shadowBlur = L.size * 0.25 * style.glow; }
