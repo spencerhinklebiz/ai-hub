@@ -14,15 +14,25 @@ from showmac.manager import Manager
 from showmac.system import System
 
 
+SLOW: set = set()  # pids the fake has moved to the efficiency cores
+
+
 class FakeMac(System):
-    """Real pause/priority on this machine; memory pressure and heat set by the test."""
+    """Real pause/resume of real processes; the efficiency-core move, memory pressure and the rest faked.
+    (Linux won't let an ordinary user undo a priority drop; test_on_mac covers the real taskpolicy.)"""
 
     def __init__(self):
         super().__init__()
-        self.mac = False  # priority via nice everywhere, so the tests can read it back (test_on_mac covers taskpolicy)
+        self.mac = False
         self.pressure = "normal"
         self.awake = None
         self.naps = {}
+
+    def demote(self, pid):
+        SLOW.add(pid)
+
+    def restore(self, pid):
+        SLOW.discard(pid)
 
     def memory_pressure(self):
         return self.pressure
@@ -38,14 +48,14 @@ class FakeMac(System):
 
 @pytest.fixture
 def apps(tmp_path):
-    """Start stand-in apps: copies of sleep / bash under app names."""
+    """Start stand-in apps: copies of bash under app names (busy, or idle on a builtin read)."""
     procs = {}
 
     def start(name, busy=False):
         exe = tmp_path / name
-        shutil.copy(shutil.which("bash" if busy else "sleep"), exe)
-        args = [str(exe), "-c", "while :; do :; done"] if busy else [str(exe), "300"]
-        procs[name] = subprocess.Popen(args)
+        shutil.copy(shutil.which("bash"), exe)
+        procs[name] = subprocess.Popen([str(exe), "-c", "while :; do :; done" if busy else "read -t 300"],
+                                       stdin=subprocess.PIPE)
         return procs[name]
     yield start
     for p in procs.values():
@@ -62,7 +72,7 @@ def status(p):
 
 
 def nice(p):
-    return psutil.Process(p.pid).nice()
+    return 19 if p.pid in SLOW else 0
 
 
 def tick(m, t, cpu=None):
@@ -124,7 +134,7 @@ def test_auto_steps_in_when_busy_and_short_of_memory_then_backs_off(apps, tmp_pa
     m = Manager(mac, home=tmp_path / "h")
     m.config.update(may_pause=["FakeChrome"], calm_after=60.0)
     m.set_show(True)
-    tick(m, 0)
+    tick(m, 0, cpu=10)
     time.sleep(1.0)  # let the hog's CPU show up
     tick(m, 2, cpu=97)
     assert nice(hog) == 0, "one busy reading isn't enough"
@@ -132,7 +142,7 @@ def test_auto_steps_in_when_busy_and_short_of_memory_then_backs_off(apps, tmp_pa
     tick(m, 4, cpu=97)
     assert nice(hog) == 19, "sustained: the busiest other app goes to the slow lane"
     mac.pressure = "critical"
-    tick(m, 6)
+    tick(m, 6, cpu=50)
     time.sleep(0.1)
     assert status(chrome) == psutil.STATUS_STOPPED, "memory short: a 'may pause' app is paused"
     mac.pressure = "normal"
