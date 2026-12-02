@@ -1,5 +1,5 @@
 // Offline cache: the app, its fonts, and the last lyrics searches work without a connection.
-const VERSION = 'lv-0.2.0';
+const VERSION = 'lv-0.3.0';
 const CORE = ['./', 'index.html', 'css/app.css', 'manifest.webmanifest', 'icons/icon-192.png',
   'js/app.js', 'js/analyze.js', 'js/layout.js', 'js/link.js', 'js/live.js', 'js/lyrics.js', 'js/player.js', 'js/renderer.js', 'js/sources.js', 'js/clean.js', 'js/motion.js', 'js/setlist.js',
   ...['Anton', 'BebasNeue', 'ArchivoBlack', 'Bungee', 'RubikMonoOne', 'Monoton', 'Oswald', 'Inter', 'PlayfairDisplay', 'AbrilFatface',
@@ -10,7 +10,7 @@ self.addEventListener('activate', (e) => {
 });
 self.addEventListener('fetch', (e) => {
   const u = new URL(e.request.url);
-  if (e.request.method !== 'GET' || u.pathname.endsWith('/ws') || u.pathname.includes('/api/info')) return;
+  if (e.request.method !== 'GET' || u.pathname.endsWith('/ws') || u.pathname.includes('/api/') || u.pathname.includes('/sandbox')) return;  // live streams and the sandbox go straight to the bridge
   if (u.origin !== location.origin) {
     // lyrics lookups: network first, cached copy when offline
     if (u.hostname === 'lrclib.net') e.respondWith(fetch(e.request).then((r) => { const c = r.clone(); caches.open(VERSION + '-data').then((x) => x.put(e.request, c)); return r; }).catch(() => caches.match(e.request)));

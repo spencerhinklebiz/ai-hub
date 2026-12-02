@@ -22,7 +22,7 @@ jobs:
       - name: Bridge tests
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq libegl1 libgl1 >/dev/null
-          pip install -q -r bridge/requirements.txt pytest
+          pip install -q -r bridge/requirements.txt opencv-python-headless pytest
           cd bridge && python -m pytest -q tests
 
   plugin:

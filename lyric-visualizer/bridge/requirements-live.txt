@@ -1,0 +1,6 @@
+# Optional: the experimental room-to-images sandbox with live AI (python -m lyricviz, then open /sandbox/).
+# Free local AI on this computer's processor (Intel or Apple Macs, Windows, Linux; no graphics card needed):
+opencv-python-headless>=4.8   # the melt between keyframes, video/camera references
+openvino>=2024.0              # runs the image model on the CPU (or Intel graphics)
+transformers>=4.40            # the prompt tokenizer only (no PyTorch needed)
+huggingface_hub>=0.23         # downloads the model the first time (~3 GB, kept in ~/.lyricviz/models)

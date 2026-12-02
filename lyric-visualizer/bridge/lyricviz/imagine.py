@@ -251,7 +251,7 @@ class ClaudeExtrapolator:
 
 # --------------------------------------------------------------------------- the director
 class Imaginer:
-    def __init__(self, backend=None, extrapolator=None, broadcast=None, scene=None, show_card=None, keep=16):
+    def __init__(self, backend=None, extrapolator=None, broadcast=None, scene=None, show_card=None, keep=16, live=None):
         self.room = Room()
         self.settings = dict(SETTINGS_DEFAULT)
         self.backend = backend or ProceduralBackend()
@@ -269,6 +269,13 @@ class Imaginer:
         self._task = None
         self._wake = asyncio.Event()
         self._card_id = 100000
+        self.live = live  # stream.LiveStream: AI keyframes from a reference, melted (None = stills only)
+        if live is not None:
+            live.prompt_fn = self.live_prompt
+            live.on_status = self._live_status
+            if scene is not None:
+                scene.melter = live.melter
+        self.live_status = ""
 
     # ---- messages from the sandbox pages
     async def handle(self, msg: dict):
@@ -289,12 +296,61 @@ class Imaginer:
             if self.scene is not None and not self.settings["backdrop"]:
                 self.scene.set_backdrop(None)
             await self.publish_state()
+        elif t == "imagine:hello":  # a sandbox page opened: tell it where things stand
+            await self.publish_state()
+        elif t == "imagine:live":
+            await self.set_live(msg.get("settings") or {})
         elif t == "imagine:now":
             self._wake.set()
         elif t == "imagine:forget":
             self.room.forget()
             self._last_text_key = ""
+            self.prompt = ""
             await self.publish_state()
+
+    # ---- live mode
+    async def set_live(self, s: dict):
+        if self.live is None:
+            self.live_status = "live mode isn't available (start the bridge with OpenCV installed)"
+        else:
+            self.live.configure(s)
+            on = self.live.running
+            if self.scene is not None:
+                self.scene.live = on
+            self.live_status = "live: starting…" if on else "live: off"
+            if on:
+                self._wake.set()  # get a prompt now rather than at the next interval
+        await self.publish_state()
+
+    def live_prompt(self):
+        """(prompt, palette hexes, seed) for the next keyframe. The seed follows the prompt, so frames stay coherent."""
+        prompt = self.prompt
+        comp = None
+        if not prompt:
+            comp = self.room.compose(time.time(), self.settings["mode"], self.settings["balance"], advance=False)
+            if not comp["motifs"]:
+                return "", [], 0
+            prompt = build_prompt(comp, self.settings["style"])
+        if comp is None:
+            comp = self.room.compose(time.time(), self.settings["mode"], self.settings["balance"], advance=False)
+        palette = palette_hex(comp.get("palette") or [])
+        seed = int(hashlib.sha1(prompt.encode()).hexdigest()[:8], 16)
+        lv = self.live
+        if lv is not None and lv._seed_frame is None and not lv.melter.ready and lv.ref.kind in ("feedback", "push"):
+            # nothing to start from: paint a first canvas from the prompt for the AI to dream on
+            try:
+                import numpy as np
+                from .melt import cv2
+                data = ProceduralBackend(*lv.size).render(prompt, comp, seed)
+                lv._seed_frame = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+            except Exception:
+                log.exception("couldn't paint a first frame")
+        return prompt, palette, seed
+
+    def _live_status(self, s):
+        if s != self.live_status:
+            self.live_status = s
+            asyncio.get_running_loop().create_task(self.publish_state())
 
     def view(self, now=None) -> list[dict]:
         now = time.time() if now is None else now
@@ -308,7 +364,16 @@ class Imaginer:
         comp = self.room.compose(now, self.settings["mode"], self.settings["balance"], advance=False)
         await self.broadcast({"type": "imagine:state", "settings": self.settings, "conversations": comp["conversations"],
                               "motifs": comp["motifs"], "prompt": self.prompt, "status": self.status or self.claude.error,
-                              "backend": self.backend.name, "model": self.claude.model if self.settings["claude"] else ""}, "controls")
+                              "backend": self.backend.name, "model": self.claude.model if self.settings["claude"] else "",
+                              "live": self.live_state()}, "controls")
+
+    def live_state(self) -> dict:
+        lv = self.live
+        if lv is None:
+            return {"available": False, "status": self.live_status}
+        return {"available": True, "on": lv.running, "settings": lv.settings, "backend": lv.backend.name,
+                "ai": getattr(lv.backend, "ai", True), "reference": lv.ref.kind, "reference_error": lv.ref.error,
+                "stats": lv.stats, "melt_ms": round(lv.melter.stats["frame_ms"], 1), "status": self.live_status}
 
     # ---- the loop
     def start(self):
@@ -316,6 +381,8 @@ class Imaginer:
             self._task = asyncio.get_running_loop().create_task(self._run())
 
     async def stop(self):
+        if self.live is not None:
+            self.live.stop()
         if self._task:
             self._task.cancel()
             try:
@@ -376,6 +443,17 @@ class Imaginer:
         style = STYLES.get(st["style"], STYLES["abstract"])
         prompt = f"{prompt_body.rstrip(', ')}, {style}, no text" if source == "claude" else build_prompt(comp, st["style"])
         self.prompt = prompt
+        if self.live is not None and self.live.running:
+            self.status = f"live prompt updated ({source})"
+            words = (extra or {}).get("words") or comp["words"]
+            if st["words"] and self.show_card and words:
+                self._card_id += 1
+                await self.show_card({"id": self._card_id, "layout": "word", "font": "Anton",
+                                      "words": [{"text": words[0], "emph": False}]})
+            await self.broadcast({"type": "imagine:prompt", "prompt": prompt, "source": source, "focus": comp.get("focus"),
+                                  "words": words, "threads": (extra or {}).get("threads", [])}, "all")
+            await self.publish_state()
+            return None
         draw_comp = dict(comp)
         if extra and extra.get("palette"):
             draw_comp["palette"] = [p.lower() for p in extra["palette"]]

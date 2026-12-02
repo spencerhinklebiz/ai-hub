@@ -1,6 +1,7 @@
 """Web server: serves the app to phones on the Wi-Fi (HTTP and HTTPS) and runs the WebSocket hub."""
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import shutil
@@ -99,6 +100,48 @@ def build_app(hub, status=lambda: {}, scene=None) -> web.Application:
             raise web.HTTPNotFound()
         return web.Response(body=data, content_type=ctype, headers={"Cache-Control": "max-age=3600"})
 
+    def live_stream():
+        lv = getattr(hub.imaginer, "live", None)
+        if lv is None:
+            raise web.HTTPNotFound(text="live mode is off")
+        return lv
+
+    async def live_mjpeg(request):
+        # the melted live picture as MJPEG: an <img> tag on any phone or browser can show it
+        lv = live_stream()
+        from .stream import encode_jpeg
+        fps = min(30.0, max(1.0, float(request.query.get("fps", 20))))
+        resp = web.StreamResponse(headers={"Content-Type": "multipart/x-mixed-replace; boundary=frame",
+                                           "Cache-Control": "no-store"})
+        await resp.prepare(request)
+        try:
+            while True:
+                t0 = asyncio.get_running_loop().time()
+                if lv.melter.ready:
+                    f = await asyncio.to_thread(lv.melter.frame)
+                    jpg = await asyncio.to_thread(encode_jpeg, f, 80)
+                    await resp.write(b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + str(len(jpg)).encode()
+                                     + b"\r\n\r\n" + jpg + b"\r\n")
+                await asyncio.sleep(max(0.0, 1 / fps - (asyncio.get_running_loop().time() - t0)))
+        except (ConnectionResetError, asyncio.CancelledError):
+            pass
+        return resp
+
+    async def live_jpeg(request):
+        lv = live_stream()
+        if not lv.melter.ready:
+            raise web.HTTPNotFound(text="no live picture yet")
+        from .stream import encode_jpeg
+        return web.Response(body=encode_jpeg(lv.melter.frame(), 85), content_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+    async def live_reference(request):
+        # a frame from a phone's camera to use as the reference
+        lv = live_stream()
+        data = await request.read()
+        if not data or not lv.ref.push(data):
+            raise web.HTTPBadRequest(text="send a JPEG or PNG")
+        return web.json_response({"ok": True})
+
     async def sandbox(request):
         page = WEB / "sandbox" / "index.html"
         if not page.exists():
@@ -107,6 +150,9 @@ def build_app(hub, status=lambda: {}, scene=None) -> web.Application:
 
     app.router.add_get("/ws", ws_handler)
     app.router.add_get("/api/imagine/image/{id}", imagine_image)
+    app.router.add_get("/api/imagine/live.mjpg", live_mjpeg)
+    app.router.add_get("/api/imagine/live.jpg", live_jpeg)
+    app.router.add_post("/api/imagine/reference", live_reference)
     app.router.add_get("/sandbox", sandbox)
     app.router.add_get("/sandbox/", sandbox)
     app.router.add_get("/api/frame.png", frame)

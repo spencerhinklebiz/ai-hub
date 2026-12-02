@@ -120,6 +120,43 @@ In Resolume: Preferences → OSC → Output to the bridge computer's IP, port 74
 
 The bridge sends the lyrics to plugins on UDP 7400 (`/lyric/card`, `/lyric/word`, `/lyric/clear`, `/lyric/style`, `/lyric/level`). The message formats are listed at the top of `bridge/lyricviz/osc.py`.
 
+## 7. Sandbox (experimental): a room's conversations become live AI images
+
+Phones placed around a room listen to the conversations near them. The bridge picks out the imagery
+in what people say, balances the conversations, and turns it into AI images 1-5 times a second that
+melt smoothly into each other at 30 fps. They go out over NDI (under any lyrics) and to any browser.
+
+**Free, on the computer you have.** The AI runs on the processor, with no graphics card and no cloud
+bill: a one-step image model (SDXS) through Intel's OpenVINO, with a tiny fast decoder (TAESD). On a 4-core
+laptop processor it makes about 3-5 keyframes a second at 576x320. An older dual-core MacBook manages
+about one a second, which the melt keeps smooth.
+
+```
+pip install -r bridge/requirements-live.txt          # once
+python -m lyricviz                                    # downloads the model (~3 GB) the first time you go live
+```
+
+Then open `https://<computer>:8771/sandbox/`:
+- **Director** (that page): Start live AI; keyframes a second; reference strength; liquid wobble; how the
+  room is balanced (blend everyone, rotate a spotlight, or favour what's shared); fairness; style; Claude
+  (optional, off by default); words on screen; freeze; forget.
+- **Listening phones**: `/sandbox/?listen&name=Kitchen`, one near each conversation (or type what you hear).
+- **Output screen**: `/sandbox/?output`, or the NDI source in Resolume, or `/api/imagine/live.mjpg` in anything that shows a web image.
+- **Camera reference**: `/sandbox/?camera` on a phone sends its camera as the reference picture.
+
+**Reference** (`--reference`): `feedback` (default: each picture grows out of the last, a slow dream),
+`camera:0` (a webcam on the bridge computer), a path to an image or video (videos loop), or `push`
+(phone camera only). The reference sets the layout: low strength keeps its shapes, 0.8 (the default)
+keeps the layout and repaints everything else, 1 ignores it.
+
+Other generators (`--live-backend`): `local` (the default when OpenVINO is installed), `fal` (cloud,
+paid per image, needs `FAL_KEY`), `a1111` (an AUTOMATIC1111/Forge server on a GPU machine, `--a1111-url`),
+`filter` (an offline test that is clearly labelled as not AI). Useful options: `--local-model sd-turbo`
+(richer, about half the speed), `--local-device GPU` (Intel graphics), `--live-size`, `--melt-size`.
+
+Privacy: what the phones hear stays in the bridge's memory for five minutes and is never written to disk.
+Claude is off until the director turns it on; then the last minute of each conversation goes to the Anthropic API.
+
 ## Hosting the app
 
 The app is the static `web/` folder. Phones need it on **HTTPS** for the microphone (Listen & follow, Name that song, pulse). Either:
@@ -134,7 +171,11 @@ web/              the app (no build step): index.html, js/, css/, fonts/ (OFL)
   js/layout.js    fitting words to the frame        js/player.js   clock, stepping, follow-by-listening
   js/renderer.js  canvas drawing                    js/live.js     live words mode
   js/sources.js   LRCLIB, AudD, saved songs         js/link.js     bridge connection
+web/sandbox/      the room-to-images sandbox page (director, listener, camera, output)
 bridge/           Python: HTTPS server, WebSocket hub, Skia renderer, NDI sender, OSC
+  imagery.py      conversations -> balanced imagery     imagine.py  the director loop, Claude (optional)
+  stream.py       live keyframes, references, backends  localgen.py free local AI (OpenVINO)
+  melt.py         optical-flow melt between keyframes
 resolume-plugin/  C++ FFGL source plugin (stb_truetype text, OSC listener)
 shared/           layout test cases all three renderers are checked against
 ```

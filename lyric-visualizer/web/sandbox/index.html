@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Room to images · sandbox</title>
+<style>
+  :root { color-scheme: dark; --bg:#0d0d12; --card:#17171f; --line:#2a2a36; --text:#ececf1; --dim:#9a9aa8; --acc:#ffd23f; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 system-ui, -apple-system, Segoe UI, sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width: 980px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 20px; margin: 4px 0 2px; } h2 { font-size: 15px; margin: 0 0 10px; color: var(--dim); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+  .sub { color: var(--dim); margin: 0 0 16px; }
+  .grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+  label { display:flex; align-items:center; justify-content:space-between; gap:10px; margin: 8px 0; }
+  label span { color: var(--dim); }
+  input[type=range] { flex: 1; max-width: 55%; }
+  select, input[type=text] { background:#0f0f15; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:7px 9px; font:inherit; }
+  button { background:#23232e; color:var(--text); border:1px solid var(--line); border-radius:9px; padding:9px 14px; font:inherit; cursor:pointer; }
+  button.on { background: var(--acc); color:#111; border-color: var(--acc); font-weight: 700; }
+  button.big { font-size: 18px; padding: 14px 20px; width: 100%; }
+  .row { display:flex; gap:8px; flex-wrap: wrap; }
+  .status { color: var(--dim); font-size: 13px; min-height: 1.4em; }
+  .warn { color: #ff9b6a; }
+  .live img { width:100%; aspect-ratio: 16/9; object-fit: cover; background:#000; border-radius: 8px; display:block; }
+  .conv { border-top: 1px solid var(--line); padding: 8px 0; }
+  .bar { height: 6px; background: #2a2a36; border-radius: 3px; overflow: hidden; margin-top: 4px; }
+  .bar i { display:block; height:100%; background: var(--acc); }
+  .prompt { font-size: 13px; color: var(--dim); margin-top: 8px; }
+  .heard { min-height: 3em; font-size: 18px; margin: 12px 0; }
+  .note { font-size: 12px; color: var(--dim); margin-top: 10px; }
+  /* output view: just the picture, full screen */
+  body.output { background:#000; } body.output main { max-width:none; padding:0; }
+  body.output #out { position:fixed; inset:0; width:100vw; height:100vh; object-fit:cover; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <!-- director (default) -->
+  <div id="director" hidden>
+    <h1>Room to images</h1>
+    <p class="sub">Phones around the room listen; this page directs. Open <b id="listenUrl"></b> on each listening phone and <b id="outputUrl"></b> on a screen.</p>
+    <div class="grid">
+      <section class="live">
+        <h2>Live picture</h2>
+        <img id="preview" alt="live output">
+        <div class="row" style="margin-top:10px">
+          <button id="liveBtn" class="big">Start live AI</button>
+        </div>
+        <div class="status" id="liveStatus"></div>
+        <div class="prompt" id="prompt"></div>
+      </section>
+      <section>
+        <h2>Live AI</h2>
+        <label><span>Keyframes a second</span><input type="range" id="fps" min="0.5" max="5" step="0.5"><b id="fpsV"></b></label>
+        <label><span>Reference strength</span><input type="range" id="strength" min="0" max="1" step="0.05"><b id="strengthV"></b></label>
+        <label><span>Liquid wobble</span><input type="range" id="wobble" min="0" max="1" step="0.05"><b id="wobbleV"></b></label>
+        <label><span>In between</span><select id="melt"><option value="flow">Melt (shapes flow)</option><option value="dissolve">Dissolve</option></select></label>
+        <p class="note">Strength: low keeps your reference video's shapes, high lets the AI repaint freely, 1 ignores the reference.
+          Reference: <b id="refKind"></b>. To use this phone's camera, open <b id="camUrl"></b>.</p>
+      </section>
+      <section>
+        <h2>The room</h2>
+        <label><span>Balance</span><select id="mode"><option value="blend">Blend everyone</option><option value="spotlight">Spotlight (rotate)</option><option value="shared">What's shared</option></select></label>
+        <label><span>Fairness</span><input type="range" id="balance" min="0" max="1" step="0.05"><b id="balanceV"></b></label>
+        <label><span>Style</span><select id="style"></select></label>
+        <label><span>New prompt every (s)</span><input type="range" id="interval" min="2" max="30" step="1"><b id="intervalV"></b></label>
+        <div class="row">
+          <button id="claude">Claude extrapolates</button>
+          <button id="words">Words on screen</button>
+          <button id="frozen">Freeze</button>
+          <button id="now">New prompt now</button>
+          <button id="forget">Forget everything</button>
+        </div>
+        <div id="convs"></div>
+        <p class="note">Privacy: what the phones hear stays in the bridge's memory for five minutes and is never saved. Claude is off unless you turn it on (then the last minute of talk is sent to Anthropic). Words on screen are imagery words only, never names.</p>
+      </section>
+    </div>
+  </div>
+
+  <!-- listener phone -->
+  <div id="listener" hidden>
+    <h1>Listening</h1>
+    <p class="sub">Leave this phone near one conversation. Only imagery reaches the screen, and nothing is saved.</p>
+    <section>
+      <label><span>This spot is called</span><input type="text" id="name" maxlength="24"></label>
+      <button id="listenBtn" class="big">Start listening</button>
+      <div class="heard" id="heard"></div>
+      <div class="status" id="listenStatus"></div>
+      <div class="row"><input type="text" id="typed" placeholder="or type what you hear…" style="flex:1"><button id="send">Send</button></div>
+    </section>
+  </div>
+
+  <!-- phone camera as the reference -->
+  <div id="camera" hidden>
+    <h1>Camera reference</h1>
+    <p class="sub">This camera's view shapes the AI picture.</p>
+    <section>
+      <video id="cam" playsinline muted style="width:100%;border-radius:8px;background:#000"></video>
+      <button id="camBtn" class="big" style="margin-top:10px">Start camera</button>
+      <div class="status" id="camStatus"></div>
+    </section>
+  </div>
+
+  <img id="out" alt="" hidden>
+</main>
+<script>
+const q = new URLSearchParams(location.search);
+const view = q.has('listen') ? 'listener' : q.has('camera') ? 'camera' : q.has('output') ? 'output' : 'director';
+const $ = id => document.getElementById(id);
+const base = location.origin + '/sandbox/';
+let ws, state = null;
+
+function connect() {
+  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
+  ws.onopen = () => { ws.send(JSON.stringify({ type: 'hello', role: 'control' })); send({ type: 'imagine:hello' }); };
+  ws.onmessage = e => { const m = JSON.parse(e.data); if (m.type === 'imagine:state') render(m); };
+  ws.onclose = () => setTimeout(connect, 1500);
+}
+function send(m) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); }
+
+// ---------------------------------------------------------------- director
+const STYLES = ['abstract', 'dreamscape', 'cosmic', 'ink', 'glitch', 'geometric', 'photo'];
+function setupDirector() {
+  $('director').hidden = false;
+  $('listenUrl').textContent = base + '?listen';
+  $('outputUrl').textContent = base + '?output';
+  $('camUrl').textContent = base + '?camera';
+  // endless streams start after the page has loaded, or the tab looks like it never finishes loading
+  window.addEventListener('load', () => { $('preview').src = '/api/imagine/live.mjpg?fps=12'; });
+  $('preview').onerror = () => setTimeout(() => { $('preview').src = '/api/imagine/live.mjpg?fps=12&t=' + Date.now(); }, 2000);
+  $('style').innerHTML = STYLES.map(s => `<option>${s}</option>`).join('');
+  const live = k => () => send({ type: 'imagine:live', settings: { [k]: k === 'melt' ? $(k).value : +$(k).value } });
+  for (const k of ['fps', 'strength', 'wobble']) { $(k).oninput = () => { $(k + 'V').textContent = $(k).value; }; $(k).onchange = live(k); }
+  $('melt').onchange = live('melt');
+  const set = (k, v) => send({ type: 'imagine:settings', settings: { [k]: v } });
+  for (const k of ['balance', 'interval']) { $(k).oninput = () => { $(k + 'V').textContent = $(k).value; }; $(k).onchange = () => set(k, +$(k).value); }
+  $('mode').onchange = () => set('mode', $('mode').value);
+  $('style').onchange = () => set('style', $('style').value);
+  for (const k of ['claude', 'words', 'frozen']) $(k).onclick = () => set(k, !(state && state.settings[k]));
+  $('now').onclick = () => send({ type: 'imagine:now' });
+  $('forget').onclick = () => { if (confirm('Forget everything the room has said?')) send({ type: 'imagine:forget' }); };
+  $('liveBtn').onclick = () => send({ type: 'imagine:live', settings: { live: !(state && state.live && state.live.on) } });
+}
+function render(m) {
+  state = m;
+  if (view !== 'director') return;
+  const s = m.settings, L = m.live || {};
+  for (const k of ['mode', 'style']) if (document.activeElement !== $(k)) $(k).value = s[k];
+  for (const k of ['balance', 'interval']) if (document.activeElement !== $(k)) { $(k).value = s[k]; $(k + 'V').textContent = s[k]; }
+  for (const k of ['claude', 'words', 'frozen']) $(k).classList.toggle('on', !!s[k]);
+  if (L.available) {
+    for (const k of ['fps', 'strength', 'wobble']) if (document.activeElement !== $(k)) { $(k).value = L.settings[k]; $(k + 'V').textContent = L.settings[k]; }
+    $('melt').value = L.settings.melt;
+    $('liveBtn').textContent = L.on ? 'Stop live AI' : 'Start live AI';
+    $('liveBtn').classList.toggle('on', !!L.on);
+    $('refKind').textContent = L.reference + (L.reference_error ? ` (${L.reference_error})` : '');
+    $('liveStatus').innerHTML = (L.ai ? '' : '<span class="warn">TEST FILTER, not AI. </span>') + (L.status || '') +
+      (L.on ? ` · melt ${L.melt_ms} ms/frame` : '');
+  } else {
+    $('liveBtn').disabled = true; $('liveStatus').textContent = L.status || 'Live AI is off on this bridge.';
+  }
+  $('prompt').textContent = m.prompt ? 'Prompt: ' + m.prompt : (m.status || '');
+  $('convs').innerHTML = (m.conversations || []).map(c => `<div class="conv"><b>${esc(c.source)}</b> · ${Math.round(c.share * 100)}%
+     <span class="status">${(c.top || []).map(esc).join(', ')}</span><div class="bar"><i style="width:${Math.round(c.share * 100)}%"></i></div></div>`).join('');
+}
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// ---------------------------------------------------------------- listener
+function setupListener() {
+  $('listener').hidden = false;
+  $('name').value = q.get('name') || localStorage.getItem('sandboxName') || 'Spot ' + Math.floor(Math.random() * 90 + 10);
+  $('name').onchange = () => localStorage.setItem('sandboxName', $('name').value);
+  const heard = text => { text = text.trim(); if (text) { send({ type: 'imagine:heard', source: $('name').value || 'Room', text }); $('heard').textContent = text; } };
+  $('send').onclick = () => { heard($('typed').value); $('typed').value = ''; };
+  $('typed').onkeydown = e => { if (e.key === 'Enter') $('send').onclick(); };
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { $('listenBtn').disabled = true; $('listenStatus').textContent = 'This browser has no speech recognition: use Chrome or Safari, or type below.'; return; }
+  let rec = null, want = false;
+  const start = () => {
+    rec = new SR(); rec.continuous = true; rec.interimResults = true; rec.lang = q.get('lang') || navigator.language || 'en-US';
+    rec.onresult = e => {
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const r = e.results[i];
+        if (r.isFinal) heard(r[0].transcript); else $('heard').textContent = r[0].transcript;
+      }
+    };
+    rec.onerror = e => { $('listenStatus').textContent = 'Microphone: ' + e.error + (e.error === 'not-allowed' ? ' (open this page over https)' : ''); };
+    rec.onend = () => { if (want) setTimeout(() => { try { rec.start(); } catch (_) {} }, 250); };
+    rec.start();
+  };
+  $('listenBtn').onclick = () => {
+    want = !want;
+    $('listenBtn').textContent = want ? 'Stop listening' : 'Start listening';
+    $('listenBtn').classList.toggle('on', want);
+    $('listenStatus').textContent = want ? 'Listening…' : 'Stopped.';
+    if (want) start(); else if (rec) rec.stop();
+  };
+}
+
+// ---------------------------------------------------------------- camera reference
+function setupCamera() {
+  $('camera').hidden = false;
+  let timer = null;
+  $('camBtn').onclick = async () => {
+    if (timer) { clearInterval(timer); timer = null; $('camBtn').textContent = 'Start camera'; $('camBtn').classList.remove('on'); return; }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: 640, height: 360 }, audio: false });
+      const v = $('cam'); v.srcObject = stream; await v.play();
+      const c = document.createElement('canvas'); c.width = 640; c.height = 360;
+      let busy = false;
+      timer = setInterval(() => {
+        if (busy) return; busy = true;
+        c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+        c.toBlob(b => fetch('/api/imagine/reference', { method: 'POST', body: b })
+          .then(r => { $('camStatus').textContent = r.ok ? 'Sending frames' : 'Live AI is off on the bridge'; })
+          .catch(() => { $('camStatus').textContent = 'Lost the bridge'; })
+          .finally(() => { busy = false; }), 'image/jpeg', 0.75);
+      }, 200);
+      $('camBtn').textContent = 'Stop camera'; $('camBtn').classList.add('on');
+    } catch (e) { $('camStatus').textContent = 'Camera: ' + e.message + ' (open this page over https)'; }
+  };
+}
+
+// ---------------------------------------------------------------- output screen
+function setupOutput() {
+  document.body.classList.add('output');
+  const img = $('out'); img.hidden = false;
+  const load = () => { img.src = '/api/imagine/live.mjpg?fps=20&t=' + Date.now(); };
+  img.onerror = () => setTimeout(load, 2000);
+  window.addEventListener('load', load);
+}
+
+if (view === 'director') setupDirector();
+else if (view === 'listener') setupListener();
+else if (view === 'camera') setupCamera();
+else setupOutput();
+if (view !== 'output') connect();
+</script>
+</body>
+</html>

@@ -85,6 +85,8 @@ class Scene:
         self.prev_backdrop = None
         self.backdrop_at = 0.0
         self.fade = 1.5
+        self.melter = None  # live mode: AI keyframes melted at the output frame rate (lyricviz.melt.Melter)
+        self.live = False
 
     def set_backdrop(self, data: bytes | None):
         img = skia.Image.MakeFromEncoded(skia.Data.MakeWithCopy(data)) if data else None
@@ -148,6 +150,8 @@ class Scene:
 
     def animating(self, now: float) -> bool:
         """True while something on screen is still moving (entrance, word fade-in, pulse, backdrop cross-fade)."""
+        if self.live and self.melter is not None and self.melter.ready:
+            return True
         if self.backdrop is not None and now - self.backdrop_at < self.fade + 0.1:
             return True
         if self.card and now - self.changed_at < 0.5:
@@ -168,6 +172,7 @@ class Scene:
             wt = dict(self.word_times)
             shown = self.shown_at
             bd, prev, bd_at = self.backdrop, self.prev_backdrop, self.backdrop_at
+            melter = self.melter if self.live else None
         c = self.surface.getCanvas()
         bg = st.get("bg", "transparent")
         if bg == "black":
@@ -178,7 +183,10 @@ class Scene:
             c.clear(skia.Color(*parse_color(bg, (0, 0, 0))))
         else:
             c.clear(skia.ColorTRANSPARENT)
-        if bd is not None or prev is not None:
+        live = melter.frame(now) if melter is not None and melter.ready else None
+        if live is not None:
+            self._draw_cover(c, skia.Image.fromarray(live, colorType=skia.kBGRA_8888_ColorType, alphaType=skia.kOpaque_AlphaType), 1.0)
+        elif bd is not None or prev is not None:
             k = min(1.0, (now - bd_at) / self.fade)
             if k < 1:
                 self._draw_cover(c, prev, 1.0)

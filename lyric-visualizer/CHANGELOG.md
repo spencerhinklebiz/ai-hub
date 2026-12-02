@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0 — 2026-12-02
+Experimental sandbox: a room's conversations become live AI images.
+- **Room listening**: phones around the room each follow one conversation (`/sandbox/?listen`). The bridge picks out the imagery and balances the conversations (blend, rotating spotlight, or what's shared, with a fairness control). Optional Claude extrapolation turns talk into visual metaphors (off by default).
+- **Free live AI on a laptop processor**: a one-step model (SDXS) with OpenVINO and the tiny TAESD decoder makes about 3-5 keyframes a second on a 4-core CPU. No graphics card, no cloud bill. The model downloads once (~3 GB).
+- **Melt**: keyframes morph into each other along their optical flow at 30 fps, with a slow liquid wobble, so 1-5 images a second play as smooth video.
+- **References**: a video file, a webcam, a phone's camera (`/sandbox/?camera`), a still, or feedback (each image grows out of the last).
+- Out over NDI (under any lyrics), `/sandbox/?output`, and `/api/imagine/live.mjpg`. Other generators: fal (cloud), AUTOMATIC1111/Forge, and an offline test filter that is labelled as not AI.
+- Transcripts stay in memory for five minutes and are never saved.
+
 ## 0.2.0 — 2026-12-02
 Show features.
 - **Setlist**: build the night's order in the Song tab (reorder, remove), then **Next song** loads each one. Also from Resolume (plugin buttons **Next song** / **Previous song**, OSC `/lyric/song/next` `/lyric/song/prev`) and the N key. When a song ends the corner shows what's up next. Kept on the device.
