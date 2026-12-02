@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Show Mac</title>
+<style>
+  :root { color-scheme: dark; --bg:#0d0d12; --card:#17171f; --line:#2a2a36; --text:#ececf1; --dim:#9a9aa8; --acc:#ffd23f; --ok:#5ad19a; --warn:#ffb347; --bad:#ff6b6b; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 system-ui, -apple-system, sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width: 1080px; margin: 0 auto; padding: 16px; }
+  header { display:flex; align-items:center; gap:14px; flex-wrap:wrap; margin-bottom: 12px; }
+  h1 { font-size: 20px; margin: 0; flex: 1; }
+  h2 { font-size: 13px; margin: 0 0 10px; color: var(--dim); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 12px; }
+  .grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
+  button { background:#23232e; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:6px 10px; font:inherit; cursor:pointer; }
+  button.on { background: var(--acc); color:#111; border-color: var(--acc); font-weight: 700; }
+  button.big { font-size: 17px; padding: 12px 22px; }
+  button:disabled { opacity: .35; cursor: default; }
+  .badge { display:inline-block; padding: 2px 9px; border-radius: 99px; font-size: 12px; font-weight: 600; }
+  .ok { background: #173326; color: var(--ok); } .busy { background: #3a2a12; color: var(--warn); } .strained { background:#3a1616; color: var(--bad); }
+  .meter { margin: 6px 0 10px; } .meter b { float:right; font-weight:600; }
+  .bar { height: 8px; background:#2a2a36; border-radius:4px; overflow:hidden; margin-top:4px; }
+  .bar i { display:block; height:100%; background: var(--acc); transition: width .4s; }
+  .cores { display:flex; gap:3px; height: 34px; align-items:flex-end; margin-top:6px; }
+  .cores i { flex:1; background: var(--acc); border-radius: 2px 2px 0 0; min-height: 2px; transition: height .4s; }
+  .dim { color: var(--dim); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+  table { width:100%; border-collapse: collapse; }
+  th { text-align:left; color: var(--dim); font-weight: 600; font-size: 12px; padding: 4px 6px; }
+  td { border-top: 1px solid var(--line); padding: 6px; vertical-align: middle; }
+  td.num { text-align:right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .kind { font-size: 11px; padding: 1px 7px; border-radius: 99px; background:#23232e; color: var(--dim); }
+  .kind.show { background:#173326; color: var(--ok); } .kind.background { background:#1d2433; color:#8fb4ff; } .kind.critical, .kind.self { opacity: .7; }
+  .acts { display:flex; gap:4px; flex-wrap: wrap; } .acts button { padding: 3px 8px; font-size: 12px; }
+  .tips div { margin: 4px 0; } .events div { color: var(--dim); font-size: 12.5px; margin: 2px 0; }
+  .filter { display:flex; gap:6px; margin-bottom: 8px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Show Mac <span id="level" class="badge ok">ok</span></h1>
+    <button id="auto">Auto</button>
+    <button id="showBtn" class="big">Start show mode</button>
+  </header>
+  <p class="dim" id="explain" style="margin-top:0">Show mode keeps the Mac awake, turns off App Nap for the show apps, moves background work (Spotlight, Photos analysis, iCloud and Dropbox sync, updates) to the efficiency cores, and pauses the apps you pick. With Auto on it also steps in when the Mac gets busy or short of memory, and undoes that once things are calm. Off puts everything back.</p>
+
+  <div class="grid">
+    <section><h2>Processor</h2>
+      <div class="meter">All cores <b id="cpuV"></b><div class="bar"><i id="cpuB"></i></div></div>
+      <div class="cores" id="cores"></div>
+      <div class="dim" id="coreTypes" style="font-size:12px;margin-top:4px"></div>
+    </section>
+    <section><h2>Memory</h2>
+      <div class="meter">In use <b id="memV"></b><div class="bar"><i id="memB"></i></div></div>
+      <div id="memMore" class="dim"></div>
+    </section>
+    <section><h2>Graphics and heat</h2>
+      <div class="meter">Graphics chip <b id="gpuV"></b><div class="bar"><i id="gpuB"></i></div></div>
+      <div id="heat" class="dim"></div>
+    </section>
+  </div>
+
+  <section class="tips" id="tipsBox" hidden><h2>Tips</h2><div id="tips"></div></section>
+
+  <section>
+    <h2>Apps</h2>
+    <div class="filter">
+      <button data-f="all" class="on">All</button><button data-f="show">Show apps</button><button data-f="app">Other apps</button><button data-f="background">Background</button><button data-f="changed">Changed</button>
+    </div>
+    <table><thead><tr><th>App</th><th class="num">CPU</th><th class="num">Memory</th><th>Now</th><th>Do</th></tr></thead><tbody id="apps"></tbody></table>
+    <p class="dim" style="font-size:12px">Efficiency cores: the app keeps running but only on the slower, low-power cores (on Intel Macs: lowest priority). Pause: the app stops completely until resumed; its windows and data stay, but it can't be used meanwhile.
+      "May pause" lets Auto pause it if memory runs short. "Pause for show" pauses it whenever show mode is on.</p>
+  </section>
+
+  <section><h2>What Show Mac did</h2><div class="events" id="events"></div>
+    <div style="margin-top:8px" id="adminRow"></div></section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+let S = null, filter = 'all';
+const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Show-Mac': '1' }, body: JSON.stringify(body || {}) })
+  .then(async r => { if (!r.ok) alert(await r.text()); else render(await r.json()); });
+$('showBtn').onclick = () => post('/api/show', { on: !(S && S.show) });
+$('auto').onclick = () => post('/api/auto', { on: !(S && S.auto) });
+document.querySelectorAll('.filter button').forEach(b => b.onclick = () => {
+  filter = b.dataset.f; document.querySelectorAll('.filter button').forEach(x => x.classList.toggle('on', x === b)); render(S);
+});
+const gb = mb => (mb / 1024).toFixed(1) + ' GB';
+const pct = (el, v) => { $(el).style.width = Math.max(0, Math.min(100, v || 0)) + '%'; };
+function render(s) {
+  if (!s) return; S = s;
+  const m = s.machine || {};
+  $('showBtn').textContent = s.show ? 'Show mode ON — stop' : 'Start show mode';
+  $('showBtn').classList.toggle('on', s.show);
+  $('auto').textContent = 'Auto ' + (s.auto ? 'on' : 'off'); $('auto').classList.toggle('on', s.auto);
+  $('level').className = 'badge ' + s.level;
+  $('level').textContent = { ok: 'Mac has room', busy: 'Mac is busy', strained: 'memory short' }[s.level];
+  if (m.cpu != null) {
+    $('cpuV').textContent = Math.round(m.cpu) + '%'; pct('cpuB', m.cpu);
+    $('cores').innerHTML = (m.cores || []).map(c => `<i style="height:${Math.max(2, c)}%" title="${Math.round(c)}%"></i>`).join('');
+    const ct = m.core_types || {};
+    $('coreTypes').textContent = ct.performance ? `${ct.performance} performance + ${ct.efficiency || 0} efficiency cores` : `${(m.cores || []).length} cores`;
+    const used = m.mem_total_mb - m.mem_avail_mb;
+    $('memV').textContent = `${gb(used)} of ${gb(m.mem_total_mb)}`; pct('memB', 100 * used / m.mem_total_mb);
+    $('memMore').innerHTML = `Pressure: <span class="${m.pressure === 'normal' ? '' : m.pressure === 'warning' ? 'warn' : 'bad'}">${esc(m.pressure)}</span> · swap ${gb(m.swap_mb)}`;
+    $('gpuV').textContent = m.gpu == null ? 'n/a' : Math.round(m.gpu) + '%'; pct('gpuB', m.gpu);
+    $('heat').innerHTML = `Heat: <span class="${m.thermal === 'normal' ? '' : 'warn'}">${esc(m.thermal)}</span>` + (m.low_power ? ' · <span class="warn">Low Power Mode on</span>' : '');
+  }
+  $('tipsBox').hidden = !(s.advice || []).length;
+  $('tips').innerHTML = (s.advice || []).map(t => `<div>💡 ${esc(t)}</div>`).join('');
+  const rows = (s.apps || []).filter(a => filter === 'all' ? a.kind !== 'critical' || a.cpu >= 1 : filter === 'changed' ? (a.action || a.paused || a.demoted) : a.kind === filter).slice(0, 40);
+  $('apps').innerHTML = rows.map(a => {
+    const touch = a.kind === 'app' || a.kind === 'background';
+    const now = a.paused ? `<span class="warn">paused</span>` : a.demoted ? 'efficiency cores' : a.kind === 'show' ? '<span style="color:var(--ok)">protected</span>' : '';
+    const why = a.why ? ` <span class="dim">(${{ you: 'you', auto: 'auto', show: 'show mode' }[a.why]})</span>` : '';
+    const err = a.errors && a.errors.length ? `<div class="dim" style="font-size:11px">${esc(a.errors[0])}</div>` : '';
+    const acts = touch ? `<div class="acts" data-app="${esc(a.app)}">
+        <button data-a="demote" class="${a.action === 'demote' ? 'on' : ''}">Efficiency cores</button>
+        <button data-a="pause" class="${a.action === 'pause' ? 'on' : ''}">Pause</button>
+        <button data-a="normal" ${a.action ? '' : 'disabled'}>Normal</button>
+        <button data-a="${a.may_pause ? 'may_not_pause' : 'may_pause'}" class="${a.may_pause ? 'on' : ''}">May pause</button>
+        <button data-a="${a.pause_in_show ? 'not_in_show' : 'pause_in_show'}" class="${a.pause_in_show ? 'on' : ''}">Pause for show</button></div>` : '';
+    return `<tr><td>${esc(a.app)} <span class="kind ${a.kind}">${{ show: 'show', app: 'app', background: 'background', critical: 'macOS', self: 'Show Mac' }[a.kind]}</span>
+      ${a.n > 1 ? `<span class="dim" style="font-size:11px">${a.n} processes</span>` : ''}${err}</td>
+      <td class="num">${a.cpu.toFixed(1)}%</td><td class="num">${gb(a.mem_mb)}</td><td>${now}${why}</td><td>${acts}</td></tr>`;
+  }).join('');
+  $('events').innerHTML = (s.events || []).map(e => `<div>${new Date(e.t * 1000).toLocaleTimeString()} — ${esc(e.msg)}</div>`).join('') || '<div>Nothing yet.</div>';
+  $('adminRow').innerHTML = s.mac ? (s.admin ? '<button id="purge">Drop file cache (purge)</button> <span class="dim">Running as admin: Spotlight indexing and Time Machine pause in show mode.</span>'
+    : '<span class="dim">Not running as admin. For Spotlight indexing and Time Machine to pause during the show too, start it with sudo.</span>') : '';
+  if ($('purge')) $('purge').onclick = () => post('/api/purge');
+}
+$('apps').addEventListener('click', e => {
+  const b = e.target.closest('button[data-a]'); if (!b) return;
+  post('/api/app', { app: b.closest('.acts').dataset.app, action: b.dataset.a });
+});
+const poll = () => fetch('/api/state').then(r => r.json()).then(render).catch(() => {}).finally(() => setTimeout(poll, 2000));
+poll();
+</script>
+</body>
+</html>

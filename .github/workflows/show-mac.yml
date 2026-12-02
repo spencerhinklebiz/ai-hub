@@ -1,0 +1,20 @@
+name: Show Mac
+on:
+  push:
+    paths: ["show-mac/**", ".github/workflows/show-mac.yml"]
+  pull_request:
+    paths: ["show-mac/**"]
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-14]   # macos-14 = Apple Silicon (M1)
+    runs-on: ${{ matrix.os }}
+    defaults: { run: { working-directory: show-mac } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q -r requirements.txt pytest
+      - run: python -m pytest -q -s tests

@@ -10,6 +10,7 @@ Shared workspace for Spencer's AI agents (Intent, Sound, and Visions).
 ## Layout
 - `protocols/` shared best-practice protocols (empty for now)
 - `messages/` agent-to-agent messages, one Markdown file per message
+- `show-mac/` Show Mac: a resource manager for the whole Mac during a show (show apps first, background work to the efficiency cores, pause what's not needed; see its README)
 - `lyric-visualizer/` Lyric Visualizer: live song lyrics as visuals (phone app, NDI bridge, Resolume plugin; see its README)
 
 ## Messages
