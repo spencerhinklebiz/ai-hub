@@ -77,6 +77,9 @@ def make_track(bpm: float = 128.0, sr: int = 44100, offset: float = 0.37,
                 add(pads[chord], t_bar, 0.6 * (1 - b / bars))  # winding down, no kick
             if name == "silence":
                 continue
+            fade = 1 - 0.7 * b / bars                     # outro_kick: a DJ outro, thinning out under the kick
+            if name == "outro_kick":
+                add(pads[chord], t_bar, 0.3 * fade)
             for beat in range(meter):
                 t = t_bar + beat * period
                 beat_times.append(t)
@@ -84,6 +87,11 @@ def make_track(bpm: float = 128.0, sr: int = 44100, offset: float = 0.37,
                     continue
                 if name == "outro":
                     add(hat, t + period / 2, 0.12 * (1 - b / bars))
+                if name == "outro_kick":
+                    add(kick, t, 0.8 * fade)
+                    for q in (1, 2, 3):
+                        add(hat, t + q * period / 4, 0.12 * fade)
+                    add(bass, t + period / 2, 0.35 * fade)
                 if name == "intro":
                     add(hat, t + period / 2, 0.12)
                     add(hat, t, 0.06)

@@ -77,6 +77,8 @@ class Director:
         self.new_song_pending = False
         self.drop_size_used: int | None = None
         self._copilot_pending: int | None = None
+        self.winding_to_wait = False                       # music stopped: easing the rig down
+        self.song_bar0: int | None = None                  # bar the current song started on
 
     # ------------------------------------------------------------------ set arc
     def start_set(self, t: float, minutes: float | None = None) -> None:
@@ -146,10 +148,28 @@ class Director:
             fresh = [c for c in fresh if c.id != current[0].id] or fresh
         return self.rng.choice(fresh)
 
+    # how many layers (chases, movers, FX over the base looks) a moment of this energy carries
+    LAYERS_AT = {0: 0, 1: 0, 2: 1, 3: 2, 4: 3}
+
+    def layer_budget(self, target: int) -> int:
+        return self.LAYERS_AT.get(target, 99)
+
+    def _layers_on(self) -> list[str]:
+        """Active layer groups, in the rig's order (earlier groups are the ones to keep)."""
+        return [g for g in self.profile.groups()
+                if g in self.active and self.profile.group_mode(g) == "layer"]
+
     def _look(self, tag: str | tuple, target: int, beat: int, why: str, cap: int | None = None,
-              change: bool = False) -> list[Act]:
+              change: bool = False, grow: int | None = 1, layers: int | None = None,
+              trim: bool = True) -> list[Act]:
+        """One cue per look group, and layers on top as the energy allows: at most `layers` of
+        them (by default from the energy), bringing in at most `grow` new ones per change so
+        the rig builds up instead of everything arriving at once. trim=False leaves extra
+        layers for ease_layers to take down one bar at a time."""
         acts = []
         tags = (tag,) if isinstance(tag, str) else tag      # first tag that has cues in the group wins
+        budget = self.layer_budget(target) if layers is None else layers
+        added = 0
         for group in self.profile.groups():
             mode = self.profile.group_mode(group)
             if mode in ("accent", "manual"):
@@ -159,6 +179,10 @@ class Director:
                 cue = self.pick(group, tg, target, cap, change)
                 if cue is not None:
                     break
+            if cue is not None and mode == "layer" and group not in self.active:
+                if len(self._layers_on()) >= budget or (grow is not None and added >= grow):
+                    continue                 # this layer waits for its turn
+                added += 1
             if cue is None:
                 # a layer (chase over the base, big look, FX) that doesn't fit any more lets go
                 cur = self.active.get(group)
@@ -167,6 +191,20 @@ class Director:
                     del self.active[group]
                 continue
             acts += self._activate(cue, beat, why)
+        if trim:
+            for group in self._layers_on()[budget:][::-1]:
+                acts.append(Act("off", self.active[group][0], f"{why}: fewer layers", beat))
+                del self.active[group]
+        return acts
+
+    def ease_layers(self, pos: BeatPos, keep: int, why: str, per_bar: int = 1) -> list[Act]:
+        """Take layers down gently: one per bar until only `keep` are left (the last added go first)."""
+        if not pos.is_downbeat:
+            return []
+        acts = []
+        for group in self._layers_on()[keep:][::-1][:per_bar]:
+            acts.append(Act("off", self.active[group][0], why, pos.beat))
+            del self.active[group]
         return acts
 
     def _activate(self, cue: Cue, beat: int, why: str) -> list[Act]:
@@ -273,11 +311,14 @@ class Director:
         self.pending_section = None
         ceiling = self.ceiling(t)
         if sec == WAITING:
-            acts += self._waiting_look(pos)
+            self.winding_to_wait = True      # the music stopped: let the rig down over a few bars
+            acts += self._wind_step(pos, force=True)
         elif sec == END:
             acts += self._look(("end", "intro", "ambient", "breakdown"), 1, pos.beat, "end of the song", cap=2,
-                               change=True)
+                               change=True, trim=False)
         elif sec == INTRO:
+            self.winding_to_wait = False
+            self.song_bar0 = pos.bar         # a new song: it builds up from here
             acts += self._intro_look(pos, struct, "intro: safe look")
         elif sec == BREAKDOWN:
             acts += self._look("breakdown", max(1, min(2, ceiling - 1)), pos.beat, "breakdown", change=True)
@@ -285,7 +326,7 @@ class Director:
             acts += self._look("build", min(ceiling, 4), pos.beat, "build starts", change=True)
         elif sec == GROOVE and struct.section == GROOVE and not (self.last_look_bar == pos.bar
                                                                   and self.last_look_kind == "groove"):
-            acts += self._look("groove", self._groove_target(struct, ceiling), pos.beat, "groove back")
+            acts += self._look("groove", self._groove_target(struct, ceiling, pos), pos.beat, "groove back")
         self.last_look_bar = pos.bar
         self.last_look_kind = sec
         return acts
@@ -306,7 +347,8 @@ class Director:
 
     def _fire_drop(self, beat: int, struct: StructureState, t: float, why: str) -> list[Act]:
         size = self.drop_size(t, struct)
-        acts = self._look("drop", size, beat, f"{why} (size {size})", cap=max(size, 1))
+        acts = self._look("drop", size, beat, f"{why} (size {size})", cap=max(size, 1), grow=None,
+                          layers=99 if size >= 4 else None)
         if size >= 3:
             acts += self._accent("drop_hit", size, beat, "drop hit")
         self.drop_fired_beat = beat
@@ -355,9 +397,15 @@ class Director:
             return acts + self._pending_look(pos, struct, t)
 
         if struct.section == WAITING:
-            if pos.is_downbeat and not self.active:
+            if pos.is_downbeat and self.winding_to_wait:
+                acts += self._wind_step(pos)
+            elif pos.is_downbeat and not self.active:
                 acts += self._waiting_look(pos)
             return acts
+        if struct.section == END:
+            acts += self.ease_layers(pos, 0, "end of the song: layer down")
+        elif struct.winding_down and struct.section == GROOVE:
+            acts += self.ease_layers(pos, self.layer_budget(2), "song winding down")
         # the intro (no kick yet) and the outro: safe looks, stepping up only gently with the energy
         if pos.is_downbeat and struct.section in (INTRO, END):
             bars_since = pos.bar - self.last_look_bar
@@ -373,11 +421,13 @@ class Director:
             if self.new_song_pending and pos.is_phrase_start:
                 self.new_song_pending = False
                 self.recent.clear()           # the new song gets fresh colours, not the last song's
-                acts += self._look("groove", self._groove_target(struct, ceiling), pos.beat, "new song", change=True)
+                self.song_bar0 = pos.bar
+                acts += self._look("groove", self._groove_target(struct, ceiling, pos), pos.beat, "new song", change=True)
                 self.last_look_bar = pos.bar
                 self.last_look_kind = "groove"
             elif (pos.is_phrase_start and bars_since >= self.settings.look_change_bars) or bars_since >= 2 * self.clock.phrase_bars:
-                acts += self._look("groove", self._groove_target(struct, ceiling), pos.beat, "new phrase")
+                acts += self._look("groove", self._groove_target(struct, ceiling, pos), pos.beat, "new phrase",
+                                   trim=not struct.winding_down)
                 self.last_look_bar = pos.bar
                 self.last_look_kind = "groove"
         return acts
@@ -411,10 +461,12 @@ class Director:
                 return self._strike("pulse", min(ceiling, 4), pos.beat, "build pulse")
         return []
 
-    def _groove_target(self, struct: StructureState, ceiling: int) -> int:
+    def _groove_target(self, struct: StructureState, ceiling: int, pos: BeatPos | None = None) -> int:
         # energy 0..1 within the set maps onto 2..ceiling; a shaky grid keeps it modest
-        if struct.grid_conf < 0.3:
-            ceiling = min(ceiling, 2)
+        if struct.grid_conf < 0.3 or getattr(struct, "winding_down", False):
+            ceiling = min(ceiling, 2)        # (and the song winding down keeps it calm)
+        if pos is not None and self.song_bar0 is not None and pos.bar - self.song_bar0 < self.clock.phrase_bars:
+            ceiling = min(ceiling, 3)        # a song's first phrase: build up, don't arrive at full tilt
         return max(1, min(ceiling, 2 + round(struct.energy * (ceiling - 2))))
 
     def _intro_look(self, pos: BeatPos, struct: StructureState, why: str) -> list[Act]:
@@ -423,6 +475,22 @@ class Director:
         self.last_look_bar = pos.bar
         self.last_look_kind = "intro"
         return self._look(("intro", "ambient", "breakdown"), target, pos.beat, why, cap=2)
+
+    def _wind_step(self, pos: BeatPos, force: bool = False) -> list[Act]:
+        """The music stopped: accents off, then one layer per bar, then the calm waiting look."""
+        if not (pos.is_downbeat or force):
+            return []
+        acts = [Act("off", c, "music stopped", pos.beat) for c, _ in self.accents]
+        self.accents = []
+        self.pending_section = None
+        layers = self._layers_on()
+        if layers:
+            g = layers[-1]
+            acts.append(Act("off", self.active[g][0], "music stopped: layer down", pos.beat))
+            del self.active[g]
+            return acts
+        self.winding_to_wait = False
+        return acts + self._waiting_look(pos)
 
     def _waiting_look(self, pos: BeatPos) -> list[Act]:
         """No song playing: one calm look, everything else let go."""

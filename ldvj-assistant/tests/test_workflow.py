@@ -10,20 +10,34 @@ from ldvj.director import Director
 from ldvj.outputs import Router
 
 
-def test_chase_rides_over_the_base_and_lets_go_in_the_breakdown(profile):
+def test_layers_build_up_one_at_a_time_and_let_go_in_the_breakdown(profile):
     clock = BeatClock(128, anchor=0.0)
     d = Director(profile, clock, "headliner")
     d.start_set(-10000)                                    # end of set: full ceiling
-    acts = d.on_section(GROOVE, 0, clock.position(0), StructureState(section=GROOVE, energy=1.0), 0)
+    st = StructureState(section=GROOVE, energy=1.0)
+    d.on_section(GROOVE, 0, clock.position(0), st, 0)
+    looks = {g for g in profile.groups() if profile.group_mode(g) == "look"}
+    assert looks - {"res_cam"} <= set(d.active)            # every base look is up straight away
+    assert len(d._layers_on()) == 1                        # but only one layer on top, not all of them
+    for phrase in range(1, 5):                             # each new phrase brings in one more
+        d._look("groove", 4, phrase * 32, "new phrase")
+    assert len(d._layers_on()) == d.layer_budget(4) == 3   # up to what the energy carries
     up = {g: c.id for g, (c, _) in d.active.items()}
-    assert {"lk_color", "lk_stage", "lk_washes", "lk_floods", "lk_blinders", "lk_movers", "lk_moves",
-            "lk_chase", "res_bg", "res_fx"} <= set(up)
-    assert up["lk_stage"] == "stage_party" and up["lk_blinders"] == "blind_party"
-    acts = d.on_section(BREAKDOWN, 8, clock.position(32), StructureState(section=BREAKDOWN, energy=0.2), 0)
-    off = {a.cue.group for a in acts if a.kind == "off" and "layer down" in a.why}
-    assert {"lk_chase", "res_fx", "lk_blinders"} <= off    # chase, blinders and audio-reactive FX let go
-    assert "lk_chase" not in d.active
+    assert up["lk_stage"] == "stage_party"
+    acts = d.on_section(BREAKDOWN, 8, clock.position(32 * 5), StructureState(section=BREAKDOWN, energy=0.2), 0)
+    off = {a.cue.group for a in acts if a.kind == "off"}
+    assert set(up) & {g for g in up if profile.group_mode(g) == "layer"} <= off | set(d._layers_on())
+    assert len(d._layers_on()) <= d.layer_budget(2)
     assert d.active["lk_stage"][0].id == "stage_base"      # the stage goes back to its baseline fade
+
+
+def test_a_big_drop_brings_everything(profile):
+    clock = BeatClock(128, anchor=0.0)
+    d = Director(profile, clock, "headliner")
+    d.start_set(-10000)
+    d.on_section(GROOVE, 0, clock.position(0), StructureState(section=GROOVE, energy=0.3), 0)
+    d._fire_drop(64, StructureState(section=GROOVE, energy=1.0), 0, "drop")
+    assert len(d._layers_on()) >= 4
 
 
 def test_camera_is_never_touched(profile):

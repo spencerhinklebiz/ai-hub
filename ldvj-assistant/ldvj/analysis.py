@@ -273,6 +273,7 @@ class StructureState:
     song_number: int = 0              # songs heard so far (silence-separated or blended)
     key: str = ""                     # the current song's key, e.g. "A min"
     change_score: float = 0.0         # how far the music has drifted from this song (4+ = new song)
+    winding_down: bool = False        # late in the song and thinning out / fading: the outro, kick or not
     events: list = field(default_factory=list)
 
 
@@ -302,6 +303,8 @@ class StructureTracker:
         self._loud_run: list[float] = []
         self._quiet_since: float | None = None
         self._song_rms: list[float] = []
+        self._song_bars: list[BarStats] = []
+        self._wind_carry = False
         self._disagree = 0
         self._disagree_start = None
         self._early_bar = None
@@ -337,6 +340,9 @@ class StructureTracker:
         self._ema = {"harm": 1e-3, "dlow": 1e-3, "peak": 1e-3}
         self._n_beats = 0
         self._song_rms = []
+        self._song_bars = []
+        self._wind_carry = False
+        self.state.winding_down = False
         self._kick_peaks.clear()
         self._disagree = 0
         self._early_bar = None
@@ -348,6 +354,42 @@ class StructureTracker:
         st.drop_expected_beat = None
         st.drop_confidence = 0.0
         st.last_drop_beat = None
+
+    def _winding_down(self, song_t: float, was: bool, section: str) -> bool:
+        """Late in a song and thinning out: quieter AND fewer highs than the song usually has over
+        the last 8 bars, or a steady fade. A full-energy section (build, drop) or the energy
+        coming back clears it."""
+        sb = self._song_bars
+        if self._wind_carry:
+            still = self._winding_now(sb, True, section)
+            if not still:                    # the new song has taken over: its own stats from here
+                self._wind_carry = False
+                self._song_bars = sb[-8:]
+            return still
+        if len(sb) < 32 or song_t < 90:
+            return False
+        return self._winding_now(sb, was, section)
+
+    @staticmethod
+    def _winding_now(sb: list, was: bool, section: str) -> bool:
+        if section in (BUILD, DROP):
+            return False
+        last = sb[-8:]
+        med_r = float(np.median([b.rms_db for b in sb]))
+        med_h = float(np.median([b.high_db for b in sb]))
+        r8 = float(np.mean([b.rms_db for b in last]))
+        h8 = float(np.mean([b.high_db for b in last]))
+        if r8 >= med_r - (1.0 if was else 0.5):
+            return False
+        thinner = r8 < med_r - 2.5 and h8 < med_h - 3.0
+        rs = [b.rms_db for b in last]
+        steps = np.diff(rs)
+        slope = float(np.polyfit(np.arange(len(rs)), rs, 1)[0])
+        # a steady fade, not a step down (the kick dropping out for a breakdown is a step)
+        fade = slope < -0.4 and r8 < med_r - 1.5 and np.mean(steps < 0) >= 0.6 and steps.min() > -3.0
+        kicks = sum(b.kick for b in last)
+        # a breakdown in the middle of a song is quieter too: without a kick, only a fade counts
+        return was or fade or (thinner and kicks == len(last))
 
     def _song_detect(self, f: Frame) -> list:
         s = self.state
@@ -490,7 +532,9 @@ class StructureTracker:
         s.drop_expected_beat = None
         self._disagree = 0
         prev = s.section
-        if s.section in (INTRO, END) and s.build_bars == 0:
+        song_bars = (f.t - s.song_start_t) / (self.clock.beats_per_bar * self.clock.period) if s.song_start_t else 99
+        if s.section in (INTRO, END) and s.build_bars == 0 or (not s.kick_seen and song_bars < 8):
+            # the kick arriving in a song's first bars is the groove starting, not a drop
             s.section = GROOVE
             s.section_since_bar = self.clock.position_at(s.song_start_t).bar if early else pos.bar
             return lock + [("section", GROOVE, s.section_since_bar)]
@@ -689,6 +733,12 @@ class StructureTracker:
         s.song_number = self.songs.count
         s.song_start_t = c.time_of_beat(began * c.beats_per_bar + c.downbeat_offset)
         self._song_rms = []
+        if s.winding_down:
+            # heard while the last song was winding down: an outro thinning out sounds like a new
+            # song too. Stay wound down until the energy actually comes back.
+            self._wind_carry = True
+        else:
+            self._song_bars = []
         s.last_drop_beat = None
         s.drop_expected_beat = None
         key, _ = self.songs.key()
@@ -708,6 +758,7 @@ class StructureTracker:
                       # 2+ kicks in 4/4 (half-time has 2); in 3/4 the kick may only be on the ONE
                       kick=kick_beats >= (2 if self.clock.beats_per_bar >= 4 else 1))
         self._bars.append(bs)
+        self._song_bars.append(bs)
         s = self.state
         events = self._fingerprint(bar, bs)
         if bar < s.section_since_bar:
@@ -754,8 +805,8 @@ class StructureTracker:
         else:
             s.build_strength = 0.0
 
-        if len(self._bars) < 4:
-            rising = False                   # the first bars of a song: nothing to compare against yet
+        if len(self._bars) < 4 or (not s.kick_seen and len(self._song_bars) < 8):
+            rising = False                   # the first bars of a song (or it fading in): not a build yet
         old = s.section
         c = self.clock
         P = c.phrase_bars
@@ -764,8 +815,12 @@ class StructureTracker:
         # what this bar sounds like on its own ...
         song_t = c.time_of_beat(bar * c.beats_per_bar + c.downbeat_offset) - (s.song_start_t or 0.0)
         song_med = float(np.median(self._song_rms)) if self._song_rms else bs.rms_db
-        recent = [b.rms_db for b in list(self._bars)[-4:]]
-        fading = len(recent) >= 3 and np.polyfit(np.arange(len(recent)), recent, 1)[0] < -0.5
+        # a steady fade since the kick went (the kick dropping out is one step down, not a fade)
+        recent = [b.rms_db for b in full_run[-4:]]
+        fading = len(recent) >= 3 and np.polyfit(np.arange(len(recent)), recent, 1)[0] < -0.5 \
+            and float(np.min(np.diff(recent))) > -4.0
+        was_winding = s.winding_down
+        s.winding_down = self._winding_down(song_t, was_winding, old)
         if bs.kick:
             s.kick_seen = True
             raw = GROOVE
@@ -773,7 +828,8 @@ class StructureTracker:
             raw = BUILD
         elif old == INTRO or (old == BUILD and not s.kick_seen):
             raw = INTRO                      # no kick yet in this song: still the intro
-        elif s.kick_seen and song_t > 90 and bs.rms_db < song_med - 8 and (fading or old == END):
+        elif s.kick_seen and (song_t > 90 and bs.rms_db < song_med - 8 and (fading or old == END)
+                              or was_winding and fading):
             raw = END                        # the kick's gone and it's winding down: the outro
         else:
             raw = BREAKDOWN
@@ -811,6 +867,9 @@ class StructureTracker:
                 self._disagree = 0
             elif at_top and self._disagree == 1:
                 commit(raw, bar, "phrase top")
+                self._disagree = 0
+            elif raw == END and old == BREAKDOWN and self._disagree >= 2:
+                commit(END, bar, "fading out")    # an outro shows itself as it fades: no waiting for a phrase
                 self._disagree = 0
             elif raw == BUILD and old in (BREAKDOWN, INTRO, END):
                 # a build only shows itself a few bars in: take it as soon as it's clear, no re-phrasing

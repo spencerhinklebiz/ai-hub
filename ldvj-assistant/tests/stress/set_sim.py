@@ -109,6 +109,7 @@ def run(minutes=20.0, sr=44100, noise=0.0, gain=1.0, bpm=126.0, verbose=True):
     phase_err = []
     phase_settled = []
     bad_times = []
+    misses = []
     sec_hits = sec_total = 0
     fired_drops = []
     errors = 0
@@ -169,6 +170,8 @@ def run(minutes=20.0, sr=44100, noise=0.0, gain=1.0, bpm=126.0, verbose=True):
                 or (want == "intro" and st in ("intro",)) or (want == "groove" and st == "drop")
             sec_total += 1
             sec_hits += ok
+            if not ok:
+                misses.append((round(ts), want, st))
     elapsed = time.perf_counter() - t0
     cur, peak = tracemalloc.get_traced_memory()
     tracemalloc.stop()
@@ -183,6 +186,7 @@ def run(minutes=20.0, sr=44100, noise=0.0, gain=1.0, bpm=126.0, verbose=True):
         "grid_ms_max": round(float(pe.max()), 1),
         "grid_ms_p95_settled": round(float(np.percentile(phase_settled, 95)), 1) if phase_settled else None,
         "grid_off_>60ms_at_s": bad_times[:20],
+        "section_misses": misses,
         "section_accuracy": round(sec_hits / max(sec_total, 1), 3),
         "drops_true": len(drops), "drops_on_beat": caught,
         "songs_started_or_changed": sum(1 for _, e in events if e[0] in ("song_start", "song_change")),

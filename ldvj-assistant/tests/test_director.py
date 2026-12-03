@@ -146,3 +146,35 @@ def test_kick_in_on_a_phrase_top_still_brings_the_groove_look(profile):
     d.on_beat(clock.position(32), StructureState(section=INTRO), 0)
     acts = d.on_section(GROOVE, 8, clock.position(32), StructureState(section=GROOVE, energy=0.8), 0)
     assert any(a.kind == "on" and a.why == "groove back" for a in acts)
+
+
+def test_music_stopping_eases_the_rig_down_instead_of_killing_it(profile):
+    from ldvj.analysis import GROOVE, WAITING, StructureState
+    clock = BeatClock(128, anchor=0.0)
+    d = Director(profile, clock, "headliner")
+    d.start_set(-10000)
+    d._fire_drop(0, StructureState(section=GROOVE, energy=1.0), 0, "drop")
+    layers = len(d._layers_on())
+    assert layers >= 4
+    st = StructureState(section=WAITING)
+    first = d.on_section(WAITING, 2, clock.position(8), st, 0)
+    assert sum(a.kind == "off" for a in first if "layer" in a.why) == 1    # one layer, not the lot
+    bars = 0
+    while d._layers_on() or d.winding_to_wait:
+        bars += 1
+        d.on_beat(clock.position(8 + 4 * bars), st, 0)
+        assert bars < 20
+    assert bars >= layers - 1                              # a layer a bar
+    assert all(c.energy <= 1 for c, _ in d.active.values())  # ending on the calm waiting look
+
+
+def test_a_new_song_builds_up_instead_of_arriving_at_full(profile):
+    from ldvj.analysis import GROOVE, INTRO, StructureState
+    clock = BeatClock(128, anchor=0.0)
+    d = Director(profile, clock, "headliner")
+    d.start_set(-10000)
+    d.on_section(INTRO, 0, clock.position(0), StructureState(section=INTRO, energy=1.0), 0)
+    assert len(d._layers_on()) <= 1
+    d.on_section(GROOVE, 2, clock.position(8), StructureState(section=GROOVE, energy=1.0), 0)
+    assert len(d._layers_on()) <= 2                        # one more as the kick comes in
+    assert max(c.energy for c, _ in d.active.values()) <= 3  # first phrase of the song: not the big looks

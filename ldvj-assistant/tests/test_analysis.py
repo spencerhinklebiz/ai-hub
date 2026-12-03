@@ -71,3 +71,31 @@ def test_three_four_song(layout):
 def test_meter_override():
     y, sr, _ = make_track(offset=0.37, layout=(("groove", 8),), meter=3)
     assert analyze_track(y, sr, meter=4).clock.beats_per_bar == 4
+
+
+def _live_sections(layout):
+    from ldvj.analysis import LiveAnalyzer
+    from ldvj.clock import BeatClock
+    y, sr, _ = make_track(offset=0.37, layout=layout)
+    la = LiveAnalyzer(sr, BeatClock(128.0))
+    seen = []
+    for i in range(0, len(y), 512):
+        la.feed(y[i:i + 512], i / sr)
+        st = la.structure.state
+        seen.append(((i / sr - 0.37) / (4 * 60 / 128), st.section, st.winding_down))
+    return seen
+
+
+def test_a_dj_outro_with_the_kick_still_in_winds_the_song_down():
+    seen = _live_sections((("groove", 16), ("breakdown", 8), ("build", 8), ("drop", 16), ("groove", 16),
+                           ("outro_kick", 16), ("outro", 8)))
+    wound = [bar for bar, sec, w in seen if w]
+    assert wound and 64 <= wound[0] <= 74                  # heard within a few bars of the outro starting
+    assert not any(w for bar, sec, w in seen if bar < 63)  # not before
+    assert any(sec == "end" for bar, sec, w in seen if 80 <= bar <= 86)
+
+
+def test_a_breakdown_late_in_the_song_is_not_the_end():
+    seen = _live_sections((("groove", 16), ("breakdown", 8), ("build", 8), ("drop", 16), ("groove", 8),
+                           ("breakdown", 16), ("build", 8), ("drop", 16), ("groove", 8)))
+    assert not any(sec == "end" or w for bar, sec, w in seen)

@@ -72,7 +72,9 @@ outputs:
     # status: {host: 127.0.0.1, port: 9001}   # send /ldvj/status/... every beat (Companion, TouchOSC)
   lightkey:
     via: osc                      # osc: cues by name (activate/deactivate, no MIDI-learn); midi: the notes below
-    sync_beat: true               # keep Lightkey's beat engine on our tempo and ONE (/beat/tempo, /beat/syncDownbeat)
+    sync_beat: true               # keep Lightkey's beat engine on our tempo and ONE (/beat/tempo, /beat/syncDownbeat).
+                                  # Never sent while Ableton Link is on (it would knock Lightkey off Link).
+                                  # Set false if Lightkey is on Link with Ableton and LDVJ isn't.
   resolume_api: {host: 127.0.0.1, port: 8080}   # Resolume > Preferences > Webserver: names and live state
   output_latency_ms: 0            # fire this many ms early to cover downstream latency
 
