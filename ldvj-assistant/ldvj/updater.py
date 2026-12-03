@@ -1,8 +1,8 @@
 """Check for updates / install update.
 
 Updates come from GitHub. First choice is the public LD/VJ Assistant repo, which needs
-no token at all. Until that repo is public, they come from the private ai-hub repo,
-which needs a read-only access token; the token is kept in the macOS Keychain (or, on
+no token at all. Until that repo is public, they come from the ai-hub repo: with no token
+if ai-hub is public, otherwise with a read-only access token; the token is kept in the macOS Keychain (or, on
 other systems, a file only you can read) and only ever sent to api.github.com.
 
 What an update keeps: profiles/my-rig.yaml, the .venv folder, and your settings.
@@ -194,8 +194,11 @@ def _try_sources(root: Path, fetch, attempt):
     soft, hard, skipped = [], [], False
     for src in _sources(root):
         if src["token"] and not token:
-            skipped = True                         # needs a token we don't have
-            continue
+            try:                                   # no token: works too if that repo is public
+                return attempt(src, None), src
+            except Exception:
+                skipped = True                     # private: it needs a token we don't have
+                continue
         try:
             return attempt(src, token if src["token"] else None), src
         except Exception as e:

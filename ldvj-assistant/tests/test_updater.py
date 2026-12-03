@@ -86,7 +86,8 @@ def test_check_falls_back_to_the_token_until_the_public_repo_is_there(tmp_path, 
 
     def fetch(url, token, accept=None):
         _not_public_yet(url)
-        raise AssertionError("no token: the private repo must not be tried")
+        assert token is None                       # tried without a token, in case it's public
+        raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
     assert updater.check(root, fetch=fetch)["needs_token"]
 
     monkeypatch.setattr(updater, "load_token", lambda r=None: "tok")
@@ -130,6 +131,25 @@ def test_public_repo_needs_no_token(tmp_path, monkeypatch):
     assert res["version"] == "0.5.0" and calls[-1][0] == PUBLIC + "zipball/sandbox"
     assert (root / "ldvj" / "engine.py").read_text() == "new engine\n"
     assert (root / "profiles" / "my-rig.yaml").read_text() == "MY RIG\n"
+
+
+def test_a_public_ai_hub_needs_no_token_either(tmp_path, monkeypatch):
+    root = make_install(tmp_path)
+    monkeypatch.setattr(updater, "_in_git", lambda r: False)
+    monkeypatch.setattr(updater, "load_token", lambda r=None: None)
+    seen = []
+
+    def fetch(url, token, accept=None):
+        seen.append((url, token))
+        _not_public_yet(url)
+        if "zipball" in url:
+            return zipball("0.5.0")
+        return b'__version__ = "0.5.0"\n' if "__init__" in url else b""
+    r = updater.check(root, fetch=fetch)
+    assert r["newer"] and r["source"] == "spencerhinklebiz/ai-hub"
+    assert updater.install(root, fetch=fetch)["version"] == "0.5.0"
+    assert all(t is None for _, t in seen)
+    assert seen[-1][0] == PRIVATE + "zipball/claude/loving-wright-9msy09"
 
 
 def test_install_downloads_the_channel(tmp_path, monkeypatch):

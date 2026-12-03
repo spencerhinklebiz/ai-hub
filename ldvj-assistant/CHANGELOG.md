@@ -1,5 +1,8 @@
 # What's new
 
+## v0.11.4 (sandbox)
+- **Updates from a public ai-hub need no token either.** If the ai-hub repo is public, Check for updates reads it directly. A token is only needed while it's private.
+
 ## v0.11.3 (sandbox)
 - **Updates without a GitHub token.** Check for updates looks first in a public repo that holds only the LD/VJ Assistant, so you don't need a GitHub account or key. Until that repo is live, it falls back to the old way (a token for the ai-hub repo).
 
