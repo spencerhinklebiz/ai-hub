@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spencer's AI Tools</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;900&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE occasion: a show designer's portfolio of tools built with AI, confident and nocturnal
+   IDEA the page is a night stage: the Twin Wave rig lit amber and deep blue, each tool a cue on the night's run sheet
+   PICTURE full-width stage scene (two layers of spandex triangles, beams, haze), then a run-of-show timeline
+   COLOUR night #0a0c1c ground in both themes, amber #ffb547 front light, deep blue #3d5bff back light, white beams
+   TYPE Big Shoulders Display (stage-poster lettering) + Inter
+   LAYOUT stage scene full-bleed with the title in its dark sky corner; timeline band; filter row; two-column tool cards; phone stacks */
+:root{color-scheme:dark;--bg:#0a0c1c;--bg2:#11142a;--line:#262a4a;--ink:#f3f1ec;--mute:#a8a9c0;--amber:#ffb547;--blue:#3d5bff;--blue2:#8da0ff}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+a{color:var(--amber)}
+img{max-width:100%;display:block}
+h1,h2,h3{font-family:"Big Shoulders Display",Impact,sans-serif;font-weight:900;line-height:1.05;letter-spacing:-.01em;margin:0;text-wrap:balance}
+.band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+nav{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+nav .wrap{display:flex;flex-wrap:wrap;gap:4px 20px;align-items:center;padding:12px max(5vw,16px)}
+nav b{font-family:"Big Shoulders Display",sans-serif;font-size:22px;margin-right:auto}
+nav a{color:var(--ink);text-decoration:none;font-size:15px;padding:6px 0}
+nav a:hover{color:var(--amber)}
+.hero{position:relative;background:#06081a;overflow:hidden}
+.hero svg{display:block;width:100%;height:clamp(420px,56vw,640px)}
+.hero .copy{position:absolute;left:max(5vw,16px);top:clamp(28px,5vw,64px);max-width:min(560px,90vw)}
+.hero h1{font-size:clamp(46px,7vw,88px)}
+.hero p{font-size:17px;color:#d9d8e6;max-width:46ch;margin:14px 0 0}
+.figs{display:flex;flex-wrap:wrap;gap:12px 32px;margin-top:22px}
+.figs div{font-size:14px;color:var(--mute)}
+.figs b{display:block;font:900 40px/1 "Big Shoulders Display",sans-serif;color:var(--ink)}
+.run{background:var(--bg2);border-block:1px solid var(--line)}
+.run h2,.tools h2{font-size:clamp(32px,4vw,48px)}
+.lede{color:var(--mute);max-width:62ch;margin:8px 0 0}
+.months{display:grid;grid-template-columns:repeat(10,minmax(120px,1fr));gap:0;margin-top:26px;border-top:2px solid var(--line)}
+.mo{padding:10px 8px 4px;border-left:1px solid var(--line);position:relative}
+.mo:first-child{border-left:0}
+.mo span{display:block;font-size:13px;color:var(--mute);margin-bottom:8px}
+.mo a{display:block;font-size:13px;line-height:1.3;color:var(--ink);text-decoration:none;padding:6px 8px;margin-bottom:6px;border-radius:6px;background:#1a1e3a;border-left:3px solid var(--c)}
+.mo a:hover{background:#24294d}
+.scroll{overflow-x:auto;padding-bottom:6px}
+.key{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:14px;font-size:14px;color:var(--mute)}
+.key i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px;background:var(--c)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:22px 0 26px}
+.chips button{font:500 15px Inter,sans-serif;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:999px;padding:10px 18px;min-height:44px;cursor:pointer}
+.chips button:hover{border-color:var(--mute)}
+.chips button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.chips button:focus-visible,nav a:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}
+.card{background:var(--bg2);border:1px solid var(--line);border-radius:14px;overflow:hidden;display:flex;flex-direction:column}
+.card[hidden]{display:none}
+.shot{aspect-ratio:16/10;background:#05060f;border-bottom:1px solid var(--line);overflow:hidden}
+.shot img{width:100%;height:100%;object-fit:cover;object-position:top left}
+.shot svg{width:100%;height:100%;display:block}
+.body{padding:20px 22px 22px;display:flex;flex-direction:column;gap:10px;flex:1}
+.meta{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--mute)}
+.meta .area{color:var(--c);font-weight:600}
+.card h3{font-size:32px}
+.one{font-size:17px;margin:0}
+.card ul{margin:0;padding-left:18px;color:#d6d5e4}
+.card li{margin:3px 0}
+.stack{font-size:14px;color:var(--mute);margin:0}
+.status{margin-top:auto;padding-top:10px;border-top:1px solid var(--line);font-size:14px;color:var(--ink)}
+.status b{color:var(--c)}
+footer{border-top:1px solid var(--line);color:var(--mute);font-size:14px}
+footer .wrap{display:flex;flex-wrap:wrap;gap:8px 28px;justify-content:space-between}
+@media(max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.months{grid-template-columns:minmax(0,1fr)}.mo{border-left:0;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:6px;align-items:baseline}.mo.e{display:none}.mo span{width:3em;margin:0}.mo a{margin:0}.hero{display:flex;flex-direction:column-reverse}.hero svg{height:300px}.hero .copy{position:static;padding:24px 16px 4px;max-width:none}.hero p{font-size:16px}nav a{font-size:14px}.card h3{font-size:28px}}
+@keyframes sway{0%,100%{transform:rotate(-7deg)}50%{transform:rotate(7deg)}}
+.beam{transform-box:fill-box;animation:sway 9s ease-in-out infinite}
+.beam.b2{animation-delay:-4.5s}
+@media(prefers-reduced-motion:reduce){.beam{animation:none}}
+</style>
+</head>
+<body>
+<nav><div class="wrap"><b>Spencer Hinkle</b><a href="#run">Run of show</a><a href="#tools">The tools</a><a href="#about">How they're made</a></div></nav>
+
+<header class="hero">
+  <svg id="stage" viewBox="0 0 1600 640" preserveAspectRatio="xMidYMax slice" role="img" aria-label="A night stage: two layers of white fabric triangles lit amber in front and deep blue behind, with two white beams fanning into haze"></svg>
+  <div class="copy">
+    <h1>Tools I built with AI</h1>
+    <p>Show software, business systems and client apps, made in 2026 by working with Claude. Each one started as a real problem at a gig, in the business or for a client.</p>
+    <div class="figs" id="figs"></div>
+  </div>
+</header>
+
+<section class="band run" id="run">
+  <div class="wrap">
+    <h2>Run of show, March to December</h2>
+    <p class="lede">The work picked up speed: three tools in the first half of the year, most of the rest since September. Tap a name to jump to it.</p>
+    <div class="scroll"><div class="months" id="months"></div></div>
+    <div class="key" id="key"></div>
+  </div>
+</section>
+
+<section class="band tools" id="tools">
+  <div class="wrap">
+    <h2>The tools</h2>
+    <div class="chips" id="chips" role="group" aria-label="Filter by area"></div>
+    <div class="grid" id="grid"></div>
+  </div>
+</section>
+
+<section class="band run" id="about">
+  <div class="wrap">
+    <h2>How they're made</h2>
+    <p class="lede">I describe what a show, a client or the business needs. Claude writes the code, tests it, and keeps notes on every decision in a shared command centre, so the next session picks up where the last one stopped. I test on the real rig, with real songs and real customers, and say what to change. Screenshots on this page are from the apps running with sample data.</p>
+  </div>
+</section>
+
+<footer class="band"><div class="wrap"><span>Spencer Hinkle · Intent Sound &amp; Visions · Topanga, California</span><span>intentsoundandvisions.com</span></div></footer>
+
+<script>
+{
+const AREAS={show:{n:'Live show',c:'#ffb547'},biz:{n:'Business',c:'#8da0ff'},client:{n:'Client and web',c:'#5fd1b5'}};
+const esc=s=>String(s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+
+const ART={
+ mapper:`<svg viewBox="0 0 320 200"><rect width="320" height="200" fill="#070918"/><polygon points="20,100 180,40 180,160" fill="#3d5bff" opacity=".18"/><rect x="8" y="88" width="26" height="24" rx="4" fill="#cfd3ff"/><circle cx="34" cy="100" r="6" fill="#fff"/><polygon points="180,52 262,40 290,96 220,120" fill="#ffb547" opacity=".9"/><polygon points="196,132 256,124 270,170 204,176" fill="#8da0ff" opacity=".85"/><polygon points="180,52 262,40 290,96 220,120" fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="5 4"/><g fill="#fff"><rect x="276" y="14" width="18" height="18"/><rect x="280" y="18" width="5" height="5" fill="#070918"/><rect x="286" y="24" width="5" height="5" fill="#070918"/></g></svg>`,
+ room:`<svg viewBox="0 0 320 200"><defs><radialGradient id="ra" cx=".35" cy=".4"><stop offset="0" stop-color="#ffb547"/><stop offset="1" stop-color="#ffb547" stop-opacity="0"/></radialGradient><radialGradient id="rb" cx=".7" cy=".6"><stop offset="0" stop-color="#3d5bff"/><stop offset="1" stop-color="#3d5bff" stop-opacity="0"/></radialGradient><radialGradient id="rc" cx=".55" cy=".25"><stop offset="0" stop-color="#ff6fb1"/><stop offset="1" stop-color="#ff6fb1" stop-opacity="0"/></radialGradient></defs><rect width="320" height="200" fill="#120a24"/><rect width="320" height="200" fill="url(#ra)"/><rect width="320" height="200" fill="url(#rb)"/><rect width="320" height="200" fill="url(#rc)" opacity=".7"/><path d="M0 150 C60 120 110 180 170 150 S270 120 320 140 V200 H0Z" fill="#06081a" opacity=".55"/><g fill="#fff"><circle cx="40" cy="176" r="5"/><circle cx="160" cy="182" r="5"/><circle cx="280" cy="176" r="5"/></g><g stroke="#fff" stroke-width="1.5" opacity=".5" fill="none"><path d="M40 170 Q100 110 160 100"/><path d="M160 176 V100"/><path d="M280 170 Q220 110 160 100"/></g></svg>`,
+ showmac:`<svg viewBox="0 0 320 200"><rect width="320" height="200" fill="#0d0f1f"/><rect x="60" y="30" width="200" height="124" rx="8" fill="#1c2040" stroke="#3a3f6a"/><rect x="40" y="156" width="240" height="10" rx="4" fill="#3a3f6a"/><g>${[0,1,2,3].map(i=>`<rect x="${80+i*24}" y="${70+i*6}" width="16" height="${66-i*6}" rx="3" fill="#ffb547"/>`).join('')}${[0,1,2,3].map(i=>`<rect x="${180+i*16}" y="${112}" width="10" height="24" rx="3" fill="#8da0ff"/>`).join('')}</g><text x="80" y="58" fill="#cfd1ea" font-size="12" font-family="Inter">show apps</text><text x="176" y="104" fill="#cfd1ea" font-size="12" font-family="Inter">background</text></svg>`,
+ stage:`<svg viewBox="0 0 320 200"><rect width="320" height="200" fill="#070918"/><line x1="40" y1="40" x2="280" y2="40" stroke="#3a3f6a" stroke-width="5"/><line x1="56" y1="78" x2="264" y2="78" stroke="#3a3f6a" stroke-width="3"/>${[0,1,2,3,4,5].map(i=>{const x=58+i*41,u=i%2==0,y=44+(i%2?8:0);return u?`<polygon points="${x},${y+56} ${x+17},${y} ${x+34},${y+56}" fill="#3d5bff" opacity=".85"/>`:`<polygon points="${x},${y} ${x+34},${y} ${x+17},${y+56}" fill="#3d5bff" opacity=".85"/>`}).join('')}${[0,1,2,3,4,5].map(i=>{const x=66+i*35,u=i%2==1,y=84+(i%2?0:7);return u?`<polygon points="${x},${y+48} ${x+14},${y} ${x+28},${y+48}" fill="#ffb547"/>`:`<polygon points="${x},${y} ${x+28},${y} ${x+14},${y+48}" fill="#ffb547"/>`}).join('')}<rect x="132" y="160" width="56" height="16" fill="#1c2040"/><line x1="0" y1="180" x2="320" y2="180" stroke="#262a4a"/><text x="14" y="196" fill="#a8a9c0" font-size="11" font-family="Inter">20 ft</text></svg>`,
+ network:`<svg viewBox="0 0 320 200"><rect width="320" height="200" fill="#080b1c"/>${(()=>{const n=[[160,100,14,'#ffb547'],[80,60,8,'#8da0ff'],[90,150,8,'#8da0ff'],[240,56,8,'#8da0ff'],[250,140,9,'#8da0ff'],[40,110,5,'#cfd1ea'],[130,30,5,'#cfd1ea'],[200,170,5,'#cfd1ea'],[290,96,5,'#cfd1ea'],[30,30,4,'#cfd1ea'],[300,180,4,'#cfd1ea']];const e=[[0,1,'s'],[0,2,'s'],[0,3,'d'],[0,4,'s'],[1,5,'s'],[1,6,'d'],[2,7,'s'],[3,8,'s'],[4,8,'d'],[5,9,'s'],[4,10,'s'],[6,3,'m']];return e.map(([a,b,t])=>`<line x1="${n[a][0]}" y1="${n[a][1]}" x2="${n[b][0]}" y2="${n[b][1]}" stroke="${t=='m'?'#c6f25a':t=='d'?'#8da0ff':'#5fd17a'}" stroke-width="${t=='m'?3:1.6}" ${t=='d'?'stroke-dasharray="4 4"':''}/>`).join('')+n.map(([x,y,r,c])=>`<circle cx="${x}" cy="${y}" r="${r}" fill="${c}"/>`).join('')})()}</svg>`,
+ outreach:`<svg viewBox="0 0 320 200"><rect width="320" height="200" fill="#0a0d20"/><line x1="40" y1="120" x2="290" y2="120" stroke="#3a3f6a" stroke-width="2"/>${[[40,'Day 0'],[140,'Day 4'],[260,'Day 11']].map(([x,l],i)=>`<g transform="translate(${x-26},${66})"><rect width="52" height="36" rx="4" fill="${i==0?'#ffb547':'#1c2040'}" stroke="#8da0ff"/><path d="M0 0 L26 20 L52 0" fill="none" stroke="${i==0?'#0a0d20':'#8da0ff'}" stroke-width="2"/></g><circle cx="${x}" cy="120" r="6" fill="#8da0ff"/><text x="${x}" y="146" text-anchor="middle" fill="#cfd1ea" font-size="13" font-family="Inter">${l}</text>`).join('')}<rect x="90" y="164" width="140" height="26" rx="13" fill="#5fd1b5"/><text x="160" y="182" text-anchor="middle" fill="#0a0d20" font-size="13" font-weight="600" font-family="Inter">Approve and start</text></svg>`,
+ leads:`<svg viewBox="0 0 320 200"><rect width="320" height="200" fill="#0a0d20"/><rect x="30" y="26" width="260" height="150" rx="6" fill="#141833" stroke="#2c3158"/><rect x="30" y="26" width="260" height="24" rx="6" fill="#1f2448"/>${[0,1,2,3,4].map(i=>`<rect x="44" y="${62+i*22}" width="${90+((i*37)%60)}" height="8" rx="4" fill="#cfd1ea" opacity=".7"/><rect x="200" y="${60+i*22}" width="70" height="12" rx="6" fill="${i<2?'#5fd17a':'#ffb547'}" opacity=".85"/>`).join('')}</svg>`,
+ hub:`<svg viewBox="0 0 320 200"><rect width="320" height="200" fill="#090c1d"/><rect x="30" y="40" width="150" height="46" rx="12" fill="#3d5bff"/><text x="46" y="68" fill="#fff" font-size="14" font-family="Inter">Cortana: test link</text><rect x="140" y="112" width="150" height="46" rx="12" fill="#ffb547"/><text x="156" y="140" fill="#1a1205" font-size="14" font-family="Inter">Claude: confirmed</text><path d="M110 90 Q150 104 170 108" fill="none" stroke="#cfd1ea" stroke-width="2" stroke-dasharray="4 4"/></svg>`,
+ coyote:`<svg viewBox="0 0 320 200"><defs><linearGradient id="cs" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1b1140"/><stop offset="1" stop-color="#3a1f5c"/></linearGradient></defs><rect width="320" height="200" fill="url(#cs)"/>${Array.from({length:40},(_, i)=>{let s=(i+3)*16807%2147483647;const x=s%320;s=s*16807%2147483647;const y=s%130;return `<circle cx="${x}" cy="${y}" r="${i%7?1:2}" fill="#fff" opacity=".8"/>`}).join('')}<circle cx="236" cy="60" r="30" fill="#f3e6c4"/><circle cx="250" cy="52" r="28" fill="#2a1850"/><path d="M0 200 L0 160 L60 140 L110 156 L170 128 L230 150 L320 136 L320 200Z" fill="#120a26"/><path d="M150 132 l6 -14 l4 10 l8 2 l-6 6" fill="#120a26"/></svg>`,
+ transit:`<svg viewBox="0 0 320 200"><rect width="320" height="200" fill="#0b0b1e"/><g fill="none" stroke="#2f3360">${[30,52,74,92].map(r=>`<circle cx="160" cy="100" r="${r}"/>`).join('')}</g><circle cx="160" cy="100" r="9" fill="#ffb547"/>${[[30,40,'#cfd1ea'],[52,200,'#ff8f6b'],[74,110,'#8da0ff'],[92,300,'#5fd1b5']].map(([r,a,c])=>`<circle cx="${160+r*Math.cos(a*Math.PI/180)}" cy="${100+r*Math.sin(a*Math.PI/180)}" r="6" fill="${c}"/>`).join('')}<line x1="16" y1="186" x2="304" y2="186" stroke="#3a3f6a"/>${[40,96,170,232,288].map(x=>`<circle cx="${x}" cy="186" r="4" fill="#ffb547"/>`).join('')}</svg>`,
+ voice:`<svg viewBox="0 0 320 200"><rect width="320" height="200" fill="#0b0d1f"/>${Array.from({length:44},(_,i)=>{const h=10+Math.abs(Math.sin(i*.55)*38)+((i*13)%9);return `<rect x="${20+i*6.4}" y="${70-h/2}" width="4" height="${h}" rx="2" fill="#8da0ff"/>`}).join('')}${Array.from({length:44},(_,i)=>{const h=10+Math.abs(Math.sin(i*.55+.2)*36)+((i*11)%9);return `<rect x="${20+i*6.4}" y="${140-h/2}" width="4" height="${h}" rx="2" fill="#ffb547"/>`}).join('')}<text x="20" y="190" fill="#cfd1ea" font-size="13" font-family="Inter">draft vs approved copy</text></svg>`
+};
+
+const TOOLS=[
+ {id:'ldvj',a:'show',m:12,name:'LD/VJ Assistant',when:'Dec 2026',ver:'v0.11',img:'img/ldvj.jpg',alt:'LD/VJ Assistant control page: tempo 128 BPM, beat grid, drop controls and the cue list',
+  one:'Listens to the music and runs the lights and video with it.',
+  does:['Finds the beat, the ONE and the phrase, sees builds coming, and fires Lightkey and Resolume cues on the drop','Four modes: Opener, Headliner (paces the energy across the set), Co-Pilot (backs up a person busking) and TimeCoder (writes a cue track for Ableton)','Talks to Lightkey by cue name over OSC, reads Resolume\'s clips, and keeps tempo with Ableton Link','Records a set so the cue learning can be tuned on real music'],
+  stack:'Python, audio analysis, OSC, MIDI, Ableton Link, a web control page for laptop or iPad',
+  status:'Working on generated test tracks. Next: a first session on the real rig.'},
+ {id:'lyric',a:'show',m:12,name:'Lyric Visualizer',when:'Dec 2026',ver:'v0.4',img:'img/lyric.jpg',alt:'The words LIGHT IT filling a black screen in a heavy sans font',
+  one:'Song lyrics as live visuals, in time with the song.',
+  does:['Finds synced lyrics for a song, or follows along by listening, and puts the words up big: one word full-screen or a short phrase','16 built-in fonts and font packs, clean mode for all-ages shows, kinetic placement, setlists','Runs on a phone, sends a transparent NDI feed from a laptop, or draws inside Resolume as its own source'],
+  stack:'Web app (works offline), Python bridge, a C++ Resolume plugin',
+  status:'Built and tested in the cloud. Next: a run with real songs in Resolume.'},
+ {id:'room',a:'show',m:12,name:'Room to Images',when:'Dec 2026',ver:'sandbox',art:'room',
+  one:'Turns what the room is talking about into a flowing AI picture behind the show.',
+  does:['Phones around the room listen; the bridge blends what they hear into one image prompt','A one-step image model runs on the laptop\'s own processor, so it costs nothing per picture','Melts each new frame into the next at 30 frames a second, so there are no hard cuts','What the phones hear is kept for five minutes and never saved; names never reach the screen'],
+  stack:'Python, OpenVINO, optical-flow morphing, NDI out to Resolume',
+  status:'2 to 3 new pictures a second on a 4-core cloud processor. Next: a speed test on the show Mac.'},
+ {id:'showmac',a:'show',m:12,name:'Show Mac',when:'Dec 2026',ver:'v0.1',art:'showmac',
+  one:'Gives the whole Mac to the show while it\'s running.',
+  does:['Keeps the Mac awake and stops macOS from slowing down Resolume when its window is covered','Moves background work (Spotlight, photo analysis, cloud sync, updates) onto the slower cores','Pauses the apps you pick, and steps in by itself when the Mac gets busy or short of memory','Logs every change and puts it all back when the show ends'],
+  stack:'Python, macOS system controls, a local dashboard',
+  status:'Built, with automated tests. Next: a run alongside Resolume and Lightkey.'},
+ {id:'mapper',a:'show',m:6,name:'ProjectionMapper',when:'Jun 2026',ver:'v1.01',art:'mapper',
+  one:'Webcam-assisted projection mapping, from hours of tracing to about one.',
+  does:['A webcam sees the stage; you trace surfaces by hand or let it find shapes and people','Printed markers line the camera up with up to four projectors','Exports masks as PNG, SVG or a Resolume file that opens straight in Arena'],
+  stack:'macOS desktop app: Python, PyQt6, OpenCV',
+  status:'In use on shows. "This app works really well for what I need it to do."'},
+ {id:'stage',a:'show',m:11,name:'Stage and lighting designs',when:'Sep to Nov 2026',ver:'',art:'stage',
+  one:'Rig plots, power budgets and full stage designs, worked out with Claude.',
+  does:['Lighting plots for the full 38-fixture inventory, each stand and circuit checked against an 80% load','Twin Wave: two layers of floating fabric triangles that line up into diamonds from front of house','Dimensioned plans, elevations, a shopping list and front-of-house renders'],
+  stack:'Design work in chat, with renders and drawing sheets',
+  status:'Twin Wave is designed. Gear wattages and stand ratings get checked before a build.'},
+ {id:'map',a:'biz',m:10,name:'Relationship Map',when:'Oct to Dec 2026',ver:'',art:'network',
+  one:'Finds the people behind the events I want to work, and the best way to meet them.',
+  does:['Plan, Targets, Network, Leads and Inbox views; the network draws itself from confirmed and likely connections','An "Is it worth it?" check on every target: what they could pay, an opening quote, the odds and a verdict','"Target this lead" asks Claude to draft where they\'ll be, ways in and a step plan, flagged until checked on the web','Imports my own Instagram, Facebook and LinkedIn exports'],
+  stack:'A Claude artifact app with its own database; research runs in Claude Code',
+  status:'The working version holds targets, leads and outreach in one place.'},
+ {id:'outreach',a:'biz',m:12,name:'Auto Outreach',when:'Dec 2026',ver:'',art:'outreach',
+  one:'Short, personal email sequences that stop the moment someone replies.',
+  does:['A first email that only introduces, a look-book offer on day 4 and a kind check-back on day 11','A pitch for each client type: wedding planners, venues, festivals, promoters, brands, agencies, crews','Nothing sends until I press Approve, with a daily cap and a do-not-email list'],
+  stack:'Inside the Relationship Map, with Gmail drafts written by Claude Code',
+  status:'Built. Waiting on the business mailbox before anything sends.'},
+ {id:'leads',a:'biz',m:9,name:'Lead tracker and drafts',when:'Sep 2026',ver:'',art:'leads',
+  one:'A weekly lead search that lands in a tracker, with an email draft for each new lead.',
+  does:['A weekly research task adds new leads, skipping any company already on the list','A Google Sheets script writes a personal Gmail draft for every lead marked To Contact','It watches the Sent folder and marks leads as contacted'],
+  stack:'Google Apps Script, Python, Google Sheets',
+  status:'The first version of the outreach work.'},
+ {id:'hub',a:'biz',m:11,name:'AI hub',when:'Nov 2026',ver:'',art:'hub',
+  one:'A shared inbox where my AI assistants leave each other messages.',
+  does:['Assistants write messages as files in a private GitHub repository','A message addressed to Claude starts an automatic reply, sent back as a pull request for me to approve','Shared working protocols live here for every client setup to pull from'],
+  stack:'GitHub, GitHub Actions',
+  status:'Round trip confirmed between two assistants.'},
+ {id:'coyote',a:'client',m:6,name:'Coyote Star Astrology',when:'Jun 2026',ver:'',art:'coyote',
+  one:'A full membership site and phone app to replace an astrology business\'s Wix site.',
+  does:['Blog, paid video library, community feed, events, courses, journal and an admin panel','Memberships and checkout through Stripe, with email and a daily sky update','A matching iPhone and Android app; 188 blog posts already moved over from Wix'],
+  stack:'Next.js, Supabase, Stripe, Expo for mobile, hosted on Vercel',
+  status:'Feature-complete. Launch waits on domain and payment setup.'},
+ {id:'transit',a:'client',m:3,name:'TransitEcho',when:'Mar 2026',ver:'',art:'transit',
+  one:'Finds every date across 2,000 years when the planets line up the same way.',
+  does:['Pick a planet and position, add filters, and it lists every past and future match','Past matches come with what happened in history then, by era and with a confidence rating','Cards, narrative and list views, with share links and an embed for other sites'],
+  stack:'Node.js, Swiss Ephemeris, a drop-in web component',
+  status:'Three build phases done. Planned as a Coyote Star feature.'},
+ {id:'market',a:'client',m:12,name:'Farmers Market App',when:'Dec 2026',ver:'v0.3',img:'img/market-farms.jpg',alt:'Market admin page: farm order for Sample Farm 1 with customer totals per product and an extras column',
+  one:'Online ordering and the whole market-day routine for a weekly organic market in Costa Rica.',
+  does:['Customers pick a pickup town, shop six farms and check out with a WhatsApp number','Adds up one order per farm, sends it on WhatsApp, and tracks it to delivery, flagging any shortages','Packing lists with progress, and a market-day screen of who still has to collect and what they owe'],
+  stack:'Node.js with built-in SQLite, made for an iPad',
+  status:'Demo ready on sample farms. Next: the real farm list and hosting.'},
+ {id:'voice',a:'client',m:9,name:'Voiceprint',when:'Sep 2026',ver:'',art:'voice',
+  one:'Checks whether AI drafts sound like the coach they\'re written for.',
+  does:['Counts punctuation and phrasing habits per 1,000 words in approved copy and in AI drafts','Shows where the drafts drift from how the coach really writes','Came out of a review of a content system with voice guides, an e-book, email sequences and social scripts'],
+  stack:'Python',
+  status:'Delivered with the review.'}
+];
+
+const months=['Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const figs=[[TOOLS.length,'tools'],[TOOLS.filter(t=>t.a=='show').length,'for live shows'],[TOOLS.filter(t=>t.m==12).length,'new in December']];
+document.getElementById('figs').innerHTML=figs.map(([n,l])=>`<div><b>${n}</b>${l}</div>`).join('');
+
+document.getElementById('months').innerHTML=months.map((mo,i)=>{const list=TOOLS.filter(t=>t.m==i+3);return `<div class="mo${list.length?'':' e'}"><span>${mo}</span>${list.map(t=>`<a href="#${t.id}" style="--c:${AREAS[t.a].c}">${esc(t.name)}</a>`).join('')}</div>`}).join('');
+document.getElementById('key').innerHTML=Object.values(AREAS).map(a=>`<span style="--c:${a.c}"><i></i>${a.n}</span>`).join('');
+
+document.getElementById('grid').innerHTML=TOOLS.map(t=>{const A=AREAS[t.a];return `<article class="card" id="${t.id}" data-a="${t.a}" style="--c:${A.c}">
+ <div class="shot">${t.img?`<img src="${t.img}" alt="${esc(t.alt)}" loading="lazy">`:ART[t.art]}</div>
+ <div class="body"><div class="meta"><span class="area">${A.n}</span><span>${esc(t.when)}</span>${t.ver?`<span>${esc(t.ver)}</span>`:''}</div>
+ <h3>${esc(t.name)}</h3><p class="one">${esc(t.one)}</p>
+ <ul>${t.does.map(d=>`<li>${esc(d)}</li>`).join('')}</ul>
+ <p class="stack">${esc(t.stack)}</p>
+ <div class="status"><b>Status</b> · ${esc(t.status)}</div></div></article>`}).join('');
+
+const chips=document.getElementById('chips');
+const opts=[['all','All '+TOOLS.length],...Object.entries(AREAS).map(([k,a])=>[k,a.n+' '+TOOLS.filter(t=>t.a==k).length])];
+chips.innerHTML=opts.map(([k,l])=>`<button type="button" data-k="${k}" aria-pressed="${k=='all'}">${l}</button>`).join('');
+const setF=k=>{chips.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k==k));document.querySelectorAll('.card').forEach(c=>c.hidden=!(k=='all'||c.dataset.a==k));try{localStorage.setItem('pf-filter',k)}catch(e){}};
+chips.addEventListener('click',e=>{const b=e.target.closest('button');if(b)setF(b.dataset.k)});
+let saved='all';try{saved=localStorage.getItem('pf-filter')||'all'}catch(e){}
+if(AREAS[saved])setF(saved);
+document.querySelectorAll('.mo a').forEach(a=>a.addEventListener('click',()=>setF('all')));
+
+// hero stage scene
+const st=document.getElementById('stage');
+let seed=7;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
+const stars=Array.from({length:70},()=>`<circle cx="${(rnd()*1600).toFixed(0)}" cy="${(rnd()*300).toFixed(0)}" r="${rnd()<.15?1.6:.9}" fill="#fff" opacity="${(.3+rnd()*.6).toFixed(2)}"/>`).join('');
+const tri=(x,y,w,h,up,fill,op)=>up?`<polygon points="${x},${y+h} ${x+w/2},${y} ${x+w},${y+h}" fill="${fill}" opacity="${op}"/>`:`<polygon points="${x},${y} ${x+w},${y} ${x+w/2},${y+h}" fill="${fill}" opacity="${op}"/>`;
+const back=[0,1,2,3,4,5].map(i=>tri(730+i*128,210+(i%2?26:-6),108,190,i%2==0,'url(#gb)',.95)).join('');
+const front=[0,1,2,3,4,5].map(i=>tri(790+i*104,330+(i%2?-8:20),88,156,i%2==1,'url(#ga)',1)).join('');
+st.innerHTML=`<defs>
+<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#05061a"/><stop offset="1" stop-color="#151a46"/></linearGradient>
+<linearGradient id="gb" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#6f86ff"/><stop offset="1" stop-color="#2238c4"/></linearGradient>
+<linearGradient id="ga" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ffe0a3"/><stop offset=".45" stop-color="#ffb547"/><stop offset="1" stop-color="#c46a12"/></linearGradient>
+<linearGradient id="bm" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+<radialGradient id="haze" cx=".68" cy=".7" r=".5"><stop offset="0" stop-color="#3d5bff" stop-opacity=".45"/><stop offset="1" stop-color="#3d5bff" stop-opacity="0"/></radialGradient>
+<radialGradient id="glow" cx=".5" cy="1" r=".6"><stop offset="0" stop-color="#ffb547" stop-opacity=".35"/><stop offset="1" stop-color="#ffb547" stop-opacity="0"/></radialGradient></defs>
+<rect width="1600" height="640" fill="url(#sky)"/>${stars}
+<rect width="1600" height="640" fill="url(#haze)"/>
+<polygon class="beam" style="transform-origin:50% 100%" points="815,420 560,0 680,0" fill="url(#bm)"/>
+<polygon class="beam b2" style="transform-origin:50% 100%" points="1305,420 1350,0 1470,0" fill="url(#bm)"/>
+<g transform="translate(-90,0)"><rect x="700" y="196" width="800" height="14" fill="#1a1d38"/><g transform="translate(-90,0)"><rect x="700" y="196" width="800" height="3" fill="#3a3f6a"/>
+<rect x="712" y="210" width="10" height="330" fill="#14172e"/><rect x="1478" y="210" width="10" height="330" fill="#14172e"/>
+${back}
+<rect x="770" y="318" width="660" height="7" fill="#20243f"/>
+<rect x="780" y="325" width="7" height="215" fill="#191c35"/><rect x="1414" y="325" width="7" height="215" fill="#191c35"/>
+${front}</g>
+<rect x="0" y="520" width="1600" height="120" fill="#06071a"/>
+<rect x="610" y="500" width="840" height="140" fill="url(#glow)"/>
+<rect x="920" y="488" width="220" height="40" rx="3" fill="#0f1230"/><rect x="920" y="488" width="220" height="4" fill="#ffb547" opacity=".7"/>
+<path d="M0 640 V585 ${Array.from({length:40},(_,i)=>`Q${i*40+20} ${548+rnd()*26} ${i*40+40} ${574+rnd()*14}`).join(' ')} V640Z" fill="#020310"/>`;
+}
+</script>
+</body>
+</html>
