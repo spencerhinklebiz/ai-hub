@@ -1,7 +1,8 @@
 """Check for updates / install update.
 
-Updates come from the GitHub repo the assistant lives in. The repo is private, so
-GitHub needs a read-only access token; it is kept in the macOS Keychain (or, on
+Updates come from GitHub. First choice is the public LD/VJ Assistant repo, which needs
+no token at all. Until that repo is public, they come from the private ai-hub repo,
+which needs a read-only access token; the token is kept in the macOS Keychain (or, on
 other systems, a file only you can read) and only ever sent to api.github.com.
 
 What an update keeps: profiles/my-rig.yaml, the .venv folder, and your settings.
@@ -26,6 +27,14 @@ ROOT = Path(__file__).resolve().parent.parent          # the ldvj-assistant fold
 REPO = "spencerhinklebiz/ai-hub"
 BRANCH = "claude/loving-wright-9msy09"                 # the update channel
 SUBDIR = "ldvj-assistant"
+
+# Where updates come from, in order. The public one needs no token; the private one is
+# the fallback while the public repo isn't there (or isn't public) yet.
+PUBLIC = {"repo": "spencerhinklebiz/ldvj-assistant", "subdir": "", "token": False,
+          "branches": {"stable": "main", "sandbox": "sandbox"}}
+PRIVATE = {"repo": REPO, "subdir": SUBDIR, "token": True,
+           "branches": {"stable": BRANCH, "sandbox": "claude/ldvj-sandbox"}}
+SOURCES = [PUBLIC, PRIVATE]
 KEEP = {".venv", ".update.json", ".update-token", ".anthropic-key", ".ldvj-settings.json", "profiles/my-rig.yaml", "recordings"}
 KEYCHAIN_SERVICE = "ldvj-assistant-github"
 
@@ -40,7 +49,7 @@ CHANNELS = {"stable": BRANCH, "sandbox": "claude/ldvj-sandbox"}
 
 def set_channel(name: str, root: Path = ROOT) -> dict:
     """stable (tested) or sandbox (new features, less tested)."""
-    branch = CHANNELS.get(name, name)
+    branch = CHANNELS.get(name, name)        # stored as the private branch name, which older copies read
     p = _settings_path(root)
     data = json.loads(p.read_text()) if p.exists() else {}
     data["branch"] = branch
@@ -51,6 +60,17 @@ def set_channel(name: str, root: Path = ROOT) -> dict:
 def channel(root: Path = ROOT) -> str:
     b = settings(root)["branch"]
     return next((k for k, v in CHANNELS.items() if v == b), b)
+
+
+def _sources(root: Path = ROOT) -> list[dict]:
+    """Where to look for this copy's channel: [{repo, subdir, branch, token}], best first.
+    A custom repo/branch in .update.json is used as it is (with a token)."""
+    s = settings(root)
+    ch = channel(root)
+    if ch in CHANNELS:
+        return [{"repo": src["repo"], "subdir": src["subdir"], "branch": src["branches"][ch],
+                 "token": src["token"]} for src in SOURCES]
+    return [{"repo": s["repo"], "subdir": SUBDIR if s["repo"] == REPO else "", "branch": s["branch"], "token": True}]
 
 
 # Stable and sandbox can be installed side by side, each in its own folder: each copy remembers
@@ -136,10 +156,11 @@ def _ssl_context():
         return ssl.create_default_context()
 
 
-def _get(url: str, token: str, accept: str = "application/vnd.github.raw") -> bytes:
-    req = urllib.request.Request(url, headers={
-        "Authorization": f"Bearer {token}", "Accept": accept,
-        "User-Agent": "ldvj-assistant-updater", "X-GitHub-Api-Version": "2022-11-28"})
+def _get(url: str, token: str | None, accept: str = "application/vnd.github.raw") -> bytes:
+    headers = {"Accept": accept, "User-Agent": "ldvj-assistant-updater", "X-GitHub-Api-Version": "2022-11-28"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    req = urllib.request.Request(url, headers=headers)
     with urllib.request.urlopen(req, context=_ssl_context(), timeout=30) as r:
         return r.read()
 
@@ -153,7 +174,7 @@ def _explain(e: Exception) -> str:
         if e.code in (401, 403):
             return "GitHub refused the token. Check it has read access (Contents: Read) to the ai-hub repo."
         if e.code == 404:
-            return "GitHub can't find the update channel. The token may not cover the ai-hub repo."
+            return "GitHub can't find the update channel. If a token is saved, it may not cover the ai-hub repo."
         return f"GitHub answered {e.code}."
     if isinstance(e, urllib.error.URLError):
         return f"Couldn't reach GitHub ({e.reason}). Check the internet connection."
@@ -165,33 +186,68 @@ def _in_git(root: Path) -> bool:
 
 
 # -------------------------------------------------------------------- check
+def _try_sources(root: Path, fetch, attempt):
+    """Run attempt(source, token) on each update source in turn: the public one first (no
+    token), then the private one if a token is saved. Returns (result, source) or raises the
+    most useful error."""
+    token = load_token(root)
+    soft, hard, skipped = [], [], False
+    for src in _sources(root):
+        if src["token"] and not token:
+            skipped = True                         # needs a token we don't have
+            continue
+        try:
+            return attempt(src, token if src["token"] else None), src
+        except Exception as e:
+            # the public repo failing (not there yet, not public yet) only means: try the next one
+            (hard if src["token"] else soft).append(e)
+    if hard:
+        raise hard[-1]
+    if skipped:
+        raise NeedsToken()
+    raise soft[-1]
+
+
+class NeedsToken(Exception):
+    pass
+
+
+def _api(src: dict) -> str:
+    sub = f"/{src['subdir']}" if src["subdir"] else ""
+    return f"https://api.github.com/repos/{src['repo']}/contents{sub}"
+
+
 def check(root: Path = ROOT, fetch=_get) -> dict:
     cur = parse_version((root / "ldvj" / "__init__.py").read_text())
     base = {"current": vstr(cur), "git": _in_git(root), "channel": channel(root)}
-    token = load_token(root)
-    if not token:
-        return {**base, "needs_token": True}
-    s = settings(root)
-    api = f"https://api.github.com/repos/{s['repo']}/contents/{SUBDIR}"
-    try:
-        latest = parse_version(fetch(f"{api}/ldvj/__init__.py?ref={s['branch']}", token).decode())
+
+    def attempt(src, token):
+        latest = parse_version(fetch(f"{_api(src)}/ldvj/__init__.py?ref={src['branch']}", token).decode())
         try:
-            changelog = fetch(f"{api}/CHANGELOG.md?ref={s['branch']}", token).decode()
+            changelog = fetch(f"{_api(src)}/CHANGELOG.md?ref={src['branch']}", token).decode()
         except Exception:
             changelog = ""
+        return latest, changelog
+    try:
+        (latest, changelog), src = _try_sources(root, fetch, attempt)
+    except NeedsToken:
+        return {**base, "needs_token": True}
     except Exception as e:
         return {**base, "error": _explain(e)}
-    return {**base, "latest": vstr(latest), "newer": latest > cur,
+    return {**base, "latest": vstr(latest), "newer": latest > cur, "source": src["repo"],
             "notes": notes_since(changelog, cur) if latest > cur else ""}
 
 
 # ------------------------------------------------------------------ install
-def install_from_zip(data: bytes, root: Path = ROOT) -> list[str]:
+def install_from_zip(data: bytes, root: Path = ROOT, subdir: str = SUBDIR) -> list[str]:
     """Unpack a GitHub zipball over the install, keeping your rig and settings.
+    subdir: where the app sits in the repo ("" when it is the whole repo).
     Returns the paths that changed."""
     zf = zipfile.ZipFile(io.BytesIO(data))
     names = zf.namelist()
-    prefix = next((n.split("/", 1)[0] + f"/{SUBDIR}/" for n in names if f"/{SUBDIR}/ldvj/__init__.py" in n), None)
+    want = f"/{subdir}/ldvj/__init__.py" if subdir else "/ldvj/__init__.py"
+    prefix = next((n.split("/", 1)[0] + (f"/{subdir}/" if subdir else "/") for n in names
+                   if n.endswith(want) and n.count("/") == want.count("/")), None)
     if prefix is None:
         raise UpdateError("The download doesn't look like the LD/VJ Assistant.")
     staging = Path(tempfile.mkdtemp(prefix="ldvj-update-"))
@@ -226,22 +282,22 @@ def install_from_zip(data: bytes, root: Path = ROOT) -> list[str]:
 
 
 def install(root: Path = ROOT, fetch=_get) -> dict:
-    s = settings(root)
     if _in_git(root):
         r = subprocess.run(["git", "-C", str(root), "pull", "--ff-only"], capture_output=True, text=True)
         if r.returncode != 0:
             raise UpdateError(f"git pull failed: {r.stderr.strip()[:300]}")
         changed = ["(git pull)"]
     else:
-        token = load_token(root)
-        if not token:
-            raise UpdateError("Add a GitHub token first.")
-        try:
-            data = fetch(f"https://api.github.com/repos/{s['repo']}/zipball/{s['branch']}", token,
+        def attempt(src, token):
+            return fetch(f"https://api.github.com/repos/{src['repo']}/zipball/{src['branch']}", token,
                          accept="application/vnd.github+json")
+        try:
+            data, src = _try_sources(root, fetch, attempt)
+        except NeedsToken as e:
+            raise UpdateError("Add a GitHub token first.") from e
         except Exception as e:
             raise UpdateError(_explain(e)) from e
-        changed = install_from_zip(data, root)
+        changed = install_from_zip(data, root, subdir=src["subdir"])
     if "requirements.txt" in changed or changed == ["(git pull)"]:
         r = subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-r", str(root / "requirements.txt")],
                            capture_output=True, text=True)

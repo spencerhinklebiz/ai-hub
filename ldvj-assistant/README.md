@@ -201,7 +201,7 @@ It's local only, unless you start the assistant with `--host 0.0.0.0`.
 
 Click **Check for updates** at the top of the page. It's also checked a few seconds after the app starts, and the button turns green when a new version is ready. The window shows what's new. **Install update** downloads it, keeps your `profiles/my-rig.yaml`, `.venv` and settings, installs any new requirements, and restarts the app.
 
-**One-time setup.** The code lives in a private GitHub repo, so the app needs a read-only key:
+**No account or key needed** once the public update repo is live (github.com/spencerhinklebiz/ldvj-assistant). It holds only this app. Until then, the app falls back to the private ai-hub repo, which needs a read-only GitHub token:
 1. On github.com, go to your picture → **Settings** → **Developer settings** → **Personal access tokens** → **Fine-grained tokens** → **Generate new token**.
 2. Under **Repository access**, choose **Only select repositories** → **ai-hub**.
 3. Under **Permissions** → **Repository**, set **Contents** to **Read-only**. Generate the token.
