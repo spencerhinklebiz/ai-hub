@@ -1,5 +1,8 @@
 # What's new
 
+## v0.9.4
+- **Fix: Lightkey kept dropping off Ableton Link** back to a manual tempo. The assistant no longer sends Lightkey a tempo while Link is on.
+
 ## v0.9.3
 - **Updates from a public ai-hub need no token either.** If the ai-hub repo is public, Check for updates reads it directly. A token is only needed while it's private.
 

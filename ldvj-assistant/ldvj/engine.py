@@ -231,9 +231,12 @@ class Engine:
             self.router.send_raw_osc("status", addr, val)
 
     def _lightkey_beat(self, pos) -> None:
-        """Keep Lightkey's own beat engine on our tempo and ONE (outputs.lightkey.sync_beat)."""
+        """Keep Lightkey's own beat engine on our tempo and ONE (outputs.lightkey.sync_beat).
+
+        Never while Ableton Link is on: /beat/tempo puts Lightkey's tempo back on manual,
+        which knocks it off Link. With Link, Lightkey follows the Link session by itself."""
         lk = self.profile.outputs.get("lightkey") or {}
-        if not lk.get("sync_beat", True) or "lightkey" not in self.router.osc:
+        if not lk.get("sync_beat", True) or "lightkey" not in self.router.osc or self.link.mode != "off":
             return
         if abs(self.clock.bpm - self._lk_bpm_sent) > 0.1:
             self.router.send_raw_osc("lightkey", "/beat/tempo", float(round(self.clock.bpm, 2)))
