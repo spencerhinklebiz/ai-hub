@@ -11,6 +11,7 @@ if not exist .venv\.installed (
   .venv\Scripts\python -m pip install -q --upgrade pip
   .venv\Scripts\pip install -q -r requirements.txt && echo done> .venv\.installed
 )
-start "" "http://localhost:8770"
+rem open the control page once the Lyric Visualizer answers
+start "" /b powershell -NoProfile -Command "for($i=0;$i -lt 120;$i++){try{Invoke-WebRequest -UseBasicParsing http://localhost:8770/api/info | Out-Null; break}catch{Start-Sleep 1}}; Start-Process http://localhost:8770"
 .venv\Scripts\python -m lyricviz --listen %*
 pause

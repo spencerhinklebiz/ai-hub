@@ -43,8 +43,9 @@ class Ears:
         self.hub.ears = self
         # Load the model in the background now, so the first song isn't kept waiting (first run downloads it).
         threading.Thread(target=self._load, daemon=True).start()
-        if listen:
-            await self.set_on(True)
+        if listen:  # don't wait here: the control page has to start while the model loads (minutes the first time)
+            self.state["on"] = True
+            asyncio.create_task(self.set_on(True))
 
     def _pick(self):
         from . import hear

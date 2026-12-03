@@ -12,5 +12,6 @@ if [ ! -f .venv/.installed ] || [ requirements.txt -nt .venv/.installed ]; then
     || { echo "Setup failed. Check the internet connection and try again."; read -r; exit 1; }
 fi
 echo "If the Mac asks to let Terminal use the microphone, click Allow (that's how it hears the music)."
-(sleep 4; open "http://localhost:8770") &
+# open the control page once the Lyric Visualizer answers (not before, or the browser may show an old saved copy)
+(for _ in $(seq 1 120); do curl -s -o /dev/null http://localhost:8770/api/info && break; sleep 1; done; open "http://localhost:8770") &
 exec .venv/bin/python -m lyricviz --listen "$@"
