@@ -4,9 +4,10 @@ Online ordering for a weekly organic market with pickup in Montezuma, Santa Tere
 
 - **Customers** (`/`): pick a pickup spot, browse the 6 farms, add items, check out with name + WhatsApp number. Pay at pickup, or (optional) a SINPE Móvil deposit or full prepayment. They get an order number and a page they can bookmark.
 - **Admin** (`/admin`, password protected, built for an iPad):
-  - **Orders**: every order for the market day, totals, mark paid / picked up / cancelled, move to another location, WhatsApp the customer.
+  - **Orders**: every order for the market day, grouped by pickup location and sorted by name, with totals. Mark paid / cancelled, move to another location, WhatsApp the customer.
   - **Farm orders**: one consolidated order per farm (totals + split by location) with a **Send on WhatsApp** button that opens a pre-written message to the farmer. Printable.
-  - **Pickup lists**: one checklist per location with what each customer gets and how much to collect. Printable (one location per page).
+  - **Packing**: choose a location (or all), tick each item as it goes in the bag, then **Mark packed**. A progress bar shows how many orders are packed; packed orders move to the bottom.
+  - **Market day**: choose your location; shows who is still to collect (packed or not), how much to collect from each, and a **Picked up** button. Printable.
   - **Products & farms**: edit farms, farmer phone numbers, products, units, prices; hide items that are out of season.
   - **Settings**: market name, next market day, open/close ordering, currency (₡ or $), SINPE number, deposit %.
 
@@ -44,7 +45,8 @@ A `Dockerfile` is included for Fly.io or any Docker host.
 1. Ordering is open; customers order through the link (share it in the WhatsApp group / Instagram bio).
 2. At the cutoff: Settings → Taking orders = No.
 3. Farm orders → tap **Send on WhatsApp** for each farm.
-4. Market day: Pickup lists on the iPad (or Print), tap **Picked up** as people collect.
-5. After market: Settings → set the next market day, Taking orders = Yes.
+4. Before market: Packing tab, pack each order and tap **Mark packed**.
+5. At market: Market day tab, choose your location, tap **Picked up** as people collect.
+6. After market: Settings → set the next market day, Taking orders = Yes.
 
 The catalog ships with 6 **sample** farms and products. Replace them in Products & farms before going live.

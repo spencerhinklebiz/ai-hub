@@ -1,6 +1,9 @@
 let B = null;          // bootstrap: settings, locations, vendors, products, dates
 let ORDERS = [];
 let tab = location.hash.slice(1) || 'orders';
+if (tab === 'pickup') tab = 'market';
+// Which location the packer / market-day person is working on, remembered on this device.
+let pickLoc = localStorage.getItem('fm_loc') || 'all';
 
 const show = (id, on) => $(id).classList.toggle('hidden', !on);
 
@@ -31,8 +34,9 @@ const vendorName = id => B.vendors.find(v => v.id === id)?.name || 'Unknown farm
 
 function render() {
   $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
-  show('#dateBar', ['orders', 'farms', 'pickup'].includes(tab));
-  ({ orders: renderOrders, farms: renderFarms, pickup: renderPickup, catalog: renderCatalog, settings: renderSettings })[tab]();
+  show('#dateBar', ['orders', 'farms', 'packing', 'market'].includes(tab));
+  ({ orders: renderOrders, farms: renderFarms, packing: renderPacking, market: renderMarket,
+     catalog: renderCatalog, settings: renderSettings }[tab] || renderOrders)();
 }
 $('#tabs').onclick = e => { const b = e.target.closest('[data-tab]'); if (!b) return; tab = b.dataset.tab; location.hash = tab; render(); };
 $('#date').onchange = loadOrders;
@@ -46,15 +50,28 @@ function payPill(o) {
 }
 function statusPill(o) {
   return o.status === 'picked_up' ? '<span class="pill done">Picked up</span>'
-    : o.status === 'cancelled' ? '<span class="pill cancel">Cancelled</span>' : '';
+    : o.status === 'cancelled' ? '<span class="pill cancel">Cancelled</span>'
+    : o.packed_at ? '<span class="pill packed">Packed</span>' : '<span class="pill">Not packed</span>';
 }
+const byName = (a, b) => a.customer_name.localeCompare(b.customer_name);
+
+// Location chooser shared by Packing and Market day. allowAll: offer "All locations".
+function locChooser(allowAll) {
+  const counts = id => live().filter(o => id === 'all' || o.location_id === id).length;
+  const opts = (allowAll ? [['all', 'All locations']] : []).concat(B.locations.map(l => [String(l.id), l.name]));
+  return `<div class="chips no-print" style="margin-bottom:14px">${opts.map(([id, n]) =>
+    `<button class="chip ${pickLoc === id ? 'on' : ''}" data-loc="${id}">${esc(n)} · ${counts(id === 'all' ? 'all' : Number(id))}</button>`).join('')}</div>`;
+}
+$('#view').addEventListener('click', e => {
+  const c = e.target.closest('[data-loc]'); if (!c) return;
+  pickLoc = c.dataset.loc; localStorage.setItem('fm_loc', pickLoc); render();
+});
 
 // ---------- Orders ----------
 function renderOrders() {
   const L = live();
   const sum = (arr, f) => arr.reduce((t, o) => t + f(o), 0);
   const total = sum(L, o => o.total), paid = sum(L, o => o.amount_paid);
-  const perLoc = B.locations.map(l => `${esc(l.name)}: <strong>${L.filter(o => o.location_id === l.id).length}</strong>`).join(' · ');
   $('#view').innerHTML = `
     <div class="stats">
       <div class="stat"><span class="muted">Orders</span><b>${L.length}</b></div>
@@ -62,8 +79,13 @@ function renderOrders() {
       <div class="stat"><span class="muted">Paid so far</span><b>${money(paid)}</b></div>
       <div class="stat"><span class="muted">Still to collect</span><b>${money(total - paid)}</b></div>
     </div>
-    <p class="muted">${perLoc}</p>
-    ${ORDERS.length ? ORDERS.slice().reverse().map(orderCard).join('') : '<p class="muted">No orders for this market day yet.</p>'}`;
+    ${ORDERS.length ? B.locations.map(l => {
+      const os = ORDERS.filter(o => o.location_id === l.id).sort(byName);
+      if (!os.length) return '';
+      const lv = os.filter(o => o.status !== 'cancelled');
+      return `<h2 class="loc-head"><span>${esc(l.name)}</span><span class="muted">${lv.length} order${lv.length === 1 ? '' : 's'} · ${money(sum(lv, o => o.total))}</span></h2>
+        ${os.map(orderCard).join('')}`;
+    }).join('') : '<p class="muted">No orders for this market day yet.</p>'}`;
 }
 
 function orderCard(o) {
@@ -72,7 +94,6 @@ function orderCard(o) {
     <summary>
       <strong style="font-family:monospace">${esc(o.code)}</strong>
       <strong>${esc(o.customer_name)}</strong>
-      <span class="pill">${esc(o.location_name)}</span>
       ${payPill(o)} ${statusPill(o)}
       <span style="margin-left:auto;font-weight:700">${money(o.total)}</span>
     </summary>
@@ -168,29 +189,83 @@ document.addEventListener('click', async e => {
   catch { prompt('Copy this message:', b.dataset.copy); }
 });
 
-// ---------- Pickup lists (one per location) ----------
-function renderPickup() {
-  const L = live();
-  const locs = B.locations.filter(l => L.some(o => o.location_id === l.id));
-  $('#view').innerHTML = locs.length ? locs.map(l => {
-    const os = L.filter(o => o.location_id === l.id).sort((a, b) => a.customer_name.localeCompare(b.customer_name));
-    const due = os.reduce((t, o) => t + Math.max(0, o.total - o.amount_paid), 0);
-    return `<div class="sheet-card">
-      <h2><span>${esc(l.name)} pickup</span><span class="muted" style="font-size:1rem">${niceDate($('#date').value)} · ${os.length} order${os.length === 1 ? '' : 's'} · ${money(due)} to collect</span></h2>
-      ${os.map(o => `<div class="cust" data-id="${o.id}">
-        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-          <strong style="font-size:1.1rem">${esc(o.customer_name)}</strong>
-          <span class="muted" style="font-family:monospace">${esc(o.code)}</span>
-          <span class="muted">${esc(o.phone)}</span>
-          ${payPill(o)} ${statusPill(o)}
-          <span style="margin-left:auto"><strong>${o.amount_paid >= o.total ? 'Paid' : 'Collect ' + money(o.total - o.amount_paid)}</strong></span>
-          ${o.status !== 'picked_up' ? '<button class="btn small" data-act="picked_up">Picked up</button>' : ''}
-        </div>
-        <ul>${o.items.map(i => `<li>${qtyText(i.qty)} × ${esc(i.product_name)} <span class="muted">(${esc(i.unit)} · ${esc(i.vendor_name || '')})</span></li>`).join('')}</ul>
-        ${o.notes ? `<div class="muted">Notes: ${esc(o.notes)}</div>` : ''}
-      </div>`).join('')}
-    </div>`;
-  }).join('') : '<p class="muted">No orders for this market day yet.</p>';
+// ---------- Packing ----------
+// Item ticks are a packer's working marks, kept on this device; "Packed" is saved for everyone.
+const ticks = id => new Set(JSON.parse(localStorage.getItem('fm_tick_' + id) || '[]'));
+function setTick(id, itemId, on) {
+  const t = ticks(id); on ? t.add(itemId) : t.delete(itemId);
+  localStorage.setItem('fm_tick_' + id, JSON.stringify([...t]));
+}
+function renderPacking() {
+  const L = live().filter(o => o.status !== 'picked_up' || o.packed_at)
+    .filter(o => pickLoc === 'all' || o.location_id === Number(pickLoc));
+  const order = (a, b) => (a.location_id - b.location_id) || byName(a, b);
+  const todo = L.filter(o => !o.packed_at).sort(order), done = L.filter(o => o.packed_at).sort(order);
+  const pct = L.length ? Math.round(done.length / L.length * 100) : 0;
+  const card = o => {
+    const t = ticks(o.id), all = o.items.every(i => t.has(i.id));
+    return `<div class="pack ${o.packed_at ? 'is-packed' : ''}" data-id="${o.id}">
+      <div class="pack-head">
+        <strong style="font-size:1.15rem">${esc(o.customer_name)}</strong>
+        <span class="muted" style="font-family:monospace">${esc(o.code)}</span>
+        <span class="pill">${esc(o.location_name)}</span>
+        <span style="margin-left:auto" class="muted">${o.items.length} item${o.items.length === 1 ? '' : 's'}</span>
+      </div>
+      ${o.notes ? `<div class="pack-note">Note: ${esc(o.notes)}</div>` : ''}
+      ${o.packed_at ? '' : o.items.map(i => `<label class="tick"><input type="checkbox" data-tick="${i.id}" ${t.has(i.id) ? 'checked' : ''}>
+        <span><strong>${qtyText(i.qty)} ×</strong> ${esc(i.product_name)} <span class="muted">(${esc(i.unit)} · ${esc(i.vendor_name || '')})</span></span></label>`).join('')}
+      <div class="actions" style="margin-top:10px">
+        ${o.packed_at ? `<span class="pill packed">Packed ✓</span><button class="btn light small" data-pack="0">Undo</button>`
+          : `<button class="btn ${all ? 'accent' : 'light'}" data-pack="1">Mark packed</button>`}
+      </div></div>`;
+  };
+  $('#view').innerHTML = locChooser(true) + (L.length ? `
+    <div class="progress"><div style="width:${pct}%"></div></div>
+    <p><strong>${done.length} of ${L.length} packed</strong>${todo.length ? '' : ' · all done'}</p>
+    ${todo.map(card).join('')}
+    ${done.length ? `<h2 class="loc-head"><span>Packed</span></h2>${done.map(card).join('')}` : ''}`
+    : '<p class="muted">No orders to pack here.</p>');
+}
+$('#view').addEventListener('change', e => {
+  const c = e.target.closest('[data-tick]'); if (!c) return;
+  const id = Number(c.closest('[data-id]').dataset.id);
+  setTick(id, Number(c.dataset.tick), c.checked);
+  renderPacking();
+});
+$('#view').addEventListener('click', async e => {
+  const b = e.target.closest('[data-pack]'); if (!b) return;
+  const id = Number(b.closest('[data-id]').dataset.id);
+  const o = ORDERS.find(x => x.id === id);
+  if (b.dataset.pack === '1' && !o.items.every(i => ticks(id).has(i.id))
+      && !confirm(`Not every item is ticked for ${o.customer_name}. Mark packed anyway?`)) return;
+  b.disabled = true;
+  await patchOrder(id, { packed: b.dataset.pack === '1' });
+});
+
+// ---------- Market day (one location at a time) ----------
+function renderMarket() {
+  if (pickLoc === 'all' || !B.locations.some(l => String(l.id) === pickLoc)) pickLoc = String(B.locations[0]?.id);
+  const l = B.locations.find(x => String(x.id) === pickLoc);
+  const os = live().filter(o => o.location_id === l.id).sort(byName);
+  const waiting = os.filter(o => o.status !== 'picked_up'), gone = os.filter(o => o.status === 'picked_up');
+  const due = waiting.reduce((t, o) => t + Math.max(0, o.total - o.amount_paid), 0);
+  const row = o => `<div class="cust" data-id="${o.id}">
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <strong style="font-size:1.1rem">${esc(o.customer_name)}</strong>
+      <span class="muted" style="font-family:monospace">${esc(o.code)}</span>
+      <span class="muted">${esc(o.phone)}</span>
+      ${payPill(o)} ${statusPill(o)}
+      <span style="margin-left:auto"><strong>${o.amount_paid >= o.total ? 'Paid' : 'Collect ' + money(o.total - o.amount_paid)}</strong></span>
+      ${o.status !== 'picked_up' ? '<button class="btn small" data-act="picked_up">Picked up</button>' : '<button class="btn light small" data-act="new">Undo</button>'}
+    </div>
+    <ul>${o.items.map(i => `<li>${qtyText(i.qty)} × ${esc(i.product_name)} <span class="muted">(${esc(i.unit)})</span></li>`).join('')}</ul>
+    ${o.notes ? `<div class="muted">Notes: ${esc(o.notes)}</div>` : ''}
+  </div>`;
+  $('#view').innerHTML = locChooser(false) + `<div class="sheet-card">
+    <h2><span>${esc(l.name)}</span><span class="muted" style="font-size:1rem">${niceDate($('#date').value)} · ${waiting.length} to hand out · ${money(due)} to collect</span></h2>
+    ${os.length ? waiting.map(row).join('') + (gone.length ? `<h3 class="muted no-print" style="margin-top:16px">Picked up (${gone.length})</h3>` + gone.map(row).join('') : '')
+      : '<p class="muted">No orders for this location yet.</p>'}
+  </div>`;
 }
 
 // ---------- Catalog ----------

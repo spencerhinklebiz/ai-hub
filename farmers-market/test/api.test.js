@@ -84,3 +84,16 @@ test('hidden products cannot be ordered', async () => {
   const r = await call('/api/orders', { method: 'POST', body: { customer_name: 'D', phone: '88880000', location_id: shop.locations[0].id, items: [{ product_id: p.id, qty: 1 }] } });
   assert.strictEqual(r.status, 400);
 });
+
+test('packing is saved separately from pickup', async () => {
+  const [o] = (await call('/api/admin/orders')).body;
+  await call('/api/admin/orders/' + o.id, { method: 'PATCH', body: { packed: true } });
+  let after = (await call('/api/admin/orders')).body.find(x => x.id === o.id);
+  assert.ok(after.packed_at);
+  await call('/api/admin/orders/' + o.id, { method: 'PATCH', body: { status: 'new' } });
+  after = (await call('/api/admin/orders')).body.find(x => x.id === o.id);
+  assert.ok(after.packed_at, 'undoing pickup keeps it packed');
+  await call('/api/admin/orders/' + o.id, { method: 'PATCH', body: { packed: false } });
+  after = (await call('/api/admin/orders')).body.find(x => x.id === o.id);
+  assert.strictEqual(after.packed_at, '');
+});

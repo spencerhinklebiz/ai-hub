@@ -160,7 +160,9 @@ app.patch('/api/admin/orders/:id', (req, res) => {
   const status = ['new', 'picked_up', 'cancelled'].includes(b.status) ? b.status : o.status;
   const paid = b.amount_paid !== undefined ? Math.max(0, Number(b.amount_paid) || 0) : o.amount_paid;
   const locId = b.location_id !== undefined ? Number(b.location_id) : o.location_id;
-  db.prepare('UPDATE orders SET status = ?, amount_paid = ?, location_id = ? WHERE id = ?').run(status, paid, locId, o.id);
+  const packedAt = b.packed === undefined ? o.packed_at : (b.packed ? new Date().toISOString() : '');
+  db.prepare('UPDATE orders SET status = ?, amount_paid = ?, location_id = ?, packed_at = ? WHERE id = ?')
+    .run(status, paid, locId, packedAt, o.id);
   res.json({ ok: true });
 });
 

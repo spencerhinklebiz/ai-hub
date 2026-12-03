@@ -48,6 +48,10 @@ CREATE TABLE IF NOT EXISTS order_items (
 );
 `);
 
+// Columns added after v0.1: add them to existing databases.
+const orderCols = db.prepare('PRAGMA table_info(orders)').all().map(c => c.name);
+if (!orderCols.includes('packed_at')) db.exec("ALTER TABLE orders ADD COLUMN packed_at TEXT DEFAULT ''");
+
 const DEFAULT_SETTINGS = {
   market_name: 'Organic Farmers Market',
   tagline: 'Order fresh from local farms. Pick up at the market.',
