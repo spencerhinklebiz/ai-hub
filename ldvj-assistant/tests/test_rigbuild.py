@@ -104,3 +104,56 @@ def test_rig_endpoints(profile, monkeypatch, tmp_path):
         finally:
             await client.close()
     asyncio.run(go())
+
+
+def _show(tmp_path):
+    from ldvj.clock import BeatClock
+    from ldvj.director import Director
+    p = load_profile(save_rig(build_rig(FRAMES), ROOT / "profiles" / "default.yaml", tmp_path / "r.yaml"))
+    clock = BeatClock(128, anchor=0.0)
+    d = Director(p, clock, "headliner")
+    d.start_set(-10000)                                    # late in the set: the most it will ever do
+    return p, clock, d
+
+
+def _party(d):
+    return sorted(g for g in d.fixture_groups() if g in d.active and d.active[g][0].energy >= 3)
+
+
+def test_a_hot_groove_keeps_contrast_and_takes_turns(tmp_path):
+    from ldvj.analysis import GROOVE, StructureState
+    p, clock, d = _show(tmp_path)
+    assert {"lk_stage", "lk_washes", "lk_floods", "lk_movers", "lk_blinders"} <= set(d.fixture_groups())
+    seen = []
+    for k in range(6):                                     # six look changes in a full-on groove
+        d._look("groove", 4, k * 64, "new phrase")
+        party = _party(d)
+        assert len(party) <= 2, party                      # never every fixture group on party
+        seen.append(tuple(party))
+    assert len(set(seen)) > 2                              # a different one gets the party each time
+    assert "lk_effects_big" not in d.active                # the big look is saved for drops
+
+
+def test_the_drop_is_all_on_with_a_held_big_look(tmp_path):
+    from ldvj.analysis import DROP, GROOVE, StructureState
+    p, clock, d = _show(tmp_path)
+    d._look("groove", 4, 0, "groove")
+    d._fire_drop(64, StructureState(section=GROOVE, energy=1.0), 0, "drop")
+    assert set(_party(d)) == set(d.fixture_groups())       # everything on: the drop moment
+    assert d.active["lk_effects_big"][0].name.startswith("Global-Trip")
+    for b in range(65, 64 + 8 * 4):                        # held through the drop's bars
+        d.on_beat(clock.position(b), StructureState(section=DROP, energy=1.0), 0)
+    assert "lk_effects_big" in d.active
+
+
+def test_a_groove_look_holds_for_16_bars(tmp_path):
+    from ldvj.analysis import GROOVE, StructureState
+    p, clock, d = _show(tmp_path)
+    st = StructureState(section=GROOVE, energy=0.8)
+    changes = []
+    for b in range(0, 64 * 4):
+        acts = d.on_beat(clock.position(b), st, 0)
+        if any("new phrase" in a.why for a in acts):
+            changes.append(clock.position(b).bar)
+    gaps = {b - a for a, b in zip(changes, changes[1:])}
+    assert changes and gaps == {16}, changes

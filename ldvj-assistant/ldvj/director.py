@@ -13,6 +13,7 @@ live engine and the offline TimeCoder.
 from __future__ import annotations
 
 import random
+import re
 from dataclasses import dataclass
 
 from .analysis import BREAKDOWN, BUILD, DROP, END, GROOVE, INTRO, WAITING, StructureState
@@ -49,7 +50,7 @@ class Settings:
     copilot_safety: str = "auto"     # auto | warn | off
     copilot_autocull: bool = False
     cull_after_bars: int = 16
-    look_change_bars: int = 8        # rotate looks this often in a groove
+    look_change_bars: int = 16       # hold a groove look this long before changing it (profile: look_bars)
 
 
 class Director:
@@ -59,6 +60,8 @@ class Director:
         self.clock = clock
         self.mode = mode
         self.settings = settings or Settings()
+        if settings is None and (profile.raw or {}).get("look_bars"):
+            self.settings.look_change_bars = int(profile.raw["look_bars"])
         self.steer = Steer()
         self.rng = random.Random(seed)
         self.set_start: float | None = None
@@ -78,6 +81,7 @@ class Director:
         self.drop_size_used: int | None = None
         self._copilot_pending: int | None = None
         self.winding_to_wait = False                       # music stopped: easing the rig down
+        self.party_last: set[str] = set()                  # fixture groups on party in the last look
         self.song_bar0: int | None = None                  # bar the current song started on
 
     # ------------------------------------------------------------------ set arc
@@ -154,6 +158,41 @@ class Director:
     def layer_budget(self, target: int) -> int:
         return self.LAYERS_AT.get(target, 99)
 
+    # how many fixture groups (stage, floods, washes, movers, blinders...) are on their party
+    # cue at once: the rest sit on their baseline, so there's contrast. All of them is a drop.
+    PARTY_AT = {0: 0, 1: 0, 2: 0, 3: 1, 4: 2}
+
+    def party_budget(self, target: int) -> int:
+        return self.PARTY_AT.get(target, 99)
+
+    _NOT_FIXTURES = re.compile(r"colou?r|^res_|position|chase|big|moves|fx|effect|global", re.I)
+
+    def fixture_groups(self) -> list[str]:
+        """Groups that light fixtures up with a baseline / party pair (profile: groups: x: {fixtures: true})."""
+        if getattr(self, "_fixtures", None) is None:
+            out = []
+            for g in self.profile.groups():
+                opt = self.profile.group_opts.get(g, {})
+                if self.profile.group_mode(g) not in ("look", "layer"):
+                    continue
+                if opt.get("fixtures") is not None:
+                    if opt["fixtures"]:
+                        out.append(g)
+                elif not self._NOT_FIXTURES.search(g) and any(
+                        c.energy >= 3 for c in self.profile.cues if c.group == g):
+                    out.append(g)
+            self._fixtures = out
+        return self._fixtures
+
+    def big_groups(self) -> list[str]:
+        """Layer groups made only of drop cues: the big-moment looks."""
+        out = []
+        for g in self.profile.groups():
+            cues = [c for c in self.profile.cues if c.group == g]
+            if self.profile.group_mode(g) == "layer" and cues and all(c.tags == ["drop"] for c in cues):
+                out.append(g)
+        return out
+
     def _layers_on(self) -> list[str]:
         """Active layer groups, in the rig's order (earlier groups are the ones to keep)."""
         return [g for g in self.profile.groups()
@@ -161,7 +200,7 @@ class Director:
 
     def _look(self, tag: str | tuple, target: int, beat: int, why: str, cap: int | None = None,
               change: bool = False, grow: int | None = 1, layers: int | None = None,
-              trim: bool = True) -> list[Act]:
+              trim: bool = True, party: int | None = None) -> list[Act]:
         """One cue per look group, and layers on top as the energy allows: at most `layers` of
         them (by default from the energy), bringing in at most `grow` new ones per change so
         the rig builds up instead of everything arriving at once. trim=False leaves extra
@@ -170,15 +209,35 @@ class Director:
         tags = (tag,) if isinstance(tag, str) else tag      # first tag that has cues in the group wins
         budget = self.layer_budget(target) if layers is None else layers
         added = 0
+
+        def choose(group, tgt, cp):
+            for tg in tags:
+                c = self.pick(group, tg, tgt, cp, change)
+                if c is not None:
+                    return c
+            return None
+        picks = {g: choose(g, target, cap) for g in self.profile.groups()
+                 if self.profile.group_mode(g) not in ("accent", "manual")}
+        # contrast: only so many fixture groups go to their party cue; the rest stay on their
+        # baseline. Take turns, so a different one gets the party each time the look changes.
+        n_party = self.party_budget(target) if party is None else party
+        partying = [g for g in self.fixture_groups() if picks.get(g) is not None and picks[g].energy >= 3]
+        if len(partying) > n_party:
+            last = self.party_last
+            order = sorted(partying, key=lambda g: (g in last, self.rng.random()))
+            keep = set(order[:n_party])
+            calm_cap = min(cap if cap is not None else self.mode_max(), 2)
+            for g in partying:
+                if g not in keep:
+                    picks[g] = choose(g, min(target, 2), calm_cap)
+            self.party_last = keep
+        else:
+            self.party_last = set(partying)
         for group in self.profile.groups():
             mode = self.profile.group_mode(group)
             if mode in ("accent", "manual"):
                 continue
-            cue = None
-            for tg in tags:
-                cue = self.pick(group, tg, target, cap, change)
-                if cue is not None:
-                    break
+            cue = picks[group]
             if cue is not None and mode == "layer" and group not in self.active:
                 if len(self._layers_on()) >= budget or (grow is not None and added >= grow):
                     continue                 # this layer waits for its turn
@@ -347,9 +406,11 @@ class Director:
 
     def _fire_drop(self, beat: int, struct: StructureState, t: float, why: str) -> list[Act]:
         size = self.drop_size(t, struct)
+        big = size >= 3                     # a real drop: everything on, the one moment it's all on
         acts = self._look("drop", size, beat, f"{why} (size {size})", cap=max(size, 1), grow=None,
-                          layers=99 if size >= 4 else None)
-        if size >= 3:
+                          layers=99 if big else None, party=99 if big else None)
+        if big:
+            acts += self._big_moment(beat, size, why)
             acts += self._accent("drop_hit", size, beat, "drop hit")
         self.drop_fired_beat = beat
         self.drop_size_used = size
@@ -357,6 +418,21 @@ class Director:
         self.pending_section = None
         if size >= 5:
             self.big_moment_times.append(t)
+        return acts
+
+    def _big_moment(self, beat: int, size: int, why: str) -> list[Act]:
+        """Hold a big-moment look over the drop (it lets go when the groove's next look comes)."""
+        acts = []
+        top = 5 if size >= 5 else 4         # (drop_size already saved the 5s for big moments)
+        for g in self.big_groups():
+            if g in self.active:
+                continue
+            cands = [c for c in self.profile.cues if c.group == g and self.zone_ok(c)]
+            fit = [c for c in cands if c.energy <= top] or sorted(cands, key=lambda c: c.energy)[:1]
+            if fit:
+                best = max(c.energy for c in fit)
+                acts += self._activate(self.rng.choice([c for c in fit if c.energy == best]), beat,
+                                       f"{why}: big moment")
         return acts
 
     def _autonomous(self, pos: BeatPos, struct: StructureState, t: float,

@@ -1,5 +1,10 @@
 # What's new
 
+## v0.12.1 (sandbox)
+- **Contrast in the groove.** At most one or two fixture groups (stage, floods, washes, movers, blinders) are on their party cue at a time; the rest sit on their baselines. Each look change hands the party to different groups.
+- **All on is saved for the drop.** A drop brings every group to party and holds a big-moment look (your Global-Trips) through the drop, along with the blinder hit.
+- **Looks hold longer:** 16 bars in a groove instead of 8. Builds and drops are still counted in 8-bar phrases, so they land on time. Change it with `look_bars:` in your profile.
+
 ## v0.12.0 (sandbox)
 **Your rig, built from your own Lightkey layout.** Setup tab → *Build it from my Lightkey layout* → paste a screenshot of the Live view.
 - The assistant works out what each cue is for from its name and its frame:

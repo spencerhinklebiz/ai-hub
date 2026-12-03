@@ -40,7 +40,8 @@
 #            all in piano mode (they play while held)
 
 name: Lightkey + Resolume (layered)
-phrase_bars: 8
+phrase_bars: 8                    # how the music is counted: builds and drops land on these
+look_bars: 16                     # how long a groove look holds before it changes
 meter: auto                       # auto, 4 (also use for 12/8) or 3
 
 groups:
