@@ -1,5 +1,9 @@
 # What's new
 
+## v0.11.2 (sandbox)
+- **Fix: the audio input wouldn't open** ("audio input failed: ... unexpected keyword argument 'mapping'"). Choosing which inputs to listen to now works on any interface. If the input's normal sample rate won't open, the assistant tries 48 kHz and then 44.1 kHz.
+- If the input sends complete silence, the status now says so and points to the Mac's microphone permission for Terminal.
+
 ## v0.11.1 (sandbox)
 - **Stable and Sandbox side by side.** Each copy keeps its own channel, so Check for updates in the Sandbox copy brings Sandbox updates, and in the Stable copy, Stable ones.
 - The Sandbox copy opens on port 8766 (Stable stays on 8765), so both can run at once. It shows a yellow **SANDBOX** badge.

@@ -144,21 +144,41 @@ class Engine:
             if isinstance(dev, str) and dev.isdigit():
                 dev = int(dev)
             info = sd.query_devices(dev, "input")
-            sr = int(info["default_samplerate"])
             max_ch = int(info["max_input_channels"])
+            if max_ch < 1:
+                raise RuntimeError(f"{info['name']} has no inputs")
             chans = [c for c in (self.audio_channels or []) if 1 <= c <= max_ch]
             mapping = chans or list(range(1, min(2, max_ch) + 1))
-            self.analyzer = LiveAnalyzer(sr, self.clock, self.center_bpm, self.meter)
+            # a live stream can't pick channels itself: open enough of them, keep the ones asked for
+            pick = [c - 1 for c in mapping]
+            self._audio_peak = 0.0
+            stream, sr, last = None, 0, None
+            rates = [int(info["default_samplerate"]), 48000, 44100]
+            for rate in dict.fromkeys(rates):
+                sr = rate
 
-            def cb(indata, frames, tinfo, status):
-                t0 = time.monotonic() - frames / sr
+                def cb(indata, frames, tinfo, status, sr=rate):
+                    t0 = time.monotonic() - frames / sr
+                    block = indata[:, pick]
+                    peak = float(abs(block).max()) if frames else 0.0
+                    if peak > self._audio_peak:
+                        self._audio_peak = peak
+                    try:
+                        self.q.put_nowait((block.copy(), t0))
+                    except queue.Full:
+                        pass
                 try:
-                    self.q.put_nowait((indata.copy(), t0))
-                except queue.Full:
-                    pass
-            self._stream = sd.InputStream(device=dev, channels=len(mapping), mapping=mapping, samplerate=sr,
-                                          blocksize=512, callback=cb)
-            self._stream.start()
+                    stream = sd.InputStream(device=dev, channels=max(mapping), samplerate=rate,
+                                            blocksize=512, dtype="float32", callback=cb)
+                    break
+                except Exception as e:          # this rate didn't open: try the next
+                    last = e
+            if stream is None:
+                raise last or RuntimeError("couldn't open the input")
+            self.analyzer = LiveAnalyzer(sr, self.clock, self.center_bpm, self.meter)
+            stream.start()
+            self._stream = stream
+            self._audio_started = time.monotonic()
             ch_txt = "+".join(str(c) for c in mapping)
             self.audio_status = f"listening: {info['name']} (in {ch_txt}) @ {sr} Hz"
         except Exception as e:
@@ -292,6 +312,17 @@ class Engine:
             except Exception:
                 pass
             self._stream = None
+
+    def _audio_hint(self) -> str:
+        """The input status, plus a plain warning when the input delivers pure digital silence:
+        on a Mac that almost always means the Terminal isn't allowed to use the microphone."""
+        st = self.audio_status
+        started = getattr(self, "_audio_started", None)
+        if (st.startswith("listening") and self._stream is not None and started
+                and time.monotonic() - started > 4 and getattr(self, "_audio_peak", 1.0) == 0.0):
+            return (st + " - but hearing pure silence. On a Mac: System Settings > Privacy & Security > "
+                    "Microphone > turn on Terminal, then restart the assistant. Or pick another input.")
+        return st
 
     def audio_inputs(self) -> list[dict]:
         try:
@@ -691,7 +722,7 @@ class Engine:
                          "tempo_locked": self.clock.tempo_locked,
                          "tempo_conf": round(a.tempo_conf, 2) if a else 0,
                          "phase_conf": round(a.phase_conf, 2) if a else 0},
-                "audio": {"status": self.audio_status, "level_db": round(a.level_db, 1) if a else -90,
+                "audio": {"status": self._audio_hint(), "level_db": round(a.level_db, 1) if a else -90,
                           "device": self.audio_device, "channels": self.audio_channels},
                 "song": {"playing": st.song_active, "number": st.song_number, "key": st.key,
                          "change": round(st.change_score, 1),
