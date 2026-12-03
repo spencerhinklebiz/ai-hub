@@ -1,5 +1,8 @@
 # What's new
 
+## v0.9.2
+- **Updates without a GitHub token.** Check for updates looks first in a public repo that holds only the LD/VJ Assistant, so you don't need a GitHub account or key. Until that repo is live, it falls back to the old way (a token for the ai-hub repo).
+
 ## v0.9.1
 - **Fix: the audio input wouldn't open** ("audio input failed: ... unexpected keyword argument 'mapping'"). Choosing which inputs to listen to now works on any interface. If the input's normal sample rate won't open, the assistant tries 48 kHz and then 44.1 kHz.
 - If the input sends complete silence, the status now says so and points to the Mac's microphone permission for Terminal.

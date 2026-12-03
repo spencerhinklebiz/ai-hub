@@ -22,17 +22,16 @@ def make_install(tmp: Path, version="0.4.0") -> Path:
     return root
 
 
-def zipball(version="0.5.0", extra=None) -> bytes:
+def zipball(version="0.5.0", extra=None, top="spencerhinklebiz-ai-hub-abc123/", sub="ldvj-assistant/") -> bytes:
     buf = io.BytesIO()
-    top = "spencerhinklebiz-ai-hub-abc123/"
     with zipfile.ZipFile(buf, "w") as z:
         z.writestr(top + "README.md", "repo readme")
-        z.writestr(top + "ldvj-assistant/ldvj/__init__.py", f'__version__ = "{version}"\n')
-        z.writestr(top + "ldvj-assistant/ldvj/engine.py", "new engine\n")
-        z.writestr(top + "ldvj-assistant/requirements.txt", "numpy\n")
-        z.writestr(top + "ldvj-assistant/profiles/default.yaml", "new default\n")
-        z.writestr(top + "ldvj-assistant/profiles/my-rig.yaml", "SHOULD NOT LAND\n")
-        info = zipfile.ZipInfo(top + "ldvj-assistant/Start LDVJ Assistant.command")
+        z.writestr(top + sub + "ldvj/__init__.py", f'__version__ = "{version}"\n')
+        z.writestr(top + sub + "ldvj/engine.py", "new engine\n")
+        z.writestr(top + sub + "requirements.txt", "numpy\n")
+        z.writestr(top + sub + "profiles/default.yaml", "new default\n")
+        z.writestr(top + sub + "profiles/my-rig.yaml", "SHOULD NOT LAND\n")
+        info = zipfile.ZipInfo(top + sub + "Start LDVJ Assistant.command")
         info.external_attr = 0o755 << 16
         z.writestr(info, "#!/bin/bash\n")
         for k, v in (extra or {}).items():
@@ -71,28 +70,66 @@ def test_a_wrong_download_changes_nothing(tmp_path):
     assert (root / "ldvj" / "engine.py").read_text() == "old engine\n"
 
 
-def test_check(tmp_path, monkeypatch):
+PUBLIC = "https://api.github.com/repos/spencerhinklebiz/ldvj-assistant/"
+PRIVATE = "https://api.github.com/repos/spencerhinklebiz/ai-hub/"
+
+
+def _not_public_yet(url):
+    if url.startswith(PUBLIC):
+        raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+
+
+def test_check_falls_back_to_the_token_until_the_public_repo_is_there(tmp_path, monkeypatch):
     root = make_install(tmp_path)
     monkeypatch.setattr(updater, "_in_git", lambda r: False)
     monkeypatch.setattr(updater, "load_token", lambda r=None: None)
-    assert updater.check(root)["needs_token"]
+
+    def fetch(url, token, accept=None):
+        _not_public_yet(url)
+        raise AssertionError("no token: the private repo must not be tried")
+    assert updater.check(root, fetch=fetch)["needs_token"]
 
     monkeypatch.setattr(updater, "load_token", lambda r=None: "tok")
     calls = []
 
     def fetch(url, token, accept=None):
         calls.append((url, token))
+        _not_public_yet(url)
         if url.split("?")[0].endswith("__init__.py"):
             return b'__version__ = "0.5.0"\n'
         return b"## v0.5.0\n- shiny\n## v0.4.0\n- old\n"
     r = updater.check(root, fetch=fetch)
     assert r["newer"] and r["latest"] == "0.5.0" and "shiny" in r["notes"] and "old" not in r["notes"]
-    assert all(u.startswith("https://api.github.com/repos/spencerhinklebiz/ai-hub/") and t == "tok" for u, t in calls)
-    assert "ref=claude/loving-wright-9msy09" in calls[0][0]
+    assert calls[0] == (PUBLIC + "contents/ldvj/__init__.py?ref=main", None)        # public first, no token
+    assert calls[1][0].startswith(PRIVATE + "contents/ldvj-assistant/") and calls[1][1] == "tok"
+    assert "ref=claude/loving-wright-9msy09" in calls[1][0]
 
     def denied(url, token, accept=None):
+        _not_public_yet(url)
         raise urllib.error.HTTPError(url, 401, "nope", {}, None)
     assert "token" in updater.check(root, fetch=denied)["error"]
+
+
+def test_public_repo_needs_no_token(tmp_path, monkeypatch):
+    root = make_install(tmp_path)
+    updater.set_channel("sandbox", root)
+    monkeypatch.setattr(updater, "_in_git", lambda r: False)
+    monkeypatch.setattr(updater, "load_token", lambda r=None: None)
+    calls = []
+
+    def fetch(url, token, accept=None):
+        calls.append((url, token))
+        assert token is None and url.startswith(PUBLIC)
+        if "zipball" in url:
+            return zipball("0.5.0", top="spencerhinklebiz-ldvj-assistant-abc/", sub="")
+        return b'__version__ = "0.5.0"\n' if "__init__" in url else b""
+    r = updater.check(root, fetch=fetch)
+    assert r["newer"] and r["source"] == "spencerhinklebiz/ldvj-assistant" and "needs_token" not in r
+    assert "ref=sandbox" in calls[0][0]
+    res = updater.install(root, fetch=fetch)
+    assert res["version"] == "0.5.0" and calls[-1][0] == PUBLIC + "zipball/sandbox"
+    assert (root / "ldvj" / "engine.py").read_text() == "new engine\n"
+    assert (root / "profiles" / "my-rig.yaml").read_text() == "MY RIG\n"
 
 
 def test_install_downloads_the_channel(tmp_path, monkeypatch):
@@ -103,7 +140,18 @@ def test_install_downloads_the_channel(tmp_path, monkeypatch):
 
     def fetch(url, token, accept=None):
         seen.append(url)
+        _not_public_yet(url)
         return zipball("0.5.0")
     res = updater.install(root, fetch=fetch)
     assert res["version"] == "0.5.0"
-    assert seen == ["https://api.github.com/repos/spencerhinklebiz/ai-hub/zipball/claude/loving-wright-9msy09"]
+    assert seen == [PUBLIC + "zipball/main", PRIVATE + "zipball/claude/loving-wright-9msy09"]
+
+
+def test_switching_channels(tmp_path, monkeypatch):
+    root = make_install(tmp_path)
+    assert updater.channel(root) == "stable" and updater.default_port(root) == 8765
+    updater.set_channel("sandbox", root)
+    assert updater.settings(root)["branch"] == "claude/ldvj-sandbox" and updater.channel(root) == "sandbox"
+    assert updater.default_port(root) == 8766          # a sandbox copy can run next to the stable one
+    updater.set_channel("stable", root)
+    assert updater.settings(root)["branch"] == "claude/loving-wright-9msy09"
