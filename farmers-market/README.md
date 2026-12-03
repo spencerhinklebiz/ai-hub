@@ -1,0 +1,50 @@
+# Farmers Market ordering app
+
+Online ordering for a weekly organic market with pickup in Montezuma, Santa Teresa and Tambor.
+
+- **Customers** (`/`): pick a pickup spot, browse the 6 farms, add items, check out with name + WhatsApp number. Pay at pickup, or (optional) a SINPE Móvil deposit or full prepayment. They get an order number and a page they can bookmark.
+- **Admin** (`/admin`, password protected, built for an iPad):
+  - **Orders**: every order for the market day, totals, mark paid / picked up / cancelled, move to another location, WhatsApp the customer.
+  - **Farm orders**: one consolidated order per farm (totals + split by location) with a **Send on WhatsApp** button that opens a pre-written message to the farmer. Printable.
+  - **Pickup lists**: one checklist per location with what each customer gets and how much to collect. Printable (one location per page).
+  - **Products & farms**: edit farms, farmer phone numbers, products, units, prices; hide items that are out of season.
+  - **Settings**: market name, next market day, open/close ordering, currency (₡ or $), SINPE number, deposit %.
+
+## Run locally
+
+Needs Node 22.13 or newer. No other database to install (uses Node's built-in SQLite).
+
+```
+npm install
+ADMIN_PASSWORD=pick-a-password npm start   # http://localhost:3000 and /admin
+npm test
+```
+
+## Environment variables
+
+| Name | What it does |
+|---|---|
+| `ADMIN_PASSWORD` | Password for `/admin`. **Set this.** Default is `changeme`. |
+| `DB_PATH` | Where the SQLite file lives. Default `./data/market.db`. Must be on a persistent disk when hosted. |
+| `PORT` | Default 3000. |
+
+## Hosting
+
+Any host that runs Node or Docker and gives a persistent disk works. Simplest: **Railway** or **Render** (paid "Starter" plan, ~US$7/mo, so the disk persists and it does not sleep):
+
+1. New service from this repo, root directory `farmers-market`.
+2. Add a volume/disk mounted at `/data`, set `DB_PATH=/data/market.db`.
+3. Set `ADMIN_PASSWORD`.
+4. Point a domain at it (optional), e.g. `order.<market>.com`.
+
+A `Dockerfile` is included for Fly.io or any Docker host.
+
+## Weekly routine
+
+1. Ordering is open; customers order through the link (share it in the WhatsApp group / Instagram bio).
+2. At the cutoff: Settings → Taking orders = No.
+3. Farm orders → tap **Send on WhatsApp** for each farm.
+4. Market day: Pickup lists on the iPad (or Print), tap **Picked up** as people collect.
+5. After market: Settings → set the next market day, Taking orders = Yes.
+
+The catalog ships with 6 **sample** farms and products. Replace them in Products & farms before going live.

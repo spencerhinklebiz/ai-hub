@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2f5d3a">
+<title>Order · Farmers Market</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <h1 id="mName">Farmers Market</h1>
+    <p id="mTag"></p>
+    <div class="pickup-line" id="mPickup"></div>
+  </div>
+</header>
+
+<main class="wrap">
+  <div id="closed" class="notice hidden">Ordering is closed right now. Check back soon for the next market day.</div>
+  <div id="cutoff" class="notice hidden"></div>
+
+  <h2 class="section-title">Where will you pick up?</h2>
+  <div class="chips" id="locs"></div>
+
+  <h2 class="section-title">Shop the farms</h2>
+  <input class="search" id="search" type="search" placeholder="Search: eggs, kale, bread…">
+  <nav class="vendor-nav" id="vnav"></nav>
+  <div id="catalog"><p class="muted">Loading…</p></div>
+</main>
+
+<div class="cartbar hidden" id="cartbar">
+  <div class="wrap">
+    <div><strong id="cbCount"></strong><br><span id="cbTotal"></span></div>
+    <button class="btn" id="openCart">Review order</button>
+  </div>
+</div>
+
+<div class="sheet-bg" id="sheetBg"></div>
+<div class="sheet" id="sheet">
+  <div class="wrap">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <h2>Your order</h2>
+      <button class="btn light small" id="closeCart">Keep shopping</button>
+    </div>
+    <div id="cartLines"></div>
+
+    <form id="checkout">
+      <h2 class="section-title">Your details</h2>
+      <label class="f" for="cName">Name</label>
+      <input class="f" id="cName" autocomplete="name" required>
+      <label class="f" for="cPhone">WhatsApp / phone</label>
+      <input class="f" id="cPhone" type="tel" autocomplete="tel" placeholder="8888 8888" required>
+      <label class="f" for="cEmail">Email <span class="muted">(optional)</span></label>
+      <input class="f" id="cEmail" type="email" autocomplete="email">
+      <label class="f" for="cLoc">Pickup location</label>
+      <select class="f" id="cLoc" required></select>
+
+      <h2 class="section-title">Payment</h2>
+      <div id="payOpts"></div>
+
+      <label class="f" for="cNotes">Notes <span class="muted">(optional)</span></label>
+      <textarea class="f" id="cNotes" rows="2" placeholder="Substitutions OK? Ripe or green bananas?"></textarea>
+
+      <div id="err" class="notice err hidden"></div>
+      <p><button class="btn accent" style="width:100%;padding:16px" id="placeBtn">Place order</button></p>
+    </form>
+  </div>
+</div>
+
+<script src="/common.js"></script>
+<script src="/shop.js"></script>
+</body>
+</html>

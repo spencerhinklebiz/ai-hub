@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2f5d3a">
+<title>Your order</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top"><div class="wrap"><h1 id="mName">Your order</h1></div></header>
+<main class="wrap" id="out"><p class="muted">Loading…</p></main>
+<script src="/common.js"></script>
+<script>
+(async () => {
+  const code = new URLSearchParams(location.search).get('code') || '';
+  try {
+    const [shop, o] = await Promise.all([api('/api/shop'), api('/api/orders/' + encodeURIComponent(code))]);
+    const s = shop.settings; setMoney(s);
+    $('#mName').textContent = s.market_name;
+    const byVendor = {};
+    o.items.forEach(i => (byVendor[i.vendor_name || 'Other'] ||= []).push(i));
+    const due = Math.max(0, o.deposit_due - o.amount_paid);
+    const cancelled = o.status === 'cancelled';
+    $('#out').innerHTML = `
+      ${cancelled ? '<div class="notice err">This order was cancelled.</div>' : `
+      <div class="card" style="text-align:center">
+        <div class="muted">Order number</div>
+        <div class="big-code">${esc(o.code)}</div>
+        <p style="margin:.4em 0 0">Thank you, ${esc(o.customer_name)}! See you at <strong>${esc(o.location_name)}</strong>
+          on <strong>${esc(niceDate(o.pickup_date))}</strong>.</p>
+      </div>`}
+      ${due > 0 && !cancelled ? `<div class="notice">
+        <strong>Please send ${money(due)} by SINPE Móvil</strong> to ${esc(s.sinpe_number)}${s.sinpe_name ? ' (' + esc(s.sinpe_name) + ')' : ''}.
+        Put <strong>${esc(o.code)}</strong> in the description so we can match it to your order.</div>` : ''}
+      ${Object.entries(byVendor).map(([v, items]) => `<div class="card">
+        <div class="muted" style="font-weight:600">${esc(v)}</div>
+        ${items.map(i => `<div class="line"><span>${qtyText(i.qty)} × ${esc(i.product_name)} <span class="muted">(${esc(i.unit)})</span></span><span>${money(i.price * i.qty)}</span></div>`).join('')}
+      </div>`).join('')}
+      <div class="card">
+        <div class="line total"><span>Total</span><span>${money(o.total)}</span></div>
+        ${o.amount_paid ? `<div class="line"><span>Paid</span><span>${money(o.amount_paid)}</span></div>
+          <div class="line"><strong>Left to pay at pickup</strong><strong>${money(Math.max(0, o.total - o.amount_paid))}</strong></div>` : ''}
+        ${o.notes ? `<p class="muted">Notes: ${esc(o.notes)}</p>` : ''}
+      </div>
+      <p class="muted">Bookmark this page to see your order again. Need to change something? Message the market and give your order number.</p>
+      <p><a class="btn light" href="/">Back to the market</a></p>`;
+  } catch (e) {
+    $('#out').innerHTML = `<div class="notice err">We couldn't find that order. Check the order number and try again.</div><p><a class="btn light" href="/">Back to the market</a></p>`;
+  }
+})();
+</script>
+</body>
+</html>

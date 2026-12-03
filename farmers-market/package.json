@@ -1,0 +1,17 @@
+{
+  "name": "farmers-market",
+  "version": "0.1.0",
+  "description": "Online ordering for a weekly organic farmers market",
+  "main": "server.js",
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server.js",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js"
+  },
+  "dependencies": {
+    "express": "^4.22.3"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=22.13"
+  }
+}
