@@ -24,7 +24,7 @@ import subprocess
 import time
 from collections import deque
 
-log = logging.getLogger("lyricviz")
+log = logging.getLogger("roomviz")
 
 PROFILES = {
     "show": {"cpu": 65.0, "mem_mb": 1500.0, "label": "Show apps (Resolume, Lightkey)"},

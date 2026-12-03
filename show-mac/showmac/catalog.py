@@ -14,6 +14,7 @@ SHOW = {
     "Resolume": ("resolume",),
     "Lightkey": ("lightkey",),
     "Lyric Visualizer": ("lyric visualizer", "lyricviz"),
+    "Room Visuals": ("room visuals", "roomviz"),
     "NDI": ("ndi", "newtek"),
     "QLab": ("qlab",),
     "Ableton Live": ("ableton",),

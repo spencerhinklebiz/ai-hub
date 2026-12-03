@@ -8,11 +8,11 @@ import pytest
 
 cv2 = pytest.importorskip("cv2")
 
-from lyricviz.hub import Hub  # noqa: E402
-from lyricviz.imagine import Imaginer  # noqa: E402
-from lyricviz.melt import Melter  # noqa: E402
-from lyricviz.server import build_app  # noqa: E402
-from lyricviz.stream import FalBackend, FilterBackend, LiveStream, Reference, encode_jpeg  # noqa: E402
+from roomviz.hub import Hub  # noqa: E402
+from roomviz.imagine import Imaginer  # noqa: E402
+from roomviz.melt import Melter  # noqa: E402
+from roomviz.server import build_app  # noqa: E402
+from roomviz.stream import FalBackend, FilterBackend, LiveStream, Reference, encode_jpeg  # noqa: E402
 
 
 def keyframe(cx, col, w=1024, h=576, texture=False):
@@ -211,10 +211,10 @@ def test_imaginer_live_end_to_end_over_http():
     asyncio.run(go())
 
 
-@pytest.mark.skipif(not os.environ.get("LYRICVIZ_TEST_LOCAL_MODEL"), reason="set LYRICVIZ_TEST_LOCAL_MODEL=<folder> to run the real model")
+@pytest.mark.skipif(not os.environ.get("ROOMVIZ_TEST_LOCAL_MODEL"), reason="set ROOMVIZ_TEST_LOCAL_MODEL=<folder> to run the real model")
 def test_local_model_makes_an_image():
-    from lyricviz.localgen import LocalSD
-    sd = LocalSD(os.environ["LYRICVIZ_TEST_LOCAL_MODEL"], 512, 320)
+    from roomviz.localgen import LocalSD
+    sd = LocalSD(os.environ["ROOMVIZ_TEST_LOCAL_MODEL"], 512, 320)
     ref = np.zeros((320, 512, 3), np.uint8)
     cv2.circle(ref, (256, 160), 90, (255, 200, 40), -1)
     out = sd.generate("a glowing sun over a dark ocean, painterly", ref, 0.6, 1)
@@ -224,7 +224,7 @@ def test_local_model_makes_an_image():
 
 
 def test_noise_walk_is_smooth_and_keeps_moving():
-    from lyricviz.localgen import LocalSD
+    from roomviz.localgen import LocalSD
     sd = LocalSD.__new__(LocalSD)  # just the noise maths, no model
     sd.engine = type("E", (), {"w": 64, "h": 64})()
     sd._noise = {}

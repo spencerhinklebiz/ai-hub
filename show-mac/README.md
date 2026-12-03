@@ -38,7 +38,7 @@ and Low Power Mode; every app with its processor and memory use; what Show Mac c
 
 ## What it never touches
 
-The show apps (Resolume, Lightkey, Lyric Visualizer, NDI tools, QLab, Ableton Live, OBS, ProPresenter,
+The show apps (Resolume, Lightkey, Lyric Visualizer, Room Visuals, NDI tools, QLab, Ableton Live, OBS, ProPresenter,
 MadMapper, TouchDesigner, Millumin, VDMX, Mitti) and macOS itself (window server, audio, MIDI, Bluetooth,
 networking, the Dock and Finder). Add your own show apps in `~/.showmac/config.json` (`extra_show`).
 

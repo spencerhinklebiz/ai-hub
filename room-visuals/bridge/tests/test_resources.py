@@ -6,10 +6,10 @@ import pytest
 
 cv2 = pytest.importorskip("cv2")
 
-from lyricviz.melt import Melter  # noqa: E402
-from lyricviz.resources import LEVELS, ResourceManager, limits_for  # noqa: E402
-from lyricviz.stream import FilterBackend, LiveStream, Reference, RemoteBackend, encode_jpeg  # noqa: E402
-from lyricviz.worker import build_worker_app  # noqa: E402
+from roomviz.melt import Melter  # noqa: E402
+from roomviz.resources import LEVELS, ResourceManager, limits_for  # noqa: E402
+from roomviz.stream import FilterBackend, LiveStream, Reference, RemoteBackend, encode_jpeg  # noqa: E402
+from roomviz.worker import build_worker_app  # noqa: E402
 
 
 def calm(**kw):
@@ -87,7 +87,7 @@ def test_advice_for_a_tight_8gb_mac():
 
 def test_sampler_reads_this_machine():
     pytest.importorskip("psutil")
-    from lyricviz.resources import Sampler
+    from roomviz.resources import Sampler
     m = Sampler().sample()
     assert m["mem_total_mb"] > 0 and m["cores"] >= 1 and 0 <= m["cpu"] <= 100
 
@@ -129,7 +129,7 @@ def test_worker_and_remote_backend_with_fallback():
         url = str(srv.make_url("")).rstrip("/")
         try:
             rb = RemoteBackend(url, token="s3cret", fallback=Fallback(), retry_after=0.5)
-            assert (await rb.warm())["app"] == "lyricviz-worker"
+            assert (await rb.warm())["app"] == "roomviz-worker"
             out = await rb.img2img(frame_jpeg(), "a lantern", 0.6, 3, walk=0.2)
             assert out[:2] == b"\xff\xd8" and rb.stats["remote"] == 1 and "remote" in rb.name
             await rb.set_size(448, 256)

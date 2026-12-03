@@ -23,7 +23,7 @@ import numpy as np
 from .imagery import NEGATIVE
 from .melt import Melter, cv2
 
-log = logging.getLogger("lyricviz")
+log = logging.getLogger("roomviz")
 
 
 def encode_jpeg(img: np.ndarray, quality=85) -> bytes:
@@ -231,7 +231,7 @@ class A1111Img2Img:
 
 
 class RemoteBackend:
-    """Pictures from an AI worker on another machine (python -m lyricviz.worker), falling back to a local
+    """Pictures from an AI worker on another machine (python -m roomviz.worker), falling back to a local
     backend while the worker can't be reached. Also used for a local worker in its own low-priority process."""
     ai = True
     default_strength = 0.8

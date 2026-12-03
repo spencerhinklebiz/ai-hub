@@ -126,6 +126,8 @@ class Manager:
             cmd = " ".join(info["cmdline"])
             if "lyricviz" in cmd:
                 return "Lyric Visualizer", None
+            if "roomviz" in cmd:
+                return "Room Visuals", None
             if "showmac" in cmd:
                 return "Show Mac", None
         return app or name, folder

@@ -9,7 +9,7 @@ whichever engine suits the machine:
   torch     PyTorch: Apple GPU ("mps"), NVIDIA ("cuda", e.g. a rented cloud GPU) or CPU.
 
     pip install -r bridge/requirements-live.txt      (+ requirements-apple.txt on an M1/M2/M3 Mac)
-    python -m lyricviz                                # picks the engine; downloads the model once
+    python -m roomviz                                # picks the engine; downloads the model once
 
 Image-to-image in one network pass: the reference picture is encoded, noised to a level set by
 `strength` (0 = keep the reference, 1 = ignore it), denoised once with the room's prompt, decoded.
@@ -32,7 +32,7 @@ from pathlib import Path
 
 import numpy as np
 
-log = logging.getLogger("lyricviz")
+log = logging.getLogger("roomviz")
 
 MODELS = {
     "sdxs": "rupeshs/sdxs-512-0.9-openvino",  # OpenVINO, ~3 GB, fastest; made for one step
@@ -47,7 +47,7 @@ SIZES = [(576, 320), (448, 256), (384, 192)]
 
 
 def models_root() -> Path:
-    return Path(os.environ.get("LYRICVIZ_MODELS", Path.home() / ".lyricviz" / "models"))
+    return Path(os.environ.get("ROOMVIZ_MODELS", Path.home() / ".roomviz" / "models"))
 
 
 def model_dir(name: str) -> Path:
@@ -556,9 +556,9 @@ class LocalBackend:
 
 
 def main(argv=None):
-    """python -m lyricviz.localgen bench|convert: try the engines on this machine before a show."""
+    """python -m roomviz.localgen bench|convert: try the engines on this machine before a show."""
     import argparse
-    ap = argparse.ArgumentParser(prog="lyricviz.localgen")
+    ap = argparse.ArgumentParser(prog="roomviz.localgen")
     ap.add_argument("what", choices=["bench", "convert"], help="bench: pictures/s per size; convert: build the Core ML models now")
     ap.add_argument("--engine", default="auto", help="auto, openvino, coreml, torch")
     ap.add_argument("--compute", default="ne", help="Core ML: ne, gpu, all")

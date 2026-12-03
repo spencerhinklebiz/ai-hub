@@ -2,15 +2,27 @@
 
 Song lyrics as live visuals. It follows the song and shows the words big: sometimes one word filling the screen, sometimes a 4–5 word phrase, in the font you pick, or in a mix of fonts.
 
-It runs three ways, and you can use all three at once:
+## Quick start: one computer, nothing else
+
+On the Mac (or PC) that runs Resolume:
+
+1. Double-click **`Start Lyric Visualizer.command`** (Mac) or **`Start Lyric Visualizer.bat`** (Windows). The
+   first run installs what it needs (a minute or two; needs Python 3 from python.org).
+2. The control page opens in your browser on this computer. Find the song, press **▶** when it starts.
+3. In Resolume: **Sources → NDI → Lyric Visualizer**. The words come in with a transparent background.
+
+That's all. Everything below is optional.
+
+## Other ways to run it
 
 | | What you need | How the lyrics get to Resolume |
 |---|---|---|
+| **Computer only** (above) | The bridge on the Resolume computer; control it in a browser on the same computer | **NDI source with a transparent background** (1080p or 4K) |
+| **Computer + phone** | The same, plus a phone as the controller | Same NDI source. The phone does the listening, timing and lyric lookups, which takes that work off the computer, and lets you run it from anywhere in the room |
 | **Phone only** | The app on your phone | The free **NDI HX Capture** app broadcasts the phone screen as an NDI source |
-| **Phone + bridge** | The app on your phone, the bridge on the Resolume computer | The bridge publishes an **NDI source with a transparent background** (1080p or 4K) |
 | **Resolume plugin** | The bridge, plus the plugin in Resolume | A **Lyric Visualizer** source in Resolume's Sources panel, drawn by Resolume itself; its Font, Size and Next/Back buttons can be mapped like any other parameter |
 
-The phone (or any browser) is the brain: it loads the lyrics, keeps time and decides what goes on screen. The bridge and the plugin draw what it sends.
+The control page (in a browser on the computer or a phone) is the brain: it loads the lyrics, keeps time and decides what goes on screen. The bridge and the plugin draw what it sends.
 
 ---
 
@@ -61,14 +73,16 @@ Also: UPPERCASE / as written / lowercase · words appear as they're sung, all at
 2. Install **NDI HX Capture** (iOS or Android), start a screen broadcast, then go back to the app and tap **Lyrics only** (tap the screen to bring the controls back).
 3. In Resolume the phone shows up under **Sources → NDI**. Keep the background black and set the clip's blend mode to **Add** or **Screen** so only the words show.
 
-## 4. Phone + bridge → NDI with transparency
+## 4. Bridge → NDI with transparency (computer only, or with a phone)
 
 On the Resolume computer (Mac or Windows, Python 3.10+):
 
-- **Mac**: double-click `Start Lyric Bridge.command`. **Windows**: double-click `Start Lyric Bridge.bat`. The first run installs what it needs.
-- Or from a terminal: `cd bridge && pip install -r requirements.txt && python -m lyricviz`
+- **Mac**: double-click `Start Lyric Visualizer.command`. **Windows**: double-click `Start Lyric Visualizer.bat`. The first run installs what it needs, then the control page opens on this computer (`http://localhost:8770`).
+- Or from a terminal: `cd bridge && pip install -r requirements.txt && python -m lyricviz`, then open `http://localhost:8770`.
 
-It prints two addresses. On the phone (same Wi-Fi), open the **https://…:8771** address and accept the certificate warning once: browsers only allow the microphone on HTTPS, and the bridge makes its own certificate. The app connects to the bridge by itself (Output tab → *Bridge: connected*).
+The control page on the computer connects to the bridge by itself (Output tab → *Bridge: connected*). Listen & follow, Name that song and pulse work there too, using the computer's microphone.
+
+**To use a phone as the controller instead** (or as well): on the phone (same Wi-Fi), open the **https://…:8771** address the bridge prints and accept the certificate warning once (browsers only allow the microphone on HTTPS, and the bridge makes its own certificate). The phone then does the listening and timing, which keeps that load off the show computer.
 
 In Resolume, **Sources → NDI → Lyric Visualizer** gives the lyrics with a transparent background. No keying needed.
 
@@ -120,89 +134,6 @@ In Resolume: Preferences → OSC → Output to the bridge computer's IP, port 74
 
 The bridge sends the lyrics to plugins on UDP 7400 (`/lyric/card`, `/lyric/word`, `/lyric/clear`, `/lyric/style`, `/lyric/level`). The message formats are listed at the top of `bridge/lyricviz/osc.py`.
 
-## 7. Sandbox (experimental): a room's conversations become live AI images
-
-Phones placed around a room listen to the conversations near them. The bridge picks out the imagery
-in what people say, balances the conversations, and turns it into AI images 1-5 times a second that
-melt smoothly into each other at 30 fps. They go out over NDI (under any lyrics) and to any browser.
-
-**Free, on the computer you have.** The AI runs on the processor, with no graphics card and no cloud
-bill: a one-step image model (SDXS) through Intel's OpenVINO, with a tiny fast decoder (TAESD). On a 4-core
-laptop processor it makes about 3-5 keyframes a second at 576x320. An older dual-core MacBook manages
-about one a second, which the melt keeps smooth.
-
-```
-pip install -r bridge/requirements-live.txt          # once
-python -m lyricviz                                    # downloads the model (~3 GB) the first time you go live
-```
-
-Then open `https://<computer>:8771/sandbox/`:
-- **Director** (that page): Start live AI; keyframes a second; reference strength; liquid wobble; how the
-  room is balanced (blend everyone, rotate a spotlight, or favour what's shared); fairness; style; Claude
-  (optional, off by default); words on screen; freeze; forget.
-- **Listening phones**: `/sandbox/?listen&name=Kitchen`, one near each conversation (or type what you hear).
-- **Output screen**: `/sandbox/?output`, or the NDI source in Resolume, or `/api/imagine/live.mjpg` in anything that shows a web image.
-- **Camera reference**: `/sandbox/?camera` on a phone sends its camera as the reference picture.
-
-**Reference** (`--reference`): `feedback` (default: each picture grows out of the last, a slow dream),
-`camera:0` (a webcam on the bridge computer), a path to an image or video (videos loop), or `push`
-(phone camera only). The reference sets the layout: low strength keeps its shapes, 0.8 (the default)
-keeps the layout and repaints everything else, 1 ignores it. **Evolve** sets how fast the picture keeps
-changing on its own (default 0.25: a fresh composition about every four seconds, drifting the whole time;
-0 holds still until the room says something new).
-
-Other generators (`--live-backend`): `local` (the default when OpenVINO or Core ML is installed), `remote` (see below), `fal` (cloud,
-paid per image, needs `FAL_KEY`), `a1111` (an AUTOMATIC1111/Forge server on a GPU machine, `--a1111-url`),
-`filter` (an offline test that is clearly labelled as not AI). Useful options: `--local-model sd-turbo`
-(richer, about half the speed), `--local-device GPU` (Intel graphics), `--live-size`, `--melt-size`.
-
-**Apple Silicon Macs (M1 and later).** The AI runs on the Neural Engine, a part of the chip that sits
-idle during a show, so the CPU and GPU stay free for Resolume and Lightkey:
-
-```
-pip install -r bridge/requirements.txt -r bridge/requirements-apple.txt
-cd bridge
-python -m lyricviz.localgen convert        # once, about 5 minutes (close other apps on an 8 GB Mac)
-python -m lyricviz.localgen bench          # pictures a second at each size, on this Mac
-python -m lyricviz --engine coreml --ai-process --profile show
-```
-
-`--compute gpu` uses the graphics chip instead (try both with `bench --compute gpu`; the Neural Engine
-leaves the GPU to Resolume). On an Intel Mac, `requirements-live.txt` and OpenVINO as above.
-
-**Resource manager** (on whenever live AI is). Every two seconds it checks the CPU, free memory, macOS
-memory pressure, heat, how much Resolume and Lightkey are using, and whether the NDI output is keeping
-its frame rate. When the machine gets busy it steps the AI down, cheapest first: browser preview rate,
-then AI pictures a second, picture size, dissolve instead of melt, and finally fewer CPU cores. Pressure
-moves it down at once; it only gives back after 12 seconds of headroom, so it doesn't see-saw. It never
-raises anything above what the director set. The director page's **Resources** panel shows all of this,
-what it's holding back and why, and tips (for example "close browsers on an 8 GB Mac").
-`--profile show` (Resolume and Lightkey first), `balanced` (default), `max` (rehearsal or a machine only
-for AI), `off`. `--ai-process` runs the AI in its own low-priority process: the show apps always get the
-processor first, and if the AI ever crashes or runs out of memory, the NDI output and lyrics carry on.
-
-**AI on another machine** (a spare Mac, a gaming PC, or a rented cloud machine). On that machine:
-
-```
-cd bridge && LYRICVIZ_WORKER_TOKEN=<long random secret> python -m lyricviz.worker --https
-```
-
-It prints a certificate fingerprint. On the show Mac:
-
-```
-LYRICVIZ_WORKER_TOKEN=<same secret> python -m lyricviz --worker-url https://<machine>:8775 --worker-fingerprint <fingerprint>
-```
-
-Only a small reference picture and the prompt travel; the answer is one JPEG. If the worker stops
-answering, the show Mac falls back to its own AI within a few seconds and switches back when the worker
-returns (`--no-fallback` to turn that off). For a cloud machine, `bridge/deploy/worker-setup.sh` sets
-it up; a compute-optimised Intel Xeon with 8+ cores (AWS c7i, Google C3) runs about twice this laptop's
-speed, an NVIDIA GPU machine (`--engine torch`) much more. Allow port 8775 from your venue's address only,
-and keep the token secret (it's never put on the command line of the process).
-
-Privacy: what the phones hear stays in the bridge's memory for five minutes and is never written to disk.
-Claude is off until the director turns it on; then the last minute of each conversation goes to the Anthropic API.
-
 ## Hosting the app
 
 The app is the static `web/` folder. Phones need it on **HTTPS** for the microphone (Listen & follow, Name that song, pulse). Either:
@@ -217,11 +148,7 @@ web/              the app (no build step): index.html, js/, css/, fonts/ (OFL)
   js/layout.js    fitting words to the frame        js/player.js   clock, stepping, follow-by-listening
   js/renderer.js  canvas drawing                    js/live.js     live words mode
   js/sources.js   LRCLIB, AudD, saved songs         js/link.js     bridge connection
-web/sandbox/      the room-to-images sandbox page (director, listener, camera, output)
 bridge/           Python: HTTPS server, WebSocket hub, Skia renderer, NDI sender, OSC
-  imagery.py      conversations -> balanced imagery     imagine.py  the director loop, Claude (optional)
-  stream.py       live keyframes, references, backends  localgen.py free local AI (OpenVINO)
-  melt.py         optical-flow melt between keyframes
 resolume-plugin/  C++ FFGL source plugin (stb_truetype text, OSC listener)
 shared/           layout test cases all three renderers are checked against
 ```

@@ -1,0 +1,4 @@
+aiohttp>=3.9         # director page, listening phones, live picture
+skia-python>=87.5    # draws the NDI output
+numpy>=1.24
+cyndilib>=0.1.4      # NDI output (needs the free NDI runtime on Windows; bundled on macOS builds)

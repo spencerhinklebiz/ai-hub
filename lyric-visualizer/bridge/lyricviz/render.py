@@ -81,28 +81,6 @@ class Scene:
         self.surface = skia.Surface(skia.ImageInfo.MakeN32Premul(width, height))
         self.changed_at = time.monotonic()
         self._render_lock = threading.Lock()  # NDI thread and the preview endpoint share one surface
-        self.backdrop = None  # sandbox: generated image under the words, cross-faded
-        self.prev_backdrop = None
-        self.backdrop_at = 0.0
-        self.fade = 1.5
-        self.melter = None  # live mode: AI keyframes melted at the output frame rate (lyricviz.melt.Melter)
-        self.live = False
-
-    def set_backdrop(self, data: bytes | None):
-        img = skia.Image.MakeFromEncoded(skia.Data.MakeWithCopy(data)) if data else None
-        with self.lock:
-            self.prev_backdrop = self.backdrop
-            self.backdrop = img
-            self.backdrop_at = time.monotonic()
-            self.changed_at = self.backdrop_at
-
-    def _draw_cover(self, c, img, alpha):
-        if img is None or alpha <= 0:
-            return
-        s = max(self.w / img.width(), self.h / img.height())
-        w, h = img.width() * s, img.height() * s
-        p = skia.Paint(AntiAlias=True, Alphaf=min(1.0, alpha))
-        c.drawImageRect(img, skia.Rect.MakeXYWH((self.w - w) / 2, (self.h - h) / 2, w, h), skia.SamplingOptions(skia.FilterMode.kLinear), p)
 
     # ---- updates (from the hub)
     def set_style(self, s: dict):
@@ -149,11 +127,7 @@ class Scene:
         return tf
 
     def animating(self, now: float) -> bool:
-        """True while something on screen is still moving (entrance, word fade-in, pulse, backdrop cross-fade)."""
-        if self.live and self.melter is not None and self.melter.ready:
-            return True
-        if self.backdrop is not None and now - self.backdrop_at < self.fade + 0.1:
-            return True
+        """True while something on screen is still moving (entrance, word fade-in, pulse)."""
         if self.card and now - self.changed_at < 0.5:
             return True
         return self.card is not None and float(self.style.get("pulse", 0)) > 0 and (self.level > 0.01 or self.lvl > 0.01)
@@ -171,8 +145,6 @@ class Scene:
             cur = self.word
             wt = dict(self.word_times)
             shown = self.shown_at
-            bd, prev, bd_at = self.backdrop, self.prev_backdrop, self.backdrop_at
-            melter = self.melter if self.live else None
         c = self.surface.getCanvas()
         bg = st.get("bg", "transparent")
         if bg == "black":
@@ -183,14 +155,6 @@ class Scene:
             c.clear(skia.Color(*parse_color(bg, (0, 0, 0))))
         else:
             c.clear(skia.ColorTRANSPARENT)
-        live = melter.frame(now) if melter is not None and melter.ready else None
-        if live is not None:
-            self._draw_cover(c, skia.Image.fromarray(live, colorType=skia.kBGRA_8888_ColorType, alphaType=skia.kOpaque_AlphaType), 1.0)
-        elif bd is not None or prev is not None:
-            k = min(1.0, (now - bd_at) / self.fade)
-            if k < 1:
-                self._draw_cover(c, prev, 1.0)
-            self._draw_cover(c, bd, k if prev is not None else k)
         self.lvl += (self.level - self.lvl) * 0.35
         if card and card.get("words"):
             margin = float(st.get("margin", 0.07))

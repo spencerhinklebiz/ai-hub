@@ -1,7 +1,7 @@
 """AI worker: makes the live pictures on another machine (or in a separate low-priority process).
 
-    python -m lyricviz.worker --token SECRET                       # on the other Mac / cloud machine
-    python -m lyricviz --live-backend remote --worker-url https://HOST:8775 --worker-token SECRET \\
+    python -m roomviz.worker --token SECRET                       # on the other Mac / cloud machine
+    python -m roomviz --live-backend remote --worker-url https://HOST:8775 --worker-token SECRET \\
         --worker-fingerprint AB:CD:...                              # on the show Mac
 
 The show Mac sends a small reference picture and the prompt; the worker answers with the AI picture.
@@ -30,7 +30,7 @@ from aiohttp import web
 
 from . import __version__
 
-log = logging.getLogger("lyricviz")
+log = logging.getLogger("roomviz")
 
 
 def build_worker_app(backend, token: str = "") -> web.Application:
@@ -49,7 +49,7 @@ def build_worker_app(backend, token: str = "") -> web.Application:
 
     async def health(request):
         sd = getattr(backend, "sd", None)
-        return web.json_response({"app": "lyricviz-worker", "version": __version__, "backend": backend.name,
+        return web.json_response({"app": "roomviz-worker", "version": __version__, "backend": backend.name,
                                   "ready": sd is not None, "size": list(backend.size) if hasattr(backend, "size") else None,
                                   **stats})
 
@@ -92,10 +92,10 @@ def cert_fingerprint(crt: Path) -> str:
 def main(argv=None):
     from .localgen import LocalBackend
     from .resources import lower_priority
-    ap = argparse.ArgumentParser(prog="lyricviz.worker", description="AI picture worker for the Lyric Visualizer sandbox")
+    ap = argparse.ArgumentParser(prog="roomviz.worker", description="AI picture worker for Room Visuals")
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=8775)
-    ap.add_argument("--token", default=os.environ.get("LYRICVIZ_WORKER_TOKEN", ""), help="required unless --host is 127.0.0.1")
+    ap.add_argument("--token", default=os.environ.get("ROOMVIZ_WORKER_TOKEN", ""), help="required unless --host is 127.0.0.1")
     ap.add_argument("--https", action="store_true", help="serve HTTPS with a self-signed certificate (prints its fingerprint)")
     ap.add_argument("--engine", default="auto", help="auto, openvino, coreml, torch")
     ap.add_argument("--model", default="sdxs")
@@ -107,7 +107,7 @@ def main(argv=None):
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
     if args.host not in ("127.0.0.1", "localhost") and not args.token:
-        ap.error("set --token (or LYRICVIZ_WORKER_TOKEN) when listening beyond this machine")
+        ap.error("set --token (or ROOMVIZ_WORKER_TOKEN) when listening beyond this machine")
     if args.nice:
         lower_priority(args.nice)
     w, h = (int(x) for x in args.size.lower().split("x"))
@@ -115,7 +115,7 @@ def main(argv=None):
     ssl_ctx = None
     if args.https:
         from .server import make_cert
-        folder = Path.home() / ".lyricviz" / "worker"
+        folder = Path.home() / ".roomviz" / "worker"
         ssl_ctx = make_cert(folder)
         if ssl_ctx:
             print(f"Worker certificate fingerprint (give this to the bridge as --worker-fingerprint):\n  {cert_fingerprint(folder / 'bridge.crt')}")

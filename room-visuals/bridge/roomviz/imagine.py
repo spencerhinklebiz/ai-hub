@@ -25,7 +25,7 @@ from collections import OrderedDict
 
 from .imagery import NEGATIVE, STYLES, Room, build_prompt, palette_hex
 
-log = logging.getLogger("lyricviz")
+log = logging.getLogger("roomviz")
 
 DEFAULT_MODEL = "claude-opus-5-5"
 SETTINGS_DEFAULT = {
@@ -258,7 +258,7 @@ class Imaginer:
         self.claude = extrapolator or ClaudeExtrapolator()
         self.broadcast = broadcast or (lambda msg, to: asyncio.sleep(0))  # async (msg, "controls"|"outputs"|"all")
         self.scene = scene
-        self.show_card = show_card  # async (card|None): words over the images, through the normal lyric pipeline
+        self.show_card = show_card  # async (card|None): words over the images, drawn by the NDI renderer
         self.images: OrderedDict[int, tuple[bytes, str]] = OrderedDict()
         self.keep = keep
         self.next_id = 1

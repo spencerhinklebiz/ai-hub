@@ -17,7 +17,6 @@ class NDIOutput:
         self.thread = None
         self.error = ""
         self.frames = 0
-        self.late = 0  # frames sent more than half a frame late (the resource manager watches this)
         self.sender = None
 
     def start(self) -> bool:
@@ -63,8 +62,6 @@ class NDIOutput:
             if delay > 0:
                 time.sleep(delay)
             else:
-                if delay < -period * 0.5:
-                    self.late += 1
                 next_t = time.monotonic()
 
     def stop(self):
