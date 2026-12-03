@@ -31,6 +31,15 @@
     <button id="btnHide" class="ghost" aria-label="Hide controls">✕</button>
   </header>
 
+  <div id="hearBox" class="hear" hidden>
+    <button id="btnHear" class="hearbtn">🎤 Listen &amp; show the words</button>
+    <div class="hearinfo">
+      <div class="row"><label>Input <select id="hearInput"><option value="">System input (microphone)</option></select></label>
+        <span class="meter"><i id="hearLevel"></i></span></div>
+      <div id="hearState" class="muted">This computer listens to the music and writes down the words as they're sung. No lyrics needed.</div>
+      <div id="hearText" class="heard"></div>
+    </div>
+  </div>
   <div class="transport">
     <button id="btnPrev" aria-label="Back">⏮</button>
     <button id="btnPlay" class="primary" aria-label="Play">▶</button>

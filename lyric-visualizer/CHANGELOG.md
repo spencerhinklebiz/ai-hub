@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.0 — 2026-12-03
+It writes down the words as they're sung.
+- **Listen & show the words**: the bridge listens to the music (microphone or a line in) and transcribes the singing in real time on this computer, with a speech model that runs offline (Whisper: on the Apple Silicon graphics chip with mlx-whisper, or the CPU with faster-whisper). Works on any song, including songs it has never heard; no lyric lookup and nothing prepared beforehand. Words reach NDI, the plugin and the page about 1–2 seconds after they're sung, laid out with the same rules and fonts as before.
+- On by default: **Start Lyric Visualizer** starts listening straight away. The control page has the on/off button, the input picker, a level meter and what it's hearing.
+- Guards against the speech model inventing text over music (quiet audio is skipped, repeated loops and stock phrases like "thanks for watching" are dropped).
+- Bridge options: `--listen`, `--input`, `--list-inputs`, `--model`, `--engine`, `--step`, `--language`, `--listen-file`, `--no-listen`.
+- Lyric lookup, paste and the setlist are still there for when you'd rather play known lyrics.
+
 ## 0.5.0 — 2026-12-03
 Lyrics only, and it runs on one computer.
 - **One computer, no phone needed**: double-click **Start Lyric Visualizer** and the control page opens in the browser on the Resolume computer, with NDI out to Resolume. A phone is now an optional controller that takes the listening and timing work off the computer.

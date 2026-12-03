@@ -1,17 +1,37 @@
 # Lyric Visualizer
 
-Song lyrics as live visuals. It follows the song and shows the words big: sometimes one word filling the screen, sometimes a 4–5 word phrase, in the font you pick, or in a mix of fonts.
+Song lyrics as live visuals, written down as they're sung. It **listens to the music and transcribes the singing in
+real time, on this computer**: any song, including one it has never heard, with no lyrics database, no internet
+and nothing prepared beforehand. The words go up big: sometimes one word filling the screen, sometimes a 4–5 word
+phrase, in the font you pick, or in a mix of fonts.
 
 ## Quick start: one computer, nothing else
 
 On the Mac (or PC) that runs Resolume:
 
-1. Double-click **`Start Lyric Visualizer.command`** (Mac) or **`Start Lyric Visualizer.bat`** (Windows). The
-   first run installs what it needs (a minute or two; needs Python 3 from python.org).
-2. The control page opens in your browser on this computer. Find the song, press **▶** when it starts.
-3. In Resolume: **Sources → NDI → Lyric Visualizer**. The words come in with a transparent background.
+1. Double-click **`Start Lyric Visualizer.command`** (Mac) or **`Start Lyric Visualizer.bat`** (Windows). The first
+   run installs what it needs and downloads the speech model (a few minutes, needs Python 3 from python.org and
+   internet once). If the Mac asks whether Terminal may use the microphone, click **Allow**.
+2. The control page opens in your browser. It's already listening: **🎤 Listen & show the words** is on. Pick the
+   **Input**: the microphone, or better, a line from the mixer (an audio interface input) so it hears the
+   music cleanly.
+3. In Resolume: **Sources → NDI → Lyric Visualizer**. The sung words come in with a transparent background.
 
-That's all. Everything below is optional.
+That's all. It keeps working with the browser closed or hidden behind Resolume.
+
+**What to expect.** Each word appears about 1–2 seconds after it's sung. It writes down what it hears, so
+clear lead vocals come out well, while mumbled, shouted, heavily effected or buried vocals come out partly wrong
+(roughly 1 word in 3 to 1 in 2 on a busy mix with a microphone). A line feed from the mixer is clearer than a
+microphone in the room. Clean mode (Look tab) works on what it hears too.
+
+**Speed and accuracy settings** (start the bridge from a terminal to change them):
+`--model tiny|base|small|medium|turbo` (bigger: more accurate, slower; default *small* on Apple Silicon
+Macs, which use the graphics chip, *base* elsewhere), `--step 0.5` (seconds between passes: lower is quicker if
+the computer keeps up), `--input "USB Audio"` (`--list-inputs` lists them), `--language es`.
+Test it without a microphone: `--listen-file song.mp3` plays a file into it in real time.
+
+The status line under the button shows how long each pass takes; if it says the computer is struggling to keep
+up, use a smaller model.
 
 ## Other ways to run it
 

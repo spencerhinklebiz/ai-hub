@@ -1,9 +1,16 @@
 #!/bin/bash
-# Double-click on a Mac: starts the Lyric Visualizer and opens its control page (first run installs what it needs).
+# Double-click on a Mac: starts the Lyric Visualizer listening to the music, and opens its control page.
+# The first run installs what it needs and downloads the speech model (a few minutes, needs internet once).
 cd "$(dirname "$0")/bridge" || exit 1
 if [ ! -x .venv/bin/python ]; then
-  echo "First run: setting up (a minute or two)…"
-  python3 -m venv .venv && .venv/bin/pip install -q --upgrade pip && .venv/bin/pip install -q -r requirements.txt || { echo "Setup failed. Is Python 3 installed? (python.org)"; read -r; exit 1; }
+  echo "First run: setting up (a few minutes)…"
+  python3 -m venv .venv || { echo "Setup failed. Is Python 3 installed? (python.org)"; read -r; exit 1; }
 fi
-(sleep 3; open "http://localhost:8770") &
-exec .venv/bin/python -m lyricviz "$@"
+if [ ! -f .venv/.installed ] || [ requirements.txt -nt .venv/.installed ]; then
+  echo "Installing what the Lyric Visualizer needs…"
+  .venv/bin/pip install -q --upgrade pip && .venv/bin/pip install -q -r requirements.txt && touch .venv/.installed \
+    || { echo "Setup failed. Check the internet connection and try again."; read -r; exit 1; }
+fi
+echo "If the Mac asks to let Terminal use the microphone, click Allow (that's how it hears the music)."
+(sleep 4; open "http://localhost:8770") &
+exec .venv/bin/python -m lyricviz --listen "$@"

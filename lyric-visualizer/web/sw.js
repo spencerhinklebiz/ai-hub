@@ -1,5 +1,5 @@
 // Offline cache: the app, its fonts, and the last lyrics searches work without a connection.
-const VERSION = 'lv-0.5.0';
+const VERSION = 'lv-0.6.0';
 const CORE = ['./', 'index.html', 'css/app.css', 'manifest.webmanifest', 'icons/icon-192.png',
   'js/app.js', 'js/analyze.js', 'js/layout.js', 'js/link.js', 'js/live.js', 'js/lyrics.js', 'js/player.js', 'js/renderer.js', 'js/sources.js', 'js/clean.js', 'js/motion.js', 'js/setlist.js',
   ...['Anton', 'BebasNeue', 'ArchivoBlack', 'Bungee', 'RubikMonoOne', 'Monoton', 'Oswald', 'Inter', 'PlayfairDisplay', 'AbrilFatface',

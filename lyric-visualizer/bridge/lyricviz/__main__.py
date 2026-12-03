@@ -48,8 +48,19 @@ async def run(args):
             log.warning("%s", ndi.error)
             log.warning("Install the NDI runtime (ndi.video/tools) or run with --no-ndi")
 
+    ears = None
+    if not args.no_listen:
+        try:
+            import faster_whisper  # noqa: F401  (needed on every computer; mlx-whisper is optional on Apple Silicon)
+            from .ears import Ears
+            ears = Ears(hub, engine=args.engine, model=args.model, device=args.input, file=args.listen_file,
+                        step=args.step, language=args.language)
+            await ears.begin(listen=args.listen or bool(args.listen_file))
+        except ImportError as e:
+            log.warning("Listening is off: speech recognition isn't installed (%s). Run: pip install -r requirements.txt", e)
+
     def status():
-        return {"ndi": bool(ndi and ndi.running), "ndi_error": ndi.error if ndi else "off",
+        return {"listening": bool(ears and ears.listener), **({"hearing": ears.state} if ears else {}),"ndi": bool(ndi and ndi.running), "ndi_error": ndi.error if ndi else "off",
                 "controls": len(hub.controls), "outputs": len(hub.outputs),
                 "plugins": [f"{h}:{p}" for h, p in (osc.targets if osc else {})]}
 
@@ -70,10 +81,16 @@ async def run(args):
     if osc:
         await start_osc_in(hub, port=args.osc_in)
         print(f"  OSC: lyrics to plugin on UDP {', '.join(f'{h}:{p}' for h, p in osc.targets)}; commands in on UDP {args.osc_in}")
-    print(f"  Fonts folder (shared with the Resolume plugin): {font_dir}\n")
+    print(f"  Fonts folder (shared with the Resolume plugin): {font_dir}")
+    if ears:
+        src = args.listen_file or args.input or "the default input (microphone)"
+        print(f"  Listening for lyrics: {'ON' if ears.state['on'] else 'off (turn on in the control page)'} · input: {src}")
+    print()
     try:
         await asyncio.Event().wait()
     finally:
+        if ears:
+            await ears.close()
         if ndi:
             ndi.stop()
         await runner.cleanup()
@@ -95,11 +112,30 @@ def main(argv=None):
     ap.add_argument("--osc-in", type=int, default=7401, help="UDP port for commands from Resolume / the plugin")
     ap.add_argument("--no-osc", action="store_true")
     ap.add_argument("--fonts-dir", help="shared fonts folder (default ~/Documents/Lyric Visualizer/Fonts)")
+    g = ap.add_argument_group("listening (hear the song and put the sung words up live)")
+    g.add_argument("--listen", action="store_true", help="start listening straight away")
+    g.add_argument("--no-listen", action="store_true", help="don't load speech recognition at all")
+    g.add_argument("--input", help="audio input: name (or part of it) or number; default: the system input. See --list-inputs")
+    g.add_argument("--list-inputs", action="store_true", help="list audio inputs and exit")
+    g.add_argument("--model", default="auto", choices=["auto", "tiny", "base", "small", "medium", "turbo"],
+                   help="speech model: bigger is more accurate but slower (auto: small on Apple Silicon, base elsewhere)")
+    g.add_argument("--engine", default="auto", choices=["auto", "faster", "mlx"],
+                   help="auto: Apple GPU (mlx-whisper) on Apple Silicon if installed, else CPU (faster-whisper)")
+    g.add_argument("--step", type=float, help="seconds between passes (auto: 0.6 on Apple GPU, 1.0 on CPU)")
+    g.add_argument("--language", default="en", help="language sung, e.g. en, es, de (default en)")
+    g.add_argument("--listen-file", help="test: play an audio file into the listener in real time instead of a microphone")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args(argv)
+    if args.list_inputs:
+        from .hear import list_inputs
+        for d in list_inputs():
+            print(f"{d['index']:3d}  {d['name']}  ({d['channels']} ch)")
+        return
     if not args.plugin:
         args.plugin = ["127.0.0.1:7400"]
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
+    for noisy in ("httpx", "huggingface_hub", "faster_whisper"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
     try:
         asyncio.run(run(args))
     except KeyboardInterrupt:

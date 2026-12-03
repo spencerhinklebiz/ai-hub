@@ -28,6 +28,15 @@ def clean_card(card: dict) -> dict | None:
     return out
 
 
+def list_inputs_safe() -> list[dict]:
+    try:
+        from .hear import list_inputs
+        return list_inputs()
+    except Exception as e:  # sounddevice / PortAudio missing
+        log.warning("can't list audio inputs: %s", e)
+        return []
+
+
 class Hub:
     def __init__(self, scene=None, osc=None, fontbook=None, font_dir=None):
         self.scene = scene
@@ -38,10 +47,13 @@ class Hub:
         self.outputs: set = set()
         self.state: dict = {"style": None, "card": None, "word": None}
         self.fonts: dict = {}  # name -> message (custom fonts, replayed to new outputs)
+        self.ears = None  # set when the bridge can listen for lyrics itself (ears.py)
 
     # ---------------------------------------------------- websocket clients
     async def join(self, ws, role: str):
         (self.outputs if role == "output" else self.controls).add(ws)
+        if role != "output" and self.ears:
+            await self._send(ws, dict(self.ears.state))
         if role == "output":
             for m in list(self.fonts.values()) + [self.state[k] for k in ("style", "card", "word") if self.state[k]]:
                 await self._send(ws, m)
@@ -60,8 +72,17 @@ class Hub:
         await asyncio.gather(*(self._send(ws, msg) for ws in list(targets)))
 
     # ---------------------------------------------------- from the control app
-    async def from_control(self, msg: dict):
+    async def from_control(self, msg: dict, echo: bool = False):
+        """echo: the message came from the bridge itself (heard words), so the control pages get it too."""
         t = msg.get("type")
+        if t == "listen":
+            if self.ears:
+                self.ears.configure(msg)
+                await self.ears.set_on(bool(msg.get("on")), msg.get("device"))
+            return
+        if t == "inputs":
+            await self.broadcast({"type": "inputs", "inputs": list_inputs_safe()}, self.controls)
+            return
         if t == "card":
             card = clean_card(msg.get("card"))
             if not card:
@@ -105,7 +126,7 @@ class Hub:
             self.add_font(msg)
         else:
             return
-        await self.broadcast(msg, self.outputs)
+        await self.broadcast(msg, self.outputs | self.controls if echo else self.outputs)
 
     def add_font(self, msg):
         name = str(msg.get("name", ""))[:80].strip()

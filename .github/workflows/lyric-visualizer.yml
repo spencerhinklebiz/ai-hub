@@ -21,7 +21,7 @@ jobs:
         run: cd web && node --test tests/*.test.js
       - name: Bridge tests
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq libegl1 libgl1 >/dev/null
+          sudo apt-get update -qq && sudo apt-get install -y -qq libegl1 libgl1 libportaudio2 >/dev/null
           pip install -q -r bridge/requirements.txt pytest
           cd bridge && python -m pytest -q tests
 

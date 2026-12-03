@@ -64,7 +64,13 @@ const bridge = new BridgeLink({
   role: OUTPUT_ONLY ? 'output' : 'control',
   onStatus: (s, d) => { if ($('bridgeState')) $('bridgeState').textContent = { on: 'connected', connecting: 'connecting…', off: 'not connected', error: `error ${d}` }[s] || s; },
   onCommand: (m) => command(m),
-  onMessage: (m) => { if (OUTPUT_ONLY) outputMessage(m); else if (m.type === 'font' && m.data) addFontData(m.name, unb64(m.data)); },
+  onMessage: (m) => {
+    if (OUTPUT_ONLY) outputMessage(m);
+    else if (m.type === 'font' && m.data) addFontData(m.name, unb64(m.data));
+    else if (m.type === 'hearing') hearingStatus(m);
+    else if (m.type === 'inputs') hearingInputs(m.inputs || []);
+    else if (hearOn && ['card', 'word', 'clear'].includes(m.type)) outputMessage(m); // heard words: preview them here
+  },
 });
 
 let hidden = false;
@@ -123,7 +129,7 @@ function outputMessage(m) {
 }
 
 // ------------------------------------------------------------------ playback
-const player = new Player({ onCard: (c) => { if (!S_live) showCard(c); }, onWord: (i) => { if (!S_live) showWord(i); } });
+const player = new Player({ onCard: (c) => { if (!S_live && !hearOn) showCard(c); }, onWord: (i) => { if (!S_live && !hearOn) showWord(i); } });
 player.mode = S.mode;
 player.maxWords = S.maxWords;
 player.clean = S.clean;
@@ -177,6 +183,7 @@ function updatePlay() { $('btnPlay').textContent = player.clock.playing ? '⏸' 
 
 function setClean(mode) {
   S.clean = mode;
+  if (hearOn) sendListen();
   player.setClean(mode);
   syncControls();
   save();
@@ -233,6 +240,47 @@ function command(m) {
   else if (c === 'fontMode' && ['pack', 'single', 'shuffle'].includes(m.value)) { S.fontMode = m.value; syncControls(); pushStyle(); }
   else if (c === 'style' && STYLE_KEYS.includes(m.key)) { S[m.key] = typeof DEFAULT_STYLE[m.key] === 'number' ? Number(m.value) : m.value; syncControls(); pushStyle(); }
   updatePlay();
+}
+
+// ------------------------------------------------------------------ listening on this computer (the bridge transcribes)
+let hearOn = false;
+let hearInputsAsked = false;
+let hearHintSet = false;
+let hintBefore = '';
+function sendListen(on = hearOn) {
+  bridge.send({ type: 'listen', on, device: $('hearInput').value || null, mode: S.mode, maxWords: S.maxWords, clean: S.clean });
+}
+function hearingStatus(m) {
+  $('hearBox').hidden = false;
+  if (!hearInputsAsked) { hearInputsAsked = true; bridge.send({ type: 'inputs' }); }
+  const wasOn = hearOn;
+  hearOn = !!m.on;
+  if (hearOn && !wasOn) { if (player.clock.playing) { player.clock.pause(); updatePlay(); } if (S_live) { S_live = false; $('optLive').checked = false; refreshRecognition(); } }
+  if (hearOn !== wasOn || !hearHintSet) {
+    hearHintSet = true;
+    if (hearOn) { hintBefore = renderer.hint; renderer.hint = 'Listening… the words appear here as they’re sung'; }
+    else if (wasOn) renderer.hint = hintBefore;
+  }
+  $('btnHear').classList.toggle('on', hearOn);
+  $('btnHear').textContent = hearOn ? '⏹ Stop listening' : '🎤 Listen & show the words';
+  const say = {
+    off: 'This computer listens to the music and writes down the words as they\'re sung. No lyrics needed.',
+    loading: `Loading the speech model${m.model ? ` (${m.model})` : ''}… the first time it downloads it (a minute or two).`,
+    ready: 'Ready.', starting: 'Starting…',
+    listening: `Listening${m.device ? ` · ${m.device}` : ''}${m.busy ? ` · ${m.busy}s per pass` : ''}${m.behind > 0.2 ? ' · computer is struggling to keep up: try a smaller model' : ''}`,
+    quiet: `Listening${m.device ? ` · ${m.device}` : ''} · too quiet to hear anything`,
+    error: `Problem: ${m.error || 'unknown'}`,
+  };
+  $('hearState').textContent = say[m.state] || m.state;
+  $('hearLevel').style.width = `${Math.min(100, (m.level || 0) * 500)}%`;
+  const esc = (t) => String(t).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  $('hearText').innerHTML = esc(m.heard || '') + (m.pending ? ` <span class="pending">${esc(m.pending)}</span>` : '');
+}
+function hearingInputs(list) {
+  const sel = $('hearInput');
+  const cur = sel.value || S.hearInput || '';
+  sel.innerHTML = '<option value="">System input (microphone)</option>' + list.map((d) => `<option value="${d.name.replace(/"/g, '&quot;')}">${d.name.replace(/</g, '&lt;')}</option>`).join('');
+  sel.value = list.some((d) => d.name === cur) ? cur : '';
 }
 
 // ------------------------------------------------------------------ listening (auto-sync + live words)
@@ -442,12 +490,12 @@ function wire() {
     loadSong({ title: $('pasteTitle').value || p.meta.ti || 'Pasted lyrics', artist: p.meta.ar || '', synced: p.synced, lyrics: txt });
   };
 
-  document.querySelectorAll('#segMode button').forEach((b) => { b.onclick = () => { S.mode = b.dataset.v; live.mode = S.mode; player.setMode(S.mode, S.maxWords); syncControls(); save(); }; });
+  document.querySelectorAll('#segMode button').forEach((b) => { b.onclick = () => { S.mode = b.dataset.v; live.mode = S.mode; player.setMode(S.mode, S.maxWords); syncControls(); save(); if (hearOn) sendListen(); }; });
   document.querySelectorAll('#segFont button').forEach((b) => { b.onclick = () => { S.fontMode = b.dataset.v; syncControls(); pushStyle(); }; });
   const bindStyle = (id, k, num) => { $(id).oninput = (e) => { S[k] = num ? Number(e.target.value) : e.target.value; syncControls(); pushStyle(); }; };
   bindStyle('optCase', 'case'); bindStyle('optReveal', 'reveal'); bindStyle('optAnim', 'anim'); bindStyle('optBg', 'bg'); bindStyle('optMotion', 'motion');
   bindStyle('optColor', 'color'); bindStyle('optAccent', 'accent'); bindStyle('optSize', 'size', true); bindStyle('optGlow', 'glow', true); bindStyle('optPulse', 'pulse', true);
-  $('optMax').oninput = (e) => { S.maxWords = Number(e.target.value); live.maxWords = Math.min(S.maxWords, 5); player.setMode(S.mode, S.maxWords); syncControls(); save(); };
+  $('optMax').oninput = (e) => { S.maxWords = Number(e.target.value); live.maxWords = Math.min(S.maxWords, 5); player.setMode(S.mode, S.maxWords); syncControls(); save(); if (hearOn) sendListen(); };
   $('optLag').oninput = (e) => { S.lag = Number(e.target.value); syncControls(); save(); };
   $('optMic').onchange = (e) => { S.mic = e.target.checked; setMic(S.mic); save(); };
   $('optWake').onchange = (e) => { S.wake = e.target.checked; wake(); save(); };
@@ -465,6 +513,8 @@ function wire() {
     bridge.send({ type: 'font', name, file: f.name, data: b64(data) });
     syncControls(); pushStyle();
   };
+  $('btnHear').onclick = () => sendListen(!hearOn);
+  $('hearInput').onchange = (e) => { S.hearInput = e.target.value; save(); if (hearOn) sendListen(true); };
   $('btnBridge').onclick = () => { S.bridgeUrl = $('bridgeUrl').value.trim(); save(); bridge.connect(S.bridgeUrl); pushStyle(); };
   $('btnFull').onclick = () => { const d = document.documentElement; (d.requestFullscreen || d.webkitRequestFullscreen || (() => {})).call(d); };
   $('btnClean').onclick = () => { document.body.classList.add('clean'); };
