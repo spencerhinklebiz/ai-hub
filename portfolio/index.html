@@ -9,8 +9,8 @@
 <link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;900&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
 /* VOICE occasion: a show designer's portfolio of tools built with AI, confident and nocturnal
-   IDEA the page is a night stage: the Twin Wave rig lit amber and deep blue, each tool a cue on the night's run sheet
-   PICTURE full-width stage scene (two layers of spandex triangles, beams, haze), then a run-of-show timeline
+   IDEA the page is a night stage: the Twin Wave rig lit amber and deep blue, each tool a cue on the night
+   PICTURE full-width stage scene (two layers of spandex triangles, beams, haze)
    COLOUR night #0a0c1c ground in both themes, amber #ffb547 front light, deep blue #3d5bff back light, white beams
    TYPE Big Shoulders Display (stage-poster lettering) + Inter
    LAYOUT stage scene full-bleed with the title in its dark sky corner; timeline band; filter row; two-column tool cards; phone stacks */
@@ -39,15 +39,7 @@ nav a:hover{color:var(--amber)}
 .run{background:var(--bg2);border-block:1px solid var(--line)}
 .run h2,.tools h2{font-size:clamp(32px,4vw,48px)}
 .lede{color:var(--mute);max-width:62ch;margin:8px 0 0}
-.months{display:grid;grid-template-columns:repeat(10,minmax(120px,1fr));gap:0;margin-top:26px;border-top:2px solid var(--line)}
-.mo{padding:10px 8px 4px;border-left:1px solid var(--line);position:relative}
-.mo:first-child{border-left:0}
-.mo span{display:block;font-size:13px;color:var(--mute);margin-bottom:8px}
-.mo a{display:block;font-size:13px;line-height:1.3;color:var(--ink);text-decoration:none;padding:6px 8px;margin-bottom:6px;border-radius:6px;background:#1a1e3a;border-left:3px solid var(--c)}
-.mo a:hover{background:#24294d}
 .scroll{overflow-x:auto;padding-bottom:6px}
-.key{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:14px;font-size:14px;color:var(--mute)}
-.key i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px;background:var(--c)}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:22px 0 26px}
 .chips button{font:500 15px Inter,sans-serif;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:999px;padding:10px 18px;min-height:44px;cursor:pointer}
 .chips button:hover{border-color:var(--mute)}
@@ -72,7 +64,7 @@ nav a:hover{color:var(--amber)}
 footer{border-top:1px solid var(--line);color:var(--mute);font-size:14px}
 footer .wrap{display:flex;flex-wrap:wrap;gap:8px 28px;justify-content:space-between}
 @media(max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:600px){.months{grid-template-columns:minmax(0,1fr)}.mo{border-left:0;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:6px;align-items:baseline}.mo.e{display:none}.mo span{width:3em;margin:0}.mo a{margin:0}.hero{display:flex;flex-direction:column-reverse}.hero svg{height:300px}.hero .copy{position:static;padding:24px 16px 4px;max-width:none}.hero p{font-size:16px}nav a{font-size:14px}.card h3{font-size:28px}}
+@media(max-width:600px){.hero{display:flex;flex-direction:column-reverse}.hero svg{height:300px}.hero .copy{position:static;padding:24px 16px 4px;max-width:none}.hero p{font-size:16px}nav a{font-size:14px}.card h3{font-size:28px}}
 @keyframes sway{0%,100%{transform:rotate(-7deg)}50%{transform:rotate(7deg)}}
 .beam{transform-box:fill-box;animation:sway 9s ease-in-out infinite}
 .beam.b2{animation-delay:-4.5s}
@@ -80,7 +72,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:8px 28px;justify-content:space-betw
 </style>
 </head>
 <body>
-<nav><div class="wrap"><b>Spencer Hinkle</b><a href="#run">Run of show</a><a href="#tools">The tools</a><a href="#about">How they're made</a></div></nav>
+<nav><div class="wrap"><b>Spencer Hinkle</b><a href="#tools">The tools</a><a href="#about">Built for the problem</a></div></nav>
 
 <header class="hero">
   <svg id="stage" viewBox="0 0 1600 640" preserveAspectRatio="xMidYMax slice" role="img" aria-label="A night stage: two layers of white fabric triangles lit amber in front and deep blue behind, with two white beams fanning into haze"></svg>
@@ -90,15 +82,6 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:8px 28px;justify-content:space-betw
     <div class="figs" id="figs"></div>
   </div>
 </header>
-
-<section class="band run" id="run">
-  <div class="wrap">
-    <h2>Run of show, March to December</h2>
-    <p class="lede">The work picked up speed: three tools in the first half of the year, most of the rest since September. Tap a name to jump to it.</p>
-    <div class="scroll"><div class="months" id="months"></div></div>
-    <div class="key" id="key"></div>
-  </div>
-</section>
 
 <section class="band tools" id="tools">
   <div class="wrap">
@@ -110,8 +93,8 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:8px 28px;justify-content:space-betw
 
 <section class="band run" id="about">
   <div class="wrap">
-    <h2>How they're made</h2>
-    <p class="lede">I describe what a show, a client or the business needs. Claude writes the code, tests it, and keeps notes on every decision in a shared command centre, so the next session picks up where the last one stopped. I test on the real rig, with real songs and real customers, and say what to change. Screenshots on this page are from the apps running with sample data.</p>
+    <h2>Built for the problem</h2>
+    <p class="lede">Every tool here is a custom-made solution to a specific problem. Some came from a show that needed something no off-the-shelf software did. Others came from the business, or from a client with a gap to fill. I start with the problem, then build exactly what solves it, working with Claude to write and test the code. Then I try it where it counts: on the rig, with real songs, real customers and real clients. Each one is shaped to the people who use it, not bent to fit a product someone else made.</p><p class="lede">Screenshots on this page are from the apps running with sample data.</p>
   </div>
 </section>
 
@@ -209,12 +192,9 @@ const TOOLS=[
   status:'Delivered with the review.'}
 ];
 
-const months=['Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const figs=[[TOOLS.length,'tools'],[TOOLS.filter(t=>t.a=='show').length,'for live shows'],[TOOLS.filter(t=>t.m==12).length,'new in December']];
 document.getElementById('figs').innerHTML=figs.map(([n,l])=>`<div><b>${n}</b>${l}</div>`).join('');
 
-document.getElementById('months').innerHTML=months.map((mo,i)=>{const list=TOOLS.filter(t=>t.m==i+3);return `<div class="mo${list.length?'':' e'}"><span>${mo}</span>${list.map(t=>`<a href="#${t.id}" style="--c:${AREAS[t.a].c}">${esc(t.name)}</a>`).join('')}</div>`}).join('');
-document.getElementById('key').innerHTML=Object.values(AREAS).map(a=>`<span style="--c:${a.c}"><i></i>${a.n}</span>`).join('');
 
 document.getElementById('grid').innerHTML=TOOLS.map(t=>{const A=AREAS[t.a];return `<article class="card" id="${t.id}" data-a="${t.a}" style="--c:${A.c}">
  <div class="shot">${t.img?`<img src="${t.img}" alt="${esc(t.alt)}" loading="lazy">`:ART[t.art]}</div>
@@ -231,7 +211,6 @@ const setF=k=>{chips.querySelectorAll('button').forEach(b=>b.setAttribute('aria-
 chips.addEventListener('click',e=>{const b=e.target.closest('button');if(b)setF(b.dataset.k)});
 let saved='all';try{saved=localStorage.getItem('pf-filter')||'all'}catch(e){}
 if(AREAS[saved])setF(saved);
-document.querySelectorAll('.mo a').forEach(a=>a.addEventListener('click',()=>setF('all')));
 
 // hero stage scene
 const st=document.getElementById('stage');
