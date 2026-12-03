@@ -1,5 +1,6 @@
 let B = null;          // bootstrap: settings, locations, vendors, products, dates
 let ORDERS = [];
+let POS = new Map();   // vendor_id -> order to that farm for the selected market day
 let tab = location.hash.slice(1) || 'orders';
 if (tab === 'pickup') tab = 'market';
 // Which location the packer / market-day person is working on, remembered on this device.
@@ -26,7 +27,9 @@ function renderDates() {
 }
 
 async function loadOrders() {
-  ORDERS = await api('/api/admin/orders?date=' + encodeURIComponent($('#date').value));
+  const d = encodeURIComponent($('#date').value);
+  const [orders, pos] = await Promise.all([api('/api/admin/orders?date=' + d), api('/api/admin/purchase-orders?date=' + d)]);
+  ORDERS = orders; POS = new Map(pos.map(po => [po.vendor_id, po]));
   render();
 }
 const live = () => ORDERS.filter(o => o.status !== 'cancelled');
@@ -134,55 +137,180 @@ $('#view').addEventListener('change', e => {
   if (el.dataset.act === 'loc') patchOrder(card.dataset.id, { location_id: Number(el.value) });
 });
 
-// ---------- Farm orders (one per vendor) ----------
+// ---------- Order from farms ----------
+// Customer quantities come live from orders; the office adds extras, places the order,
+// then tracks it: sent -> confirmed by farmer -> received (with what actually arrived).
+const lineKey = i => i.product_id ? 'p' + i.product_id : i.product_name + '|' + i.unit;
 function farmTotals() {
-  const farms = new Map(); // vendor_id -> Map(key -> {name, unit, total, byLoc:{locId: qty}, value})
+  const farms = new Map(); // vendor_id -> Map(key -> {key, product_id, name, unit, total, byLoc})
   for (const o of live()) for (const i of o.items) {
     if (!farms.has(i.vendor_id)) farms.set(i.vendor_id, new Map());
-    const key = i.product_name + '|' + i.unit;
-    const f = farms.get(i.vendor_id);
-    const row = f.get(key) || { name: i.product_name, unit: i.unit, total: 0, byLoc: {}, value: 0 };
-    row.total += i.qty; row.value += i.qty * i.price;
+    const f = farms.get(i.vendor_id), key = lineKey(i);
+    const row = f.get(key) || { key, product_id: i.product_id, name: i.product_name, unit: i.unit, total: 0, byLoc: {} };
+    row.total += i.qty;
     row.byLoc[o.location_id] = (row.byLoc[o.location_id] || 0) + i.qty;
     f.set(key, row);
   }
   return farms;
 }
+// Everything known about one farm's order: customer demand merged with the office's saved order.
+function farmOrder(vid, totals = farmTotals()) {
+  const po = POS.get(vid) || { vendor_id: vid, status: 'draft', lines: [], notes: '' };
+  const cust = totals.get(vid) || new Map();
+  const saved = new Map(po.lines.map(l => [l.key, l]));
+  const keys = [...new Set([...cust.keys(), ...saved.keys()])];
+  const lines = keys.map(k => {
+    const c = cust.get(k), l = saved.get(k) || {};
+    const customers = c?.total || 0, extra = l.extra || 0;
+    return { key: k, product_id: c?.product_id ?? l.product_id, name: c?.name ?? l.name, unit: c?.unit ?? l.unit,
+      byLoc: c?.byLoc || {}, customers, extra, qty: customers + extra, sent: l.sent ?? null, received: l.received ?? null };
+  }).filter(l => l.qty > 0 || l.sent)   // keep lines the farm was told about, even if now zero
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const changed = po.status !== 'draft' && po.status !== 'received' && lines.some(l => l.qty !== (l.sent || 0));
+  return { po, lines, changed };
+}
+const toStore = lines => lines.map(({ key, product_id, name, unit, extra, sent, received }) => ({ key, product_id, name, unit, extra, sent, received }));
+async function savePO(vid, patch) {
+  const po = await api('/api/admin/purchase-orders', { method: 'PUT', body: { vendor_id: vid, pickup_date: $('#date').value, ...patch } });
+  POS.set(vid, po);
+  if (tab === 'farms') renderFarms();
+  return po;
+}
 
-function farmMessage(vendor, rows) {
+function farmMessage(vendor, { lines, po }) {
   const date = niceDate($('#date').value);
-  const lines = rows.map(r => `• ${qtyText(r.total)} × ${r.name} (${r.unit})`).join('\n');
-  const locs = B.locations.map(l => {
-    const items = rows.filter(r => r.byLoc[l.id]).map(r => `${qtyText(r.byLoc[l.id])} × ${r.name}`);
-    return items.length ? `${l.name}: ${items.join(', ')}` : null;
-  }).filter(Boolean).join('\n');
-  return `Hi ${vendor.name}! Here is the ${B.settings.market_name} order for ${date}:\n\n${lines}\n\nBy pickup location:\n${locs}\n\nThank you!`;
+  const list = lines.filter(l => l.qty > 0).map(l => `• ${qtyText(l.qty)} × ${l.name} (${l.unit})`).join('\n');
+  const locs = B.locations.map(loc => {
+    const items = lines.filter(l => l.byLoc[loc.id]).map(l => `${qtyText(l.byLoc[loc.id])} × ${l.name}`);
+    return items.length ? `${loc.name}: ${items.join(', ')}` : null;
+  }).filter(Boolean);
+  const extras = lines.filter(l => l.extra > 0).map(l => `${qtyText(l.extra)} × ${l.name}`);
+  return `Hi ${vendor.name}! Here is the ${B.settings.market_name} order for ${date}:\n\n${list}` +
+    (locs.length ? `\n\nBy pickup location:\n${locs.join('\n')}` : '') +
+    (extras.length ? `\nExtra for the market: ${extras.join(', ')}` : '') +
+    (po.notes ? `\n\nNote: ${po.notes}` : '') + `\n\nThank you! Please reply to confirm.`;
+}
+function updateMessage(vendor, { lines }) {
+  const diffs = lines.filter(l => l.qty !== (l.sent || 0)).map(l =>
+    `• ${l.name}: ${l.qty ? `now ${qtyText(l.qty)}` : 'cancel, none needed'} (was ${qtyText(l.sent || 0)})`);
+  const all = lines.filter(l => l.qty > 0).map(l => `• ${qtyText(l.qty)} × ${l.name} (${l.unit})`);
+  return `Hi ${vendor.name}, a change to our order for ${niceDate($('#date').value)}:\n\n${diffs.join('\n')}\n\nNew full order:\n${all.join('\n')}\n\nThank you!`;
+}
+const when = iso => iso ? new Date(iso).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : '';
+function poPill(po) {
+  return po.status === 'sent' ? `<span class="pill due">Ordered ${when(po.sent_at)}</span>`
+    : po.status === 'confirmed' ? `<span class="pill paid">Confirmed by farm</span>`
+    : po.status === 'received' ? `<span class="pill done">Received ${when(po.received_at)}</span>`
+    : '<span class="pill">Not ordered yet</span>';
 }
 
 function renderFarms() {
-  const farms = farmTotals();
-  const vendors = B.vendors.filter(v => farms.has(v.id));
-  $('#view').innerHTML = vendors.length ? `
-    <p class="muted no-print">One order per farm, added up from every customer order. Tap “Send on WhatsApp” to open a ready-to-send message to that farm.</p>
-    ${vendors.map(v => {
-      const rows = [...farms.get(v.id).values()].sort((a, b) => a.name.localeCompare(b.name));
-      const msg = farmMessage(v, rows);
-      return `<div class="sheet-card">
-        <h2><span>${esc(v.name)}</span><span class="muted" style="font-size:1rem">${niceDate($('#date').value)}</span></h2>
-        <table>
-          <tr><th>Product</th><th class="n">Total</th>${B.locations.map(l => `<th class="n">${esc(l.name)}</th>`).join('')}<th class="n">Retail value</th></tr>
-          ${rows.map(r => `<tr><td><strong>${esc(r.name)}</strong> <span class="muted">(${esc(r.unit)})</span></td>
-            <td class="n"><strong>${qtyText(r.total)}</strong></td>
-            ${B.locations.map(l => `<td class="n">${r.byLoc[l.id] ? qtyText(r.byLoc[l.id]) : '–'}</td>`).join('')}
-            <td class="n">${money(r.value)}</td></tr>`).join('')}
-        </table>
-        <div class="actions" style="margin-top:12px">
-          ${v.phone ? `<a class="btn wa" target="_blank" href="${waLink(v.phone, msg)}">Send on WhatsApp</a>` : '<span class="notice" style="margin:0">Add this farm’s phone number in “Products &amp; farms” to send on WhatsApp.</span>'}
-          <button class="btn light" data-copy="${esc(msg)}">Copy message</button>
-        </div>
-      </div>`;
-    }).join('')}` : '<p class="muted">No orders for this market day yet.</p>';
+  const totals = farmTotals();
+  const vids = B.vendors.filter(v => totals.has(v.id) || POS.has(v.id)).map(v => v.id);
+  const all = vids.map(id => farmOrder(id, totals));
+  const count = st => all.filter(f => f.po.status === st).length;
+  const others = B.vendors.filter(v => v.active && !vids.includes(v.id));
+  $('#view').innerHTML = (vids.length ? `
+    <div class="stats no-print">
+      <div class="stat"><span class="muted">Not ordered yet</span><b>${count('draft')}</b></div>
+      <div class="stat"><span class="muted">Waiting for farmer</span><b>${count('sent')}</b></div>
+      <div class="stat"><span class="muted">Confirmed</span><b>${count('confirmed')}</b></div>
+      <div class="stat"><span class="muted">Received</span><b>${count('received')}</b></div>
+    </div>
+    ${all.some(f => f.changed) ? '<div class="notice">Customers changed some orders after you ordered from the farm. Look for “Send update” below.</div>' : ''}
+    ${vids.map((vid, n) => farmCard(B.vendors.find(v => v.id === vid), all[n])).join('')}`
+    : '<p class="muted">No customer orders for this market day yet. You can still order from a farm below.</p>') +
+    (others.length ? `<div class="sheet-card no-print"><strong>Order from another farm</strong>
+      <div class="bar" style="margin:8px 0 0"><select class="f" style="width:auto" id="otherFarm">${others.map(v => `<option value="${v.id}">${esc(v.name)}</option>`).join('')}</select>
+      <button class="btn light small" data-po-new>Start an order</button></div></div>` : '');
 }
+
+function farmCard(v, f) {
+  const { po, lines, changed } = f, st = po.status;
+  const editable = st !== 'received';
+  const showSent = st !== 'draft', showRec = st === 'confirmed' || st === 'received';
+  const msg = farmMessage(v, f);
+  const unlisted = B.products.filter(p => p.vendor_id === v.id && p.active && !lines.some(l => l.key === 'p' + p.id));
+  const short = lines.filter(l => l.received !== null && l.received < (l.sent ?? l.qty));
+  const locText = l => B.locations.filter(x => l.byLoc[x.id]).map(x => `${esc(x.name)} ${qtyText(l.byLoc[x.id])}`).join(' · ');
+  let actions = '';
+  if (st === 'draft') actions = (v.phone
+      ? `<a class="btn wa" target="_blank" href="${waLink(v.phone, msg)}" data-po-place>Place order on WhatsApp</a>`
+      : '<span class="notice" style="margin:0">Add this farm’s WhatsApp number in “Products &amp; farms” to order in one tap.</span>') +
+    `<button class="btn light" data-po-place>Mark as ordered</button><button class="btn light" data-copy="${esc(msg)}">Copy message</button>`;
+  else if (st === 'sent') actions = `<button class="btn" data-po-status="confirmed">Farmer confirmed</button><button class="btn light" data-po-status="draft">Back to not ordered</button>`;
+  else if (st === 'confirmed') actions = `<button class="btn" data-po-receive>Delivery received</button><button class="btn light" data-po-status="sent">Not confirmed yet</button>`;
+  else actions = `<button class="btn light" data-po-status="confirmed">Reopen delivery</button>`;
+  if (changed) {
+    const up = updateMessage(v, f);
+    actions = (v.phone ? `<a class="btn accent" target="_blank" href="${waLink(v.phone, up)}" data-po-update>Send update on WhatsApp</a>` : '') +
+      `<button class="btn light" data-po-update data-copy="${esc(up)}">${v.phone ? 'Copy update' : 'Copy update and mark sent'}</button>` + actions;
+  }
+  return `<div class="sheet-card" data-vid="${v.id}">
+    <h2><span>${esc(v.name)}</span><span>${poPill(po)}</span></h2>
+    ${changed ? '<div class="notice">Customer orders changed since this was sent. Rows in orange are different from what the farm has.</div>' : ''}
+    <table>
+      <tr><th>Product</th><th class="n">Customers</th><th class="n">Extra</th><th class="n">To order</th>
+        ${showSent ? '<th class="n">Ordered</th>' : ''}${showRec ? '<th class="n">Arrived</th>' : ''}</tr>
+      ${lines.map(l => `<tr data-key="${esc(l.key)}" class="${showSent && st !== 'received' && l.qty !== (l.sent || 0) ? 'diff' : ''}">
+        <td><strong>${esc(l.name)}</strong> <span class="muted">(${esc(l.unit)})</span>${locText(l) ? `<div class="muted small">${locText(l)}</div>` : ''}</td>
+        <td class="n">${l.customers ? qtyText(l.customers) : '–'}</td>
+        <td class="n">${editable ? `<input class="qin" type="number" min="0" step="any" value="${l.extra || ''}" placeholder="0" data-po-extra>` : (l.extra ? qtyText(l.extra) : '–')}</td>
+        <td class="n"><strong>${qtyText(l.qty)}</strong></td>
+        ${showSent ? `<td class="n">${l.sent === null ? '–' : qtyText(l.sent)}</td>` : ''}
+        ${showRec ? `<td class="n">${st === 'confirmed' ? `<input class="qin" type="number" min="0" step="any" value="${l.received ?? ''}" placeholder="${qtyText(l.sent ?? l.qty)}" data-po-rec>`
+          : `<span class="${l.received < (l.sent ?? l.qty) ? 'short' : ''}">${qtyText(l.received ?? 0)}</span>`}</td>` : ''}
+      </tr>`).join('')}
+    </table>
+    ${st === 'received' && short.length ? `<div class="notice"><strong>Arrived short:</strong> ${short.map(l => {
+      const who = live().filter(o => o.items.some(i => lineKey(i) === l.key)).map(o => `${esc(o.customer_name)} (${esc(o.location_name)})`);
+      return `${esc(l.name)}, ${qtyText(l.received)} of ${qtyText(l.sent ?? l.qty)} arrived${who.length ? `. Ordered by ${who.join(', ')}` : ''}`;
+    }).join('<br>')}</div>` : ''}
+    <div class="bar no-print" style="margin:10px 0 0">
+      ${editable && unlisted.length ? `<select class="f" style="width:auto" data-po-addsel>${unlisted.map(p => `<option value="${p.id}">${esc(p.name)} (${esc(p.unit)})</option>`).join('')}</select>
+        <button class="btn light small" data-po-add>Add extra</button>` : ''}
+      ${editable ? `<input class="f" style="flex:1;min-width:200px" placeholder="Note to the farmer (optional)" value="${esc(po.notes)}" data-po-note>` : ''}
+    </div>
+    <div class="actions" style="margin-top:12px">${actions}</div>
+  </div>`;
+}
+
+$('#view').addEventListener('change', e => {
+  const card = e.target.closest('[data-vid]'); if (!card || tab !== 'farms') return;
+  const vid = Number(card.dataset.vid), f = farmOrder(vid);
+  if (e.target.matches('[data-po-extra]')) {
+    const l = f.lines.find(x => x.key === e.target.closest('[data-key]').dataset.key);
+    l.extra = Math.max(0, Number(e.target.value) || 0);
+    savePO(vid, { lines: toStore(f.lines) });
+  } else if (e.target.matches('[data-po-note]')) savePO(vid, { notes: e.target.value });
+});
+$('#view').addEventListener('click', e => {
+  if (tab !== 'farms') return;
+  if (e.target.closest('[data-po-new]')) return savePO(Number($('#otherFarm').value), { lines: [] });
+  const card = e.target.closest('[data-vid]'); if (!card) return;
+  const vid = Number(card.dataset.vid), f = farmOrder(vid);
+  // Use what is typed on screen, even if it has not been saved yet.
+  $$('[data-po-extra]', card).forEach(i => {
+    const l = f.lines.find(x => x.key === i.closest('[data-key]').dataset.key);
+    if (l) { l.extra = Math.max(0, Number(i.value) || 0); l.qty = l.customers + l.extra; }
+  });
+  const note = card.querySelector('[data-po-note]'); if (note) f.po.notes = note.value;
+  const markSent = () => toStore(f.lines.map(l => ({ ...l, sent: l.qty })));
+  if (e.target.closest('[data-po-place]')) {
+    if (!f.lines.some(l => l.qty > 0)) { e.preventDefault(); return alert('Nothing to order from this farm yet.'); }
+    savePO(vid, { status: 'sent', lines: markSent(), notes: f.po.notes });   // the WhatsApp link still opens
+  } else if (e.target.closest('[data-po-update]')) savePO(vid, { lines: markSent() });
+  else if (e.target.closest('[data-po-status]')) savePO(vid, { status: e.target.closest('[data-po-status]').dataset.poStatus });
+  else if (e.target.closest('[data-po-add]')) {
+    const p = B.products.find(x => x.id === Number(card.querySelector('[data-po-addsel]').value));
+    f.lines.push({ key: 'p' + p.id, product_id: p.id, name: p.name, unit: p.unit, extra: 1, sent: null, received: null });
+    savePO(vid, { lines: toStore(f.lines) });
+  } else if (e.target.closest('[data-po-receive]')) {
+    const got = new Map($$('[data-po-rec]', card).map(i => [i.closest('[data-key]').dataset.key, i.value]));
+    const lines = f.lines.map(l => ({ ...l, received: got.get(l.key) === '' || got.get(l.key) === undefined ? (l.sent ?? l.qty) : Number(got.get(l.key)) }));
+    savePO(vid, { status: 'received', lines: toStore(lines) });
+  }
+});
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-copy]'); if (!b) return;
   try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Copied ✓'; }

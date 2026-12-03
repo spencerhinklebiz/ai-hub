@@ -166,6 +166,40 @@ app.patch('/api/admin/orders/:id', (req, res) => {
   res.json({ ok: true });
 });
 
+// ---------- Orders to farms ----------
+app.get('/api/admin/purchase-orders', (req, res) => {
+  const date = String(req.query.date || getSettings().next_pickup_date);
+  res.json(db.prepare('SELECT * FROM purchase_orders WHERE pickup_date = ?').all(date)
+    .map(po => ({ ...po, lines: JSON.parse(po.lines || '[]') })));
+});
+
+const PO_STATUSES = ['draft', 'sent', 'confirmed', 'received'];
+const num = v => (v === null || v === undefined || v === '' ? null : Math.max(0, Number(v) || 0));
+app.put('/api/admin/purchase-orders', (req, res) => {
+  const b = req.body || {};
+  const vendorId = Number(b.vendor_id), date = String(b.pickup_date || '');
+  if (!db.prepare('SELECT 1 FROM vendors WHERE id = ?').get(vendorId)) return bad(res, 'Unknown farm.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return bad(res, 'Bad market day.');
+  const old = db.prepare('SELECT * FROM purchase_orders WHERE vendor_id = ? AND pickup_date = ?').get(vendorId, date);
+  const status = PO_STATUSES.includes(b.status) ? b.status : (old?.status || 'draft');
+  const lines = (Array.isArray(b.lines) ? b.lines : JSON.parse(old?.lines || '[]')).slice(0, 200).map(l => ({
+    key: String(l.key || '').slice(0, 200), product_id: l.product_id ? Number(l.product_id) : null,
+    name: String(l.name || '').slice(0, 120), unit: String(l.unit || '').slice(0, 40),
+    extra: num(l.extra) || 0, sent: num(l.sent), received: num(l.received),
+  })).filter(l => l.key && l.name);
+  const now = new Date().toISOString();
+  // Each step keeps the time it first happened; going back to draft clears the later ones.
+  const rank = PO_STATUSES.indexOf(status);
+  const stamp = (field, step) => rank >= step ? (old?.[field] || now) : '';
+  const row = [status, JSON.stringify(lines), String(b.notes ?? old?.notes ?? '').slice(0, 1000),
+    stamp('sent_at', 1), stamp('confirmed_at', 2), stamp('received_at', 3), now];
+  if (old) db.prepare(`UPDATE purchase_orders SET status=?, lines=?, notes=?, sent_at=?, confirmed_at=?, received_at=?, updated_at=? WHERE id=?`).run(...row, old.id);
+  else db.prepare(`INSERT INTO purchase_orders (status, lines, notes, sent_at, confirmed_at, received_at, updated_at, vendor_id, pickup_date)
+    VALUES (?,?,?,?,?,?,?,?,?)`).run(...row, vendorId, date);
+  const po = db.prepare('SELECT * FROM purchase_orders WHERE vendor_id = ? AND pickup_date = ?').get(vendorId, date);
+  res.json({ ...po, lines: JSON.parse(po.lines) });
+});
+
 app.put('/api/admin/settings', (req, res) => { saveSettings(req.body || {}); res.json(getSettings()); });
 
 // Generic save for catalog tables (create when no id, update when id given).

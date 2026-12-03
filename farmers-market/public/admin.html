@@ -33,6 +33,10 @@
   .cust { border-top: 1px dashed var(--line); padding: 10px 0; break-inside: avoid; }
   .cust ul { margin: 6px 0 0; padding-left: 0; list-style: none; }
   .cust li::before { content: "☐  "; }
+  tr.diff td { background: #fff1e2; }
+  .qin { width: 80px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; text-align: right; font: inherit; }
+  .short { color: var(--warn); font-weight: 700; }
+  .small { font-size: .85rem; }
   .pill.packed { background: #e9e2ff; color: #4b2a9b; }
   .loc-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap;
     font-size: 1.2rem; margin: 22px 0 6px; padding-bottom: 6px; border-bottom: 2px solid var(--green); }
@@ -83,7 +87,7 @@
   <section id="app" class="hidden">
     <nav class="tabs" id="tabs">
       <button data-tab="orders" class="on">Orders</button>
-      <button data-tab="farms">Farm orders</button>
+      <button data-tab="farms">Order from farms</button>
       <button data-tab="packing">Packing</button>
       <button data-tab="market">Market day</button>
       <button data-tab="catalog">Products &amp; farms</button>

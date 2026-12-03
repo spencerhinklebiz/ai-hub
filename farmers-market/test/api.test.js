@@ -97,3 +97,23 @@ test('packing is saved separately from pickup', async () => {
   after = (await call('/api/admin/orders')).body.find(x => x.id === o.id);
   assert.strictEqual(after.packed_at, '');
 });
+
+test('orders to farms: draft, send, confirm, receive, back to draft', async () => {
+  const date = '2030-01-05';
+  const put = body => call('/api/admin/purchase-orders', { method: 'PUT', body: { vendor_id: 1, pickup_date: date, ...body } });
+  let r = await put({ lines: [{ key: 'p1', product_id: 1, name: 'Lettuce mix', unit: 'bag', extra: 2 }] });
+  assert.strictEqual(r.body.status, 'draft');
+  assert.strictEqual(r.body.sent_at, '');
+  r = await put({ status: 'sent', lines: [{ key: 'p1', product_id: 1, name: 'Lettuce mix', unit: 'bag', extra: 2, sent: 5 }] });
+  assert.ok(r.body.sent_at);
+  const sentAt = r.body.sent_at;
+  r = await put({ status: 'received' });
+  assert.strictEqual(r.body.sent_at, sentAt, 'sent time is kept');
+  assert.ok(r.body.confirmed_at && r.body.received_at);
+  assert.strictEqual(r.body.lines[0].sent, 5, 'lines kept when not sent');
+  r = await put({ status: 'draft' });
+  assert.strictEqual(r.body.received_at, '');
+  const list = (await call('/api/admin/purchase-orders?date=' + date)).body;
+  assert.strictEqual(list.length, 1);
+  assert.strictEqual((await put({ vendor_id: 9999 })).status, 400);
+});

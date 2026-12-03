@@ -41,6 +41,18 @@ CREATE TABLE IF NOT EXISTS orders (
   notes TEXT DEFAULT '', created_at TEXT NOT NULL
 );
 
+-- What the office orders from each farm for a market day.
+-- lines: JSON [{key, product_id, name, unit, extra, sent, received}]
+CREATE TABLE IF NOT EXISTS purchase_orders (
+  id INTEGER PRIMARY KEY, vendor_id INTEGER NOT NULL REFERENCES vendors(id),
+  pickup_date TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'draft',  -- 'draft' | 'sent' | 'confirmed' | 'received'
+  lines TEXT NOT NULL DEFAULT '[]', notes TEXT DEFAULT '',
+  sent_at TEXT DEFAULT '', confirmed_at TEXT DEFAULT '', received_at TEXT DEFAULT '',
+  updated_at TEXT NOT NULL,
+  UNIQUE (vendor_id, pickup_date)
+);
+
 CREATE TABLE IF NOT EXISTS order_items (
   id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
   product_id INTEGER, vendor_id INTEGER NOT NULL, product_name TEXT NOT NULL,
