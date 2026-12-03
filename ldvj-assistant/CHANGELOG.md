@@ -1,5 +1,9 @@
 # What's new
 
+## v0.9.1
+- **Fix: the audio input wouldn't open** ("audio input failed: ... unexpected keyword argument 'mapping'"). Choosing which inputs to listen to now works on any interface. If the input's normal sample rate won't open, the assistant tries 48 kHz and then 44.1 kHz.
+- If the input sends complete silence, the status now says so and points to the Mac's microphone permission for Terminal.
+
 ## v0.9.0
 - **Lightkey by name, no MIDI-learn.** The assistant drives Lightkey over OSC with each cue's name (`/live/*/cue/<Name>/activate` and `/deactivate`). Turn it on in Lightkey: Settings → External Control → Enable OSC.
 - **No more guessing toggle state.** Every switch is an explicit on or off, so it doesn't matter whether a toggle was already lit.
