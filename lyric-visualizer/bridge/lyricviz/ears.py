@@ -1,5 +1,10 @@
 """Ears: the bridge listens to the music itself and puts the sung words on every output (NDI, the plugin, the page).
 
+Two ways, chosen automatically all the time:
+  * Prepared tracks (prep.py): the track playing is recognised from its fingerprint and its prepared words are shown
+    on the beat (a little early, `lead`, to make up for NDI and Resolume), following the DJ's speed changes.
+  * Anything else: the singing is transcribed live (hear.py), about 1-2 s behind.
+
 Runs entirely on this computer. The control page only switches it on and off and picks the input; the words go
 to NDI even if no browser is open.
 """
@@ -17,8 +22,15 @@ log = logging.getLogger("lyricviz")
 
 class Ears:
     def __init__(self, hub, engine="auto", model="auto", device=None, file=None, step=None, language="en",
-                 all_fonts=None):
+                 all_fonts=None, library=None, lead=0.12):
         self.hub = hub
+        self.library = library
+        self.lead = lead
+        self.follower = None
+        if library is not None:
+            from .match import Follower
+            self.follower = Follower(library.index)
+        self._play = {"track": None, "wi": 0, "reset": True, "line": None}
         self.engine_name = engine
         self.model = model
         self.device = device
@@ -30,7 +42,8 @@ class Ears:
         self.listener = None
         self.loop: asyncio.AbstractEventLoop | None = None
         self.state = {"type": "hearing", "on": False, "state": "off", "engine": "", "model": "", "device": "",
-                      "error": "", "level": 0, "busy": 0, "pending": "", "heard": ""}
+                      "error": "", "level": 0, "busy": 0, "pending": "", "heard": "",
+                      "track": "", "sync": "", "mode": "live"}
         self._loading = threading.Lock()
         self._task = None
         self._last_status = 0.0
@@ -51,7 +64,7 @@ class Ears:
         from . import hear
         mlx = self.engine_name == "mlx" or (self.engine_name == "auto" and hear.apple_silicon())
         model = self.model if self.model != "auto" else ("small" if mlx else "base")
-        step = self.step or (0.6 if mlx else 1.0)
+        step = self.step or (0.5 if mlx else 1.0)
         return model, step
 
     def _load(self):
@@ -92,7 +105,8 @@ class Ears:
                 return
             lst = hear.Listener(engine, device=dev, file=self.file, step=step,
                                 on_words=lambda ws: self.listener is lst and self._words(ws),
-                                on_status=lambda st: self.listener is lst and self._status(**st))
+                                on_status=lambda st: self.listener is lst and self._status(**st),
+                                on_audio=lambda a, t: self.listener is lst and self._on_audio(a, t))
             self.listener = lst
             self.listener.start()
             log.info("Listening for lyrics (step %.1f s)", step)
@@ -122,8 +136,58 @@ class Ears:
         if msg.get("clean") in ("off", "mask", "skip"):
             self.cards.clean = msg["clean"]
 
+    # ------------------------------------------------------------ prepared tracks (listener thread)
+    def _on_audio(self, recent, t_last) -> bool:
+        """Is a prepared track playing? Keeps the follower's clock up to date. True = skip live transcription."""
+        f, lib = self.follower, self.library
+        if not f or not lib or not lib.index.tracks:
+            return False
+        from .hear import RATE
+        res = f.update(recent[-5 * RATE:], t_last)
+        if res in ("new", "moved"):
+            self._play["reset"] = True
+        item = lib.get(f.track) if f.track else None
+        if not item or item.get("status") != "ready":
+            if self.state["mode"] != "live":
+                self._status(mode="live", track="", sync="")
+            return False
+        name = " – ".join(x for x in (item.get("artist"), item.get("title")) if x) or item.get("file", "")
+        pct = (f.rate - 1) * 100
+        sync = "in sync" + (f" · {pct:+.0f}% speed" if abs(pct) >= 0.5 else "") + (" · checking…" if res == "holding" else "")
+        self._status(mode="prepared", track=name, sync=sync, state="listening")
+        return True
+
+    def _due_words(self):
+        """Words of the prepared track whose time has come (called by the ticker)."""
+        f, lib = self.follower, self.library
+        if not f or not f.track or not self.listener or self.state["mode"] != "prepared":
+            return []
+        item = lib.get(f.track) if lib else None
+        words = (item or {}).get("words") or []
+        pos = f.position()
+        if pos is None or not words:
+            return []
+        pos += self.lead
+        p = self._play
+        if p["reset"] or p["track"] != f.track:
+            p.update(track=f.track, reset=False, line=None,
+                     wi=next((i for i, w in enumerate(words) if w["t"] >= pos), len(words)))
+            return [("clear", None)]
+        out = []
+        while p["wi"] < len(words) and words[p["wi"]]["t"] <= pos:
+            w = words[p["wi"]]
+            if pos - w["t"] < 1.0:  # don't dump a backlog after a hiccup
+                out += self.cards.show_now(w["text"], line_break=w["line"] != p["line"])
+                self.heard = (self.heard + [w["text"]])[-40:]
+                self.state["heard"] = " ".join(self.heard[-14:])
+            p["line"] = w["line"]
+            p["wi"] += 1
+        return out
+
     # ------------------------------------------------------------ from the listener thread
     def _words(self, words):
+        if self.state.get("mode") == "prepared":
+            return
         if self.loop:
             self.loop.call_soon_threadsafe(self._add, words)
 
@@ -150,7 +214,7 @@ class Ears:
             await asyncio.sleep(1 / 30)
             st = self.hub.state.get("style")
             self.cards.style = st["style"] if st else {}
-            for kind, val in self.cards.tick():
+            for kind, val in self._due_words() + self.cards.tick():
                 if kind == "card":
                     await self.hub.from_control({"type": "card", "card": val}, echo=True)
                 elif kind == "word":

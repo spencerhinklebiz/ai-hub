@@ -40,6 +40,25 @@
       <div id="hearText" class="heard"></div>
     </div>
   </div>
+  <div id="prepBox" class="prep" hidden>
+    <h3>DJ's tracks <span id="prepCount" class="muted"></span></h3>
+    <div id="dropZone" class="drop">
+      <b>Drag the DJ's tracks here</b> (files, or a whole folder from the thumb drive)
+      <div class="row">
+        <label class="button primary">Choose files<input id="prepFiles" type="file" accept="audio/*,.mp3,.wav,.aif,.aiff,.flac,.m4a,.aac,.ogg" multiple hidden></label>
+        <button id="prepFolder" type="button">Choose folder</button>
+      </div>
+      <div class="muted small">Before the set: each track is fingerprinted, its lyrics are looked up and lined up with that exact file (or transcribed if none are found). During the set it recognises the track and shows each word on the beat. Tracks you didn't prepare are still transcribed live.</div>
+      <div id="prepUpload" class="muted small"></div>
+    </div>
+    <div id="trackList" class="list tracks"></div>
+    <details>
+      <summary>Lyrics sources</summary>
+      <label class="switch"><input type="checkbox" id="prepLrclib" checked><span>LRCLIB (free, community lyrics)</span></label>
+      <div class="row"><label>Musixmatch key <input id="prepMxm" type="password" placeholder="optional: needs a Musixmatch licence" autocomplete="off"></label><button id="prepMxmSave" type="button">Save</button><span id="prepMxmState" class="muted small"></span></div>
+      <p class="muted small">Musixmatch supplies Spotify's lyrics. Its free developer keys return only part of each song; full and time-synced lyrics need a commercial licence from Musixmatch. The key is kept on this computer only.</p>
+    </details>
+  </div>
   <div class="transport">
     <button id="btnPrev" aria-label="Back">⏮</button>
     <button id="btnPlay" class="primary" aria-label="Play">▶</button>

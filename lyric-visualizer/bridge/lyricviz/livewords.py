@@ -116,13 +116,17 @@ class LiveCards:
             out.append(("clear", None))
         return out
 
-    def _word(self, text, t):
+    def show_now(self, text, line_break=False):
+        """A word that's due right now (prepared tracks): no pacing queue."""
+        return self._word(text, self.now(), line_break)
+
+    def _word(self, text, t, line_break=False):
         if self.clean != "off" and is_explicit(text):
             if self.clean == "skip":
                 return []
             text = mask(text)
         n = norm_word(text)
-        pause = t - self.last_word_at > 0.8
+        pause = t - self.last_word_at > 0.8 or line_break
         self.last_word_at = t
         mode = self.mode
         big = mode == "word" or (mode == "auto" and len(n) >= 6 and n not in STOP)

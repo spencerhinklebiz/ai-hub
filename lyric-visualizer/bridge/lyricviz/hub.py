@@ -48,6 +48,7 @@ class Hub:
         self.state: dict = {"style": None, "card": None, "word": None}
         self.fonts: dict = {}  # name -> message (custom fonts, replayed to new outputs)
         self.ears = None  # set when the bridge can listen for lyrics itself (ears.py)
+        self.library = None  # prepared tracks (prep.py)
 
     # ---------------------------------------------------- websocket clients
     async def join(self, ws, role: str):

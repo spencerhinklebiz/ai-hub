@@ -19,7 +19,28 @@ On the Mac (or PC) that runs Resolume:
 
 That's all. It keeps working with the browser closed or hidden behind Resolume.
 
-**What to expect.** Each word appears about 1–2 seconds after it's sung. It writes down what it hears, so
+## Prepare the DJ's tracks (words on the beat)
+
+Live transcription runs 1–2 seconds behind and gets some words wrong. If you can get the DJ's tracks before the
+set (their thumb drive or a download link), prepare them and the words land **on the beat**:
+
+1. In the control page, under **DJ's tracks**, drag the files (or the whole folder) onto the box, or press
+   **Choose files** / **Choose folder**. They're copied to `Documents/Lyric Visualizer/Tracks` on this computer.
+2. Each track is prepared in the background, about 1–2 minutes each: it's fingerprinted, its lyrics are
+   looked up (LRCLIB, free; or Musixmatch with a licence key, under *Lyrics sources*) and lined up with that exact
+   file, so extended mixes and edits are timed right. With no lyrics found, the words are transcribed instead.
+3. Press **Words** on a track to check and fix the words (one line per sung line), then **Save words**.
+4. During the set, it recognises a prepared track within about 3 seconds, follows the DJ's speed changes, jumps and
+   loops, and shows each word as it's sung (0.12 s early by default, to cover the NDI hop; `--lead`). The status
+   line says *Playing: Artist – Title · in sync*. Anything that wasn't prepared is transcribed live as before.
+
+It must be the same file the DJ plays: a different edit or mix of the song won't be recognised (it falls back to
+live transcription). Measured here: recognised 98 of 100 five-second clips, including at ±8% speed with and
+without key lock; no false matches on songs that weren't prepared; words shown within about 20 ms of their
+prepared times. How close those prepared times are to the singing depends on the lyrics found: with time-synced
+lyrics most lines were within 0.1–0.2 s, and with transcription only, within about half a second.
+
+**What to expect from live transcription.** Each word appears about 1–2 seconds after it's sung. It writes down what it hears, so
 clear lead vocals come out well, while mumbled, shouted, heavily effected or buried vocals come out partly wrong
 (roughly 1 word in 3 to 1 in 2 on a busy mix with a microphone). A line feed from the mixer is clearer than a
 microphone in the room. Clean mode (Look tab) works on what it hears too.

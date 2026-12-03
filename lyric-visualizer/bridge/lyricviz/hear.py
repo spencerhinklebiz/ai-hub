@@ -109,7 +109,7 @@ def load_engine(engine="auto", size="base", language="en", threads=0):
 # ---------------------------------------------------------------------------- cleaning
 JUNK = [re.compile(p, re.I) for p in (
     r"thanks? (you )?for watching", r"subscribe", r"like and subscribe", r"see you (in the )?next", r"subtitles? by",
-    r"transcri(bed|ption) by", r"amara\.org", r"^song lyrics\.?$", r"copyright", r"www\.", r"\.com\b")]
+    r"transcri(bed|ption) by", r"^\W*(music|instrumental|applause|laughs?|laughter|singing|inaudible|music playing)\W*$", r"amara\.org", r"^song lyrics\.?$", r"copyright", r"www\.", r"\.com\b")]
 WORDISH = re.compile(r"[\w']", re.U)
 
 
@@ -153,7 +153,7 @@ def no_loops(words: list[Word], most=4) -> list[Word]:
 class Streamer:
     """Feed audio in, get confirmed words out. Not thread-safe: one thread calls insert/process."""
 
-    def __init__(self, engine, step=1.0, window=10.0, min_level=0.004, fast=True, margin=0.5):
+    def __init__(self, engine, step=1.0, window=10.0, min_level=0.004, fast=True, margin=0.4):
         self.engine = engine
         self.fast = fast  # also show words the first time they're heard, once they're `margin` s from the live edge
         self.margin = margin
@@ -281,8 +281,15 @@ class Listener:
     """Captures audio and calls on_words(list[Word]) from its own thread whenever words are confirmed.
     on_status(dict) reports level, state and timings for the control page."""
 
-    def __init__(self, engine, device=None, file=None, step=1.0, gain=1.0, on_words=None, on_status=None, channel=None):
+    def __init__(self, engine, device=None, file=None, step=1.0, gain=1.0, on_words=None, on_status=None, channel=None,
+                 on_audio=None, keep=6.0):
         self.engine = engine
+        # on_audio(last_seconds, time_of_last_sample) -> True when a prepared track is being followed, in which case
+        # live transcription is skipped (it isn't needed, and it's the heavy part)
+        self.on_audio = on_audio
+        self.keep = int(keep * RATE)
+        self.recent = np.zeros(0, dtype=np.float32)
+        self.last_t = 0.0
         self.device = device
         self.file = file
         self.step = step
@@ -322,12 +329,17 @@ class Listener:
         self.level = float(np.sqrt(np.mean(data ** 2))) if len(data) else 0.0
         with self._lock:
             self._q.append(data)
+            self.last_t = time.monotonic()
 
-    def _drain(self):
+    def _drain(self) -> float:
         with self._lock:
             q, self._q = self._q, []
+            t = self.last_t
         for c in q:
             self.streamer.insert(c)
+        if q:
+            self.recent = np.concatenate([self.recent] + q)[-self.keep:]
+        return t
 
     def _run(self):
         try:
@@ -347,11 +359,22 @@ class Listener:
             if wait > 0:
                 self._stop.wait(wait)
             nxt = max(nxt + self.step, time.monotonic())
-            self._drain()
-            words = self.streamer.process()
-            if words:
-                self.on_words(words)
+            t_last = self._drain()
+            following = False
+            if self.on_audio and len(self.recent) >= RATE * 3:
+                try:
+                    following = bool(self.on_audio(self.recent, t_last))
+                except Exception:
+                    log.exception("track matching failed")
             s = self.streamer
+            if following:
+                s.pending = []
+                s._trim(s.now - 1.0)
+                s.busy_s = 0.0
+            else:
+                words = s.process()
+                if words:
+                    self.on_words(words)
             self.on_status({"state": "quiet" if s.quiet else "listening", "level": round(self.level, 4),
                             "busy": round(s.busy_s, 2), "behind": round(s.busy_s - self.step, 2),
                             "pending": " ".join(w.text for w in s.pending)})
@@ -374,15 +397,15 @@ class Listener:
         stop = self._stop
 
         def feeder():
-            t0 = time.monotonic()
+            t0 = self.file_t0 = time.monotonic()
             i = 0
             blk = 1600
             while i < len(audio) and not stop.is_set():
-                self._push(audio[i:i + blk])
-                i += blk
-                d = t0 + i / RATE - time.monotonic()
+                d = t0 + (i + blk) / RATE - time.monotonic()  # like a sound card: a block arrives once it's recorded
                 if d > 0:
                     stop.wait(d)
+                self._push(audio[i:i + blk])
+                i += blk
         threading.Thread(target=feeder, daemon=True).start()
         self._loop()
 

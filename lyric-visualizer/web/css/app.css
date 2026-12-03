@@ -102,3 +102,21 @@ summary { cursor: pointer; color: var(--muted); padding: 6px 0; }
 .hear .meter i { display: block; height: 100%; width: 0; background: var(--on, #3ddc84); transition: width .2s; }
 .heard { font-size: 15px; margin-top: 4px; min-height: 1.4em; }
 .heard .pending { opacity: .45; }
+
+/* Prepared tracks */
+.prep { padding: 12px; margin: 8px 0; border: 1px solid var(--line, #333); border-radius: 12px; }
+.prep h3 { margin: 0 0 8px; font-size: 16px; }
+.drop { border: 2px dashed #555; border-radius: 10px; padding: 14px; text-align: center; }
+.drop.over { border-color: var(--on, #3ddc84); background: rgba(61, 220, 132, .08); }
+.drop .row { justify-content: center; margin: 8px 0; }
+label.button { display: inline-flex; align-items: center; padding: 8px 14px; border-radius: 10px; cursor: pointer; background: #2a2a33; }
+label.button.primary { background: var(--accent, #3b82f6); color: #fff; }
+.small { font-size: 12px; }
+.tracks .trk { display: flex; gap: 8px; align-items: center; padding: 6px 4px; border-bottom: 1px solid #2a2a33; flex-wrap: wrap; }
+.trk .name { flex: 1; min-width: 160px; }
+.trk .st { font-size: 12px; }
+.trk .st.ready { color: var(--on, #3ddc84); } .trk .st.error { color: #ff6b6b; } .trk .st.working, .trk .st.queued { color: #ffb347; }
+.trk.playing { background: rgba(61, 220, 132, .12); }
+.trkedit { width: 100%; padding: 8px 0; }
+.trkedit textarea { width: 100%; min-height: 220px; font: 13px/1.4 ui-monospace, monospace; }
+.trkedit .row input { flex: 1; }

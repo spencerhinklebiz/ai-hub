@@ -69,6 +69,7 @@ const bridge = new BridgeLink({
     else if (m.type === 'font' && m.data) addFontData(m.name, unb64(m.data));
     else if (m.type === 'hearing') hearingStatus(m);
     else if (m.type === 'inputs') hearingInputs(m.inputs || []);
+    else if (m.type === 'track') trackUpdate(m.track);
     else if (hearOn && ['card', 'word', 'clear'].includes(m.type)) outputMessage(m); // heard words: preview them here
   },
 });
@@ -250,8 +251,13 @@ let hintBefore = '';
 function sendListen(on = hearOn) {
   bridge.send({ type: 'listen', on, device: $('hearInput').value || null, mode: S.mode, maxWords: S.maxWords, clean: S.clean });
 }
+let hearState = {};
 function hearingStatus(m) {
+  const trackChanged = m.track !== hearState.track || m.mode !== hearState.mode;
+  hearState = m;
   $('hearBox').hidden = false;
+  if (!tracksLoaded) loadTracks();
+  else if (trackChanged) renderTracks();
   if (!hearInputsAsked) { hearInputsAsked = true; bridge.send({ type: 'inputs' }); }
   const wasOn = hearOn;
   hearOn = !!m.on;
@@ -267,7 +273,8 @@ function hearingStatus(m) {
     off: 'This computer listens to the music and writes down the words as they\'re sung. No lyrics needed.',
     loading: `Loading the speech model${m.model ? ` (${m.model})` : ''}… the first time it downloads it (a minute or two).`,
     ready: 'Ready.', starting: 'Starting…',
-    listening: `Listening${m.device ? ` · ${m.device}` : ''}${m.busy ? ` · ${m.busy}s per pass` : ''}${m.behind > 0.2 ? ' · computer is struggling to keep up: try a smaller model' : ''}`,
+    listening: m.mode === 'prepared' ? `Playing: ${m.track} · ${m.sync} · words on the beat`
+      : `Listening${m.device ? ` · ${m.device}` : ''} · writing down what it hears${m.busy ? ` · ${m.busy}s per pass` : ''}${m.behind > 0.2 ? ' · computer is struggling to keep up: try a smaller model' : ''}`,
     quiet: `Listening${m.device ? ` · ${m.device}` : ''} · too quiet to hear anything`,
     error: `Problem: ${m.error || 'unknown'}`,
   };
@@ -276,6 +283,134 @@ function hearingStatus(m) {
   const esc = (t) => String(t).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
   $('hearText').innerHTML = esc(m.heard || '') + (m.pending ? ` <span class="pending">${esc(m.pending)}</span>` : '');
 }
+// ------------------------------------------------------------------ the DJ's tracks (prepared on the bridge)
+const tracks = new Map();
+let tracksLoaded = false;
+let openTrack = null;
+const W = { 'Content-Type': 'application/json', 'X-Lyricviz': '1' };
+const escH = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+async function loadTracks() {
+  try {
+    const r = await fetch('api/tracks', { cache: 'no-store' });
+    if (!r.ok) return;
+    const j = await r.json();
+    tracksLoaded = true;
+    $('prepBox').hidden = false;
+    tracks.clear();
+    j.tracks.forEach((t) => tracks.set(t.id, t));
+    $('prepLrclib').checked = j.lrclib;
+    $('prepMxmState').textContent = j.musixmatch ? 'key saved' : '';
+    renderTracks();
+  } catch { /* not served by the bridge */ }
+}
+function trackUpdate(t) { tracks.set(t.id, t); renderTracks(); }
+function trackLabel(t) { return [t.artist, t.title].filter(Boolean).join(' – ') || t.file; }
+function trackStatus(t) {
+  if (t.status === 'ready') {
+    const src = t.source === 'transcribed' ? 'words transcribed (no lyrics found)' : `lyrics: ${t.source}${t.synced ? ' (synced)' : ''}`;
+    return `ready · ${t.words} words · ${src}${t.matched != null && t.source !== 'transcribed' ? ` · ${Math.round(t.matched * 100)}% heard` : ''}`;
+  }
+  if (t.status === 'error') return `problem: ${t.error}`;
+  return t.status === 'queued' ? 'waiting…' : `${t.step}…`;
+}
+function renderTracks() {
+  const list = [...tracks.values()];
+  const ready = list.filter((t) => t.status === 'ready').length;
+  const busy = list.filter((t) => t.status === 'queued' || t.status === 'working').length;
+  $('prepCount').textContent = list.length ? `· ${ready} ready${busy ? ` · ${busy} preparing` : ''}` : '';
+  const playing = hearState.mode === 'prepared' ? hearState.track : '';
+  $('trackList').innerHTML = list.map((t) => `<div class="trk${playing && trackLabel(t) === playing ? ' playing' : ''}" data-id="${t.id}">
+      <span class="name">${escH(trackLabel(t))}<br><span class="st ${t.status}">${escH(trackStatus(t))}</span></span>
+      <button data-act="words" ${t.status === 'ready' ? '' : 'disabled'}>Words</button>
+      <button data-act="remove" title="Remove this track">✕</button>
+      ${openTrack === t.id ? '<div class="trkedit" id="trkEdit">Loading…</div>' : ''}
+    </div>`).join('');
+  if (openTrack) fillEditor(openTrack);
+}
+async function fillEditor(id) {
+  const box = $('trkEdit');
+  if (!box || box.dataset.filled === id) return;
+  box.dataset.filled = id;
+  const d = await (await fetch(`api/tracks/${id}`, { cache: 'no-store' })).json();
+  box.innerHTML = `<div class="row"><input id="teArtist" placeholder="Artist" value="${escH(d.artist)}"><input id="teTitle" placeholder="Title" value="${escH(d.title)}"></div>
+    <p class="muted small">One line per sung line. Fix any wrong words, then Save: they're lined up with the track again.</p>
+    <textarea id="teText" spellcheck="false">${escH(d.text)}</textarea>
+    <div class="row"><button id="teSave" class="primary">Save words</button><button id="teLookup">Look up lyrics again</button><button id="teClose">Close</button></div>`;
+  $('teSave').onclick = () => editTrack(id, { text: $('teText').value, artist: $('teArtist').value, title: $('teTitle').value });
+  $('teLookup').onclick = () => editTrack(id, { artist: $('teArtist').value, title: $('teTitle').value, relookup: true });
+  $('teClose').onclick = () => { openTrack = null; renderTracks(); };
+}
+async function editTrack(id, body) {
+  const r = await fetch(`api/tracks/${id}`, { method: 'POST', headers: W, body: JSON.stringify(body) });
+  if (!r.ok) { alert(await r.text()); return; }
+  trackUpdate(await r.json());
+  if (body.relookup) { openTrack = null; renderTracks(); } else { const b = $('trkEdit'); if (b) b.dataset.filled = ''; fillEditor(id); }
+}
+async function uploadFiles(files) {
+  const audio = [...files].filter((f) => /\.(mp3|wav|aiff?|flac|m4a|aac|ogg|opus|alac|mp4)$/i.test(f.name));
+  if (!audio.length) { $('prepUpload').textContent = 'No audio files there (mp3, wav, aiff, flac, m4a…).'; return; }
+  let n = 0;
+  for (const f of audio) {
+    $('prepUpload').textContent = `Copying ${++n} of ${audio.length}: ${f.name}`;
+    const fd = new FormData();
+    fd.append('file', f, f.name);
+    try {
+      const r = await fetch('api/tracks', { method: 'POST', headers: { 'X-Lyricviz': '1' }, body: fd });
+      if (r.ok) (await r.json()).added.forEach(trackUpdate);
+      else $('prepUpload').textContent = `${f.name}: ${await r.text()}`;
+    } catch (e) { $('prepUpload').textContent = `${f.name}: ${e.message}`; }
+  }
+  $('prepUpload').textContent = `Added ${audio.length} track${audio.length > 1 ? 's' : ''}. They're being prepared (about 1–2 minutes each); you can keep using the app.`;
+}
+async function filesFromDrop(dt) {
+  const out = [];
+  const walk = async (entry) => {
+    if (entry.isFile) out.push(await new Promise((res, rej) => entry.file(res, rej)));
+    else if (entry.isDirectory) {
+      const rd = entry.createReader();
+      for (;;) {
+        const batch = await new Promise((res, rej) => rd.readEntries(res, rej));
+        if (!batch.length) break;
+        for (const e of batch) await walk(e);
+      }
+    }
+  };
+  const entries = [...dt.items].map((i) => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+  if (entries.length) { for (const e of entries) await walk(e); return out; }
+  return [...dt.files];
+}
+function setupTracks() {
+  const dz = $('dropZone');
+  ['dragenter', 'dragover'].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove('over'); }));
+  dz.addEventListener('drop', async (e) => uploadFiles(await filesFromDrop(e.dataTransfer)));
+  $('prepFiles').onchange = (e) => { uploadFiles(e.target.files); e.target.value = ''; };
+  $('prepFolder').onclick = async () => {
+    $('prepUpload').textContent = 'A folder picker opened on this computer (it may be behind the browser)…';
+    const r = await fetch('api/tracks/folder', { method: 'POST', headers: W, body: '{}' });
+    if (!r.ok) { $('prepUpload').textContent = await r.text(); return; }
+    const j = await r.json();
+    j.added.forEach(trackUpdate);
+    $('prepUpload').textContent = j.cancelled ? '' : `Added ${j.added.length} tracks from ${j.folder}. They're being prepared.`;
+  };
+  $('trackList').onclick = async (e) => {
+    const b = e.target.closest('button[data-act]');
+    if (!b) return;
+    const id = b.closest('.trk').dataset.id;
+    if (b.dataset.act === 'words') { openTrack = openTrack === id ? null : id; renderTracks(); }
+    if (b.dataset.act === 'remove' && confirm(`Remove ${trackLabel(tracks.get(id))}?`)) {
+      await fetch(`api/tracks/${id}`, { method: 'DELETE', headers: W });
+      tracks.delete(id); if (openTrack === id) openTrack = null; renderTracks();
+    }
+  };
+  const saveSrc = async (body) => {
+    const r = await fetch('api/tracks/settings', { method: 'POST', headers: W, body: JSON.stringify(body) });
+    if (r.ok) { const j = await r.json(); $('prepMxmState').textContent = j.musixmatch ? 'key saved' : 'no key'; }
+  };
+  $('prepLrclib').onchange = (e) => saveSrc({ lrclib: e.target.checked });
+  $('prepMxmSave').onclick = () => { saveSrc({ musixmatch_key: $('prepMxm').value }); $('prepMxm').value = ''; };
+}
+
 function hearingInputs(list) {
   const sel = $('hearInput');
   const cur = sel.value || S.hearInput || '';
@@ -514,6 +649,7 @@ function wire() {
     syncControls(); pushStyle();
   };
   $('btnHear').onclick = () => sendListen(!hearOn);
+  setupTracks();
   $('hearInput').onchange = (e) => { S.hearInput = e.target.value; save(); if (hearOn) sendListen(true); };
   $('btnBridge').onclick = () => { S.bridgeUrl = $('bridgeUrl').value.trim(); save(); bridge.connect(S.bridgeUrl); pushStyle(); };
   $('btnFull').onclick = () => { const d = document.documentElement; (d.requestFullscreen || d.webkitRequestFullscreen || (() => {})).call(d); };

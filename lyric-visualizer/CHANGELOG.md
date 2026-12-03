@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.0 — 2026-12-03
+Prepared tracks: words on the beat.
+- **DJ's tracks** in the control page: drag in the DJ's files or folder (or Choose files / Choose folder). Each track is fingerprinted, its lyrics are looked up (LRCLIB; Musixmatch with your own licence key) and lined up with that exact file, or transcribed when none are found. Review and correct the words per track.
+- Live, the playing track is recognised from its fingerprint in about 3 seconds and its words are shown on the beat (`--lead`, default 0.12 s early to cover NDI), following speed changes (turntable and key lock, ±10%), jumps and loops. Live transcription stays off while a prepared track plays, which frees the computer.
+- Anything not prepared is still transcribed live; that now checks every 0.5 s on Apple Silicon Macs.
+- "[Music]" and similar placeholders from the speech model are no longer shown as words.
+- Bridge options: `--tracks-dir`, `--prep-model`, `--lead`, `--no-tracks`.
+
 ## 0.6.0 — 2026-12-03
 It writes down the words as they're sung.
 - **Listen & show the words**: the bridge listens to the music (microphone or a line in) and transcribes the singing in real time on this computer, with a speech model that runs offline (Whisper: on the Apple Silicon graphics chip with mlx-whisper, or the CPU with faster-whisper). Works on any song, including songs it has never heard; no lyric lookup and nothing prepared beforehand. Words reach NDI, the plugin and the page about 1–2 seconds after they're sung, laid out with the same rules and fonts as before.

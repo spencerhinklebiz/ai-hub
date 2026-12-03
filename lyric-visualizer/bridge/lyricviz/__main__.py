@@ -53,8 +53,24 @@ async def run(args):
         try:
             import faster_whisper  # noqa: F401  (needed on every computer; mlx-whisper is optional on Apple Silicon)
             from .ears import Ears
+            library = None
+            if not args.no_tracks:
+                from . import hear
+                from .prep import Library
+                loop = asyncio.get_running_loop()
+                prep_model = args.prep_model
+                if prep_model == "auto":
+                    prep_model = "turbo" if (args.engine != "faster" and hear.apple_silicon()) else "small"
+                library = Library(Path(args.tracks_dir) if args.tracks_dir else None,
+                                  engine_loader=lambda: hear.load_engine(args.engine, prep_model, args.language),
+                                  on_change=lambda item: loop.call_soon_threadsafe(
+                                      lambda: asyncio.ensure_future(hub.broadcast({"type": "track", "track": item}, hub.controls))))
+                hub.library = library
+                for d in library.items.values():  # finish anything left half-done last time
+                    if d.get("status") in ("queued", "working"):
+                        library.queue(d["id"])
             ears = Ears(hub, engine=args.engine, model=args.model, device=args.input, file=args.listen_file,
-                        step=args.step, language=args.language)
+                        step=args.step, language=args.language, library=library, lead=args.lead)
             await ears.begin(listen=args.listen or bool(args.listen_file))
         except ImportError as e:
             log.warning("Listening is off: speech recognition isn't installed (%s). Run: pip install -r requirements.txt", e)
@@ -85,6 +101,9 @@ async def run(args):
     if ears:
         src = args.listen_file or args.input or "the default input (microphone)"
         print(f"  Listening for lyrics: {'ON' if ears.state['on'] else 'off (turn on in the control page)'} · input: {src}")
+        if ears.library is not None:
+            n = sum(1 for d in ears.library.items.values() if d.get("status") == "ready")
+            print(f"  Prepared tracks: {n} (add the DJ's tracks in the control page) · folder: {ears.library.dir}")
     print()
     try:
         await asyncio.Event().wait()
@@ -123,6 +142,12 @@ def main(argv=None):
                    help="auto: Apple GPU (mlx-whisper) on Apple Silicon if installed, else CPU (faster-whisper)")
     g.add_argument("--step", type=float, help="seconds between passes (auto: 0.6 on Apple GPU, 1.0 on CPU)")
     g.add_argument("--language", default="en", help="language sung, e.g. en, es, de (default en)")
+    g.add_argument("--lead", type=float, default=0.12,
+                   help="prepared tracks: show each word this many seconds early, to make up for NDI/Resolume (default 0.12)")
+    g.add_argument("--tracks-dir", help="prepared tracks folder (default ~/Documents/Lyric Visualizer/Tracks)")
+    g.add_argument("--prep-model", default="auto", choices=["auto", "tiny", "base", "small", "medium", "turbo"],
+                   help="speech model for preparing tracks (auto: turbo on Apple Silicon, small elsewhere)")
+    g.add_argument("--no-tracks", action="store_true", help="don't use prepared tracks")
     g.add_argument("--listen-file", help="test: play an audio file into the listener in real time instead of a microphone")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args(argv)

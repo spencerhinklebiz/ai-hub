@@ -91,6 +91,8 @@ def build_app(hub, status=lambda: {}, scene=None) -> web.Application:
         img = skia.Image.fromarray(arr, colorType=skia.kBGRA_8888_ColorType, alphaType=skia.kUnpremul_AlphaType)
         return web.Response(body=bytes(img.encodeToData()), content_type="image/png", headers={"Cache-Control": "no-store"})
 
+    from .tracksweb import add_track_routes
+    add_track_routes(app, hub)
     app.router.add_get("/ws", ws_handler)
     app.router.add_get("/api/frame.png", frame)
     app.router.add_get("/api/info", info)
