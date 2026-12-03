@@ -1,5 +1,23 @@
 # What's new
 
+## v0.12.0 (sandbox)
+**Your rig, built from your own Lightkey layout.** Setup tab → *Build it from my Lightkey layout* → paste a screenshot of the Live view.
+- The assistant works out what each cue is for from its name and its frame:
+  - Baseline and party looks, with numbered parties stepping up in energy.
+  - Cool colours for calm parts, white saved for drops.
+  - Chases, and big "global" looks for drops.
+  - Mover positions and mover movements.
+  - Blinder hits, blackouts before drops, and the Blackout button.
+- It makes one group per frame, splitting a frame that mixes kinds (chases vs global trips, positions vs flyovers), with exactly your cues: no extras, nothing missing.
+- You review it (group kind, each cue's energy, exact names), then *Use my layout*. Lightkey is driven by cue name; your Resolume setup is kept.
+
+**Smoother songs:**
+- **Lightkey stays on Link.** The assistant no longer sends Lightkey a tempo while Ableton Link is on (that put Lightkey's tempo back on manual).
+- **Builds up instead of everything at once.** The base looks come up, then layers (floods, movers, chases, blinders) come in one per change, up to what the energy carries. Only a big drop brings everything.
+- **Hears a song winding down,** including DJ outros that keep the kick going, and dials the layers back a bar at a time.
+- **The music stopping eases the rig down** a layer per bar to the calm waiting look, instead of cutting everything.
+- **A new song doesn't jump straight to a drop.** The kick arriving in a song's first bars is the groove starting, and the song's first phrase stays modest.
+
 ## v0.11.4 (sandbox)
 - **Updates from a public ai-hub need no token either.** If the ai-hub repo is public, Check for updates reads it directly. A token is only needed while it's private.
 

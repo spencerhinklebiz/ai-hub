@@ -10,7 +10,7 @@ from pathlib import Path
 
 from aiohttp import WSMsgType, web
 
-from . import ocr, updater
+from . import ocr, rigbuild, updater
 from .connect import (
     match_names,
     names_from_lightkey_project,
@@ -25,6 +25,7 @@ from .timecoder import export_csv, export_midi, load_audio, timecode
 log = logging.getLogger("ldvj.server")
 WEB = Path(__file__).parent / "web"
 MY_RIG = Path(__file__).resolve().parent.parent / "profiles" / "my-rig.yaml"
+DEFAULT_PROFILE = Path(__file__).resolve().parent.parent / "profiles" / "default.yaml"
 
 
 def make_app(engine: Engine) -> web.Application:
@@ -192,7 +193,7 @@ def make_app(engine: Engine) -> web.Application:
                 return web.json_response({"error": f"couldn't read Resolume: {e}"}, status=400)
             res = resolume_cues_from_layers(layers, r.get("bg_layer"), {k: v for k, v in (r.get("top") or {}).items() if v},
                                             r.get("top_layer"))
-        src = Path(engine.profile_path) if engine.profile_path else MY_RIG.parent / "default.yaml"
+        src = Path(engine.profile_path) if engine.profile_path else DEFAULT_PROFILE
         out = save_assignments(src, MY_RIG, assign, res)
         engine.reload_profile(out)
         return web.json_response({"saved": str(out), "rows": _setup_rows()})
@@ -270,7 +271,25 @@ def make_app(engine: Engine) -> web.Application:
         return web.json_response({"source": "screenshot", "reader": res["reader"], "found": len(cands),
                                   "names": [c["name"] for c in cands][:500], "frames": res["frames"],
                                   "truncated": [c["name"] for c in cands if c["truncated"]],
-                                  "matches": match_names(_setup_rows(), cands)})
+                                  "matches": match_names(_setup_rows(), cands),
+                                  "rig": rigbuild.build_rig(res["frames"])})
+
+    async def setup_rig_preview(request):
+        """Your frames (from a screenshot, or typed) -> groups and cues the way you laid them out."""
+        body = await request.json()
+        return web.json_response(rigbuild.build_rig(body.get("frames") or []))
+
+    async def setup_rig_save(request):
+        """Save the reviewed layout as my-rig.yaml and drive the show with it from now on."""
+        body = await request.json()
+        plan = body.get("plan") or {}
+        if not plan.get("groups"):
+            return web.json_response({"error": "nothing to save: read a screenshot first"}, status=400)
+        src = Path(engine.profile_path) if engine.profile_path else DEFAULT_PROFILE
+        out = rigbuild.save_rig(plan, src, MY_RIG)
+        engine.reload_profile(out)
+        n = sum(len(g["cues"]) for g in plan["groups"])
+        return web.json_response({"saved": str(out), "groups": len(plan["groups"]), "cues": n, "rows": _setup_rows()})
 
     async def setup_claude_key(request):
         body = await request.json()
@@ -283,6 +302,8 @@ def make_app(engine: Engine) -> web.Application:
     add_mcp(app, engine)
     app.router.add_post("/api/setup/screenshot", setup_screenshot)
     app.router.add_post("/api/setup/claude-key", setup_claude_key)
+    app.router.add_post("/api/setup/rig/preview", setup_rig_preview)
+    app.router.add_post("/api/setup/rig/save", setup_rig_save)
     app.router.add_post("/api/setup/match", setup_match)
     app.router.add_get("/api/setup", setup_get)
     app.router.add_post("/api/setup/test", setup_test)

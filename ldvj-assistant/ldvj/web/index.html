@@ -254,7 +254,7 @@
       <span id="learn-msg" class="muted"></span>
     </div>
     <div class="muted" style="margin:4px 0 8px">Best with Lightkey's DMX going out over <b>sACN</b> too (Lightkey's DMX output settings → add sACN): then the assistant sees each cue change the lights and needs nobody watching.</div>
-    <details style="margin:6px 0 10px"><summary class="muted" style="cursor:pointer">Fill the names in for me: paste your cue list, or read your Lightkey project</summary>
+    <details style="margin:6px 0 10px"><summary style="cursor:pointer"><b>Build it from my Lightkey layout</b> <span class="muted">(a screenshot of your Live view), or fill names in from a cue list or project</span></summary>
       <div class="row"><textarea id="match-text" rows="5" style="flex:1;background:#1d2029;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:8px"
         placeholder="One per line: cue names as they are in Lightkey, or addresses copied with External Control → Copy OSC Address"></textarea></div>
       <div class="row"><button class="b" id="match-go">Match these to the cues</button>
@@ -271,6 +271,15 @@
         <input type="password" id="claude-key" placeholder="sk-ant-..." style="width:220px">
         <button class="b" id="claude-key-save">Save key</button> <span id="claude-key-msg">(kept in your Mac's Keychain)</span></div>
       <div id="shot-frames" class="muted" style="margin:4px 0"></div>
+      <div id="rig-box" style="display:none;border:1px solid var(--line);border-radius:6px;padding:8px;margin-top:6px">
+        <b>Your layout, as the assistant will use it</b>
+        <div class="muted" style="margin:2px 0 6px">One group per Lightkey frame (split when a frame mixes kinds of cue), with exactly your cues.
+          <b>look</b> = one always up · <b>layer</b> = comes in as the energy rises, one at a time · <b>accent</b> = hits, blinders, blackouts ·
+          <b>manual</b> = never touched. Energy 1 is the calmest, 5 the biggest drop. Fix anything it got wrong, then save.</div>
+        <div id="rig-plan"></div>
+        <div class="row"><button class="b primary" id="rig-save">Use my layout (save to my-rig.yaml)</button>
+          <span class="muted" id="rig-msg"></span></div>
+      </div>
       <datalist id="lk-names"></datalist>
     </details>
     <div class="row">
@@ -631,9 +640,39 @@ async function readShot(blob) {
     return;
   }
   applyMatches(j);
+  if (j.rig) showRig(j.rig);
   $('#shot-frames').innerHTML = (j.frames || []).map(f => `<div><b>${esc(f.title || '(no frame title)')}</b>: ` +
     f.cues.map(c => esc(c.name) + (c.truncated ? '…' : '')).join(', ') + '</div>').join('');
 }
+let rigPlan = null;
+function showRig(plan) {
+  rigPlan = plan;
+  const modes = ['look', 'layer', 'accent', 'manual'];
+  $('#rig-plan').innerHTML = plan.groups.map((g, gi) => `<div style="margin:6px 0">
+    <b>${esc(g.title || g.id)}</b>
+    <select data-gm="${gi}">${modes.map(m => `<option ${m === g.mode ? 'selected' : ''}>${m}</option>`).join('')}</select>
+    <div class="row" style="flex-wrap:wrap;gap:6px;margin-top:3px">${g.cues.map((c, ci) => `<span style="border:1px solid var(--line);border-radius:4px;padding:2px 5px">
+      <input data-cn="${gi}.${ci}" value="${esc(c.name)}" style="width:${Math.max(6, c.name.length + 1)}ch" title="exactly as it is in Lightkey">
+      <select data-ce="${gi}.${ci}" title="energy">${[1, 2, 3, 4, 5].map(e => `<option ${e === c.energy ? 'selected' : ''}>${e}</option>`).join('')}</select>
+      <span class="muted">${esc((c.tags || []).join(' '))}</span></span>`).join('')}</div></div>`).join('');
+  $('#rig-box').style.display = '';
+}
+const TAGS_BY_ENERGY = {1: ['waiting', 'intro', 'end', 'ambient', 'breakdown', 'groove'], 2: ['intro', 'breakdown', 'groove'],
+  3: ['groove', 'build', 'drop'], 4: ['groove', 'drop'], 5: ['drop']};
+$('#rig-save').onclick = async () => {
+  if (!rigPlan) return;
+  document.querySelectorAll('[data-gm]').forEach(s => { rigPlan.groups[+s.dataset.gm].mode = s.value; });
+  document.querySelectorAll('[data-cn]').forEach(i => { const [g, c] = i.dataset.cn.split('.').map(Number);
+    rigPlan.groups[g].cues[c].name = i.value.trim(); });
+  document.querySelectorAll('[data-ce]').forEach(s => { const [g, c] = s.dataset.ce.split('.').map(Number);
+    const cue = rigPlan.groups[g].cues[c], e = +s.value;
+    if (e !== cue.energy && rigPlan.groups[g].mode !== 'accent') cue.tags = TAGS_BY_ENERGY[e];
+    cue.energy = e; });
+  const j = await (await fetch('/api/setup/rig/save', {method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({plan: rigPlan})})).json();
+  $('#rig-msg').textContent = j.error || `saved: ${j.groups} groups, ${j.cues} cues. The show runs on your layout now.`;
+  if (!j.error && typeof loadSetup === 'function') loadSetup();
+};
 $('#shot-file').onchange = e => readShot(e.target.files[0]);
 document.addEventListener('paste', e => {
   if (!$('#shot-zone').offsetParent) return;           // only while the Setup tab's box is open
