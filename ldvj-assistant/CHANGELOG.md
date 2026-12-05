@@ -1,5 +1,35 @@
 # What's new
 
+## v0.13.0 (sandbox)
+**It knows where it is in the song.** Under the beat grid: song 2, bar 41 of ~96 (43%) · groove bar 9 of ~16 · next change in ~7 bars (60%).
+- It follows each section's length in bars and expects the dance-music blocks (8, 16, 32). It learns the lengths it actually hears and keeps them from set to set.
+- It estimates how far through the song you are from how long songs have run.
+- It knows which drop of the song this is.
+
+**A more tasteful director:**
+- Groove looks change on the song's own blocks (counted from where the section started), and at the change it expects.
+- A fill on the last two beats before a change it's fairly sure of.
+- A song's first drop stays below the very biggest; the 5 is saved for its later drop. A drop you call with a size still gets that size.
+- Near the end of a song, the groove gives one party group back.
+
+**Learn mode** (the new Learn tab). You run the lights; it fires nothing and watches:
+- what you bring up and take down, bar by bar, against the section, the energy and the place in the song;
+- how many groups you put on party, which you leave out, how long you hold a look, whether you change ahead of the music, and what's up at a drop.
+
+It keeps all of this in learned/taste.json. Updates never touch that file, and each show counts a little less than the one after it, so it follows how you work now.
+
+Every mode then leans on what it has learned, wherever it has seen enough: your favourite cues for the moment, your party count, the layers you leave out, your look length, your drop groups.
+
+While you run, it makes its own choices quietly and scores how close they came to yours. Each show adds a bar to the chart on the Learn tab: that's how you watch it get better.
+
+Co-Pilot learns too.
+
+**How it sees what you fire:**
+- cues you click on this page or play on your controller count straight away;
+- to see cues you fire in Lightkey itself, run Setup → Auto-learn (MIDI) once, then in Lightkey set Send Feedback To "LDVJ Assistant Feedback".
+
+A rig built from your layout gives every cue its own MIDI note for this, so build it again from your screenshot to get them.
+
 ## v0.12.1 (sandbox)
 - **Contrast in the groove.** At most one or two fixture groups (stage, floods, washes, movers, blinders) are on their party cue at a time; the rest sit on their baselines. Each look change hands the party to different groups.
 - **All on is saved for the drop.** A drop brings every group to party and holds a big-moment look (your Global-Trips) through the drop, along with the blinder hit.

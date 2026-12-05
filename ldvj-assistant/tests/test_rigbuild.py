@@ -157,3 +157,10 @@ def test_a_groove_look_holds_for_16_bars(tmp_path):
             changes.append(clock.position(b).bar)
     gaps = {b - a for a, b in zip(changes, changes[1:])}
     assert changes and gaps == {16}, changes
+
+
+def test_every_cue_gets_its_own_midi_note_for_feedback(tmp_path):
+    p = load_profile(save_rig(build_rig(FRAMES), ROOT / "profiles" / "default.yaml", tmp_path / "r.yaml"))
+    notes = [(a["midi"]["ch"], a["midi"]["note"]) for c in p.cues if c.group.startswith("lk_") for a in c.on]
+    assert len(notes) == len(set(notes)) == sum(len(f["cues"]) for f in FRAMES)
+    assert all(ch < 16 for ch, _ in notes)                   # channel 16 is the assistant's own buttons

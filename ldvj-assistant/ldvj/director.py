@@ -19,9 +19,11 @@ from dataclasses import dataclass
 from .analysis import BREAKDOWN, BUILD, DROP, END, GROOVE, INTRO, WAITING, StructureState
 from .clock import BeatClock, BeatPos, countdown
 from .profile import Cue, Profile
+from .songmap import SongMap
 
 AUTONOMOUS = ("opener", "headliner")
-MODES = ("opener", "headliner", "copilot", "off")
+MODES = ("opener", "headliner", "copilot", "learn", "off")
+WATCHING = ("copilot", "learn")      # you run the lights; the assistant watches and learns
 
 
 @dataclass
@@ -82,6 +84,12 @@ class Director:
         self._copilot_pending: int | None = None
         self.winding_to_wait = False                       # music stopped: easing the rig down
         self.party_last: set[str] = set()                  # fixture groups on party in the last look
+        self.map = SongMap()                               # where we are in the song
+        self.taste = None                                  # what it has learned from watching you
+        self.shadow: "Director | None" = None              # Learn mode: its own choices, kept to itself
+        self.ctx_section, self.ctx_energy = WAITING, 0.5
+        self._drop_check: int | None = None
+        self._last_sec_for_taste = None
         self.song_bar0: int | None = None                  # bar the current song started on
 
     # ------------------------------------------------------------------ set arc
@@ -150,6 +158,10 @@ class Director:
         fresh = [c for c in pool if c.id not in recent[-2:]] or pool
         if current and len(fresh) > 1:
             fresh = [c for c in fresh if c.id != current[0].id] or fresh
+        if self.taste is not None and len(fresh) > 1:
+            # the cues you reach for in this kind of moment come up more often
+            w = [self.taste.cue_weight(self.ctx_section, c.id) for c in fresh]
+            return self.rng.choices(fresh, weights=w)[0]
         return self.rng.choice(fresh)
 
     # how many layers (chases, movers, FX over the base looks) a moment of this energy carries
@@ -163,7 +175,30 @@ class Director:
     PARTY_AT = {0: 0, 1: 0, 2: 0, 3: 1, 4: 2}
 
     def party_budget(self, target: int) -> int:
-        return self.PARTY_AT.get(target, 99)
+        base = self.PARTY_AT.get(target, 99)
+        if base >= 99:
+            return base
+        if self.taste is not None:
+            learned = self.taste.party_count(self.ctx_section, self.ctx_energy)
+            if learned is not None:
+                base = learned                 # as many as you usually have on party here
+        if self.map.place.progress > 0.85 and self.ctx_section == GROOVE:
+            base = max(0, base - 1)            # the song's nearly done: start giving some back
+        return base
+
+    def _skip_layer(self, group: str) -> bool:
+        """A layer you almost never have up in this kind of moment stays down."""
+        if self.taste is None:
+            return False
+        p, n = self.taste.presence(self.ctx_section, self.ctx_energy, group)
+        return n >= 32 and p < 0.15
+
+    def look_bars(self) -> int:
+        if self.taste is not None:
+            learned = self.taste.look_bars(GROOVE)
+            if learned:
+                return learned
+        return self.settings.look_change_bars
 
     _NOT_FIXTURES = re.compile(r"colou?r|^res_|position|chase|big|moves|fx|effect|global", re.I)
 
@@ -221,6 +256,7 @@ class Director:
         # contrast: only so many fixture groups go to their party cue; the rest stay on their
         # baseline. Take turns, so a different one gets the party each time the look changes.
         n_party = self.party_budget(target) if party is None else party
+        drop_set = self.taste.drop_groups(self.profile.groups()) if self.taste is not None else None
         partying = [g for g in self.fixture_groups() if picks.get(g) is not None and picks[g].energy >= 3]
         if len(partying) > n_party:
             last = self.party_last
@@ -239,6 +275,11 @@ class Director:
                 continue
             cue = picks[group]
             if cue is not None and mode == "layer" and group not in self.active:
+                if (party is None or party < 99) and self._skip_layer(group):
+                    continue                 # you don't use it here
+                if party is not None and party >= 99 and drop_set is not None and group not in drop_set \
+                        and group not in self.big_groups():
+                    continue                 # not one you bring in on a drop
                 if len(self._layers_on()) >= budget or (grow is not None and added >= grow):
                     continue                 # this layer waits for its turn
                 added += 1
@@ -343,6 +384,14 @@ class Director:
                 # bars.beats to go, the way you'd count it in: 3.4 3.3 3.2 3.1 2.4 ... 1.1
                 self.alerts.append(f"DROP {countdown(beats_left, self.clock.beats_per_bar)}")
 
+        self.ctx_section, self.ctx_energy = struct.section, struct.energy
+        if pos.is_downbeat:
+            prev = self.map.place.section
+            self.map.on_bar(pos.bar, struct.section, struct.song_number, struct.song_active)
+            if self.mode in WATCHING:
+                self._watch_bar(pos, struct, prev)
+        if self.shadow is not None:
+            self.shadow.on_beat(pos, struct, t)           # what it would have done (nothing is sent)
         if self.mode in AUTONOMOUS:
             acts += self._autonomous(pos, struct, t, drop_beat, conf)
         elif self.mode == "copilot":
@@ -356,6 +405,8 @@ class Director:
     def on_section(self, section: str, bar: int, pos: BeatPos | None = None,
                    struct: StructureState | None = None, t: float = 0.0) -> list[Act]:
         """New section heard. If it's still early in the bar, change the look right now."""
+        if self.shadow is not None:
+            self.shadow.on_section(section, bar, pos, struct, t)
         if section not in (INTRO, BREAKDOWN, BUILD, GROOVE, END, WAITING):
             return []
         self.pending_section = section
@@ -392,6 +443,10 @@ class Director:
 
     def on_drop_detected(self, beat: int, struct: StructureState, t: float) -> list[Act]:
         """The music actually dropped (heard it). Fire now if nothing fired for it yet."""
+        if self.shadow is not None:
+            self.shadow.on_drop_detected(beat, struct, t)
+        if self.mode in WATCHING:
+            self._drop_check = beat + self.clock.beats_per_bar     # see what you've got up a bar in
         if self.drop_fired_beat is not None and abs(beat - self.drop_fired_beat) <= 3:
             return []
         if self.mode in AUTONOMOUS:
@@ -406,6 +461,10 @@ class Director:
 
     def _fire_drop(self, beat: int, struct: StructureState, t: float, why: str) -> list[Act]:
         size = self.drop_size(t, struct)
+        p = self.map.place
+        if self.steer.drop_size is None and p.bar_in_song > 0 and p.drops_in_song <= 1 \
+                and size >= 5 and p.progress < 0.5:
+            size = 4                          # a song's first drop: keep the very biggest for its last
         big = size >= 3                     # a real drop: everything on, the one moment it's all on
         acts = self._look("drop", size, beat, f"{why} (size {size})", cap=max(size, 1), grow=None,
                           layers=99 if big else None, party=99 if big else None)
@@ -490,6 +549,7 @@ class Director:
             return acts
 
         acts += self._strikes(pos, struct, ceiling)
+        acts += self._anticipate(pos, struct, ceiling)
 
         # rotate looks at phrase tops while grooving (not straight after a drop)
         if pos.is_downbeat and struct.section in (GROOVE, DROP):
@@ -501,12 +561,37 @@ class Director:
                 acts += self._look("groove", self._groove_target(struct, ceiling, pos), pos.beat, "new song", change=True)
                 self.last_look_bar = pos.bar
                 self.last_look_kind = "groove"
-            elif (pos.is_phrase_start and bars_since >= self.settings.look_change_bars) or bars_since >= 2 * self.clock.phrase_bars:
+            elif self._look_due(pos, bars_since):
                 acts += self._look("groove", self._groove_target(struct, ceiling, pos), pos.beat, "new phrase",
                                    trim=not struct.winding_down)
                 self.last_look_bar = pos.bar
                 self.last_look_kind = "groove"
         return acts
+
+    def _look_due(self, pos: BeatPos, bars_since: int) -> bool:
+        """Change the groove look on the song's own blocks: every look_bars counted from where
+        this section started (not from whenever we last changed), or at the change we expect."""
+        hold = self.look_bars()
+        p = self.map.place
+        if bars_since < max(4, hold // 2):
+            return False
+        if p.bars_to_change is None:           # no song being followed: count from the last change
+            return pos.is_phrase_start and bars_since >= hold
+        if p.bars_to_change == 0 or (p.bar_in_section > 0 and p.bar_in_section % hold == 0):
+            return True
+        return bars_since >= 2 * hold
+
+    def _anticipate(self, pos: BeatPos, struct: StructureState, ceiling: int) -> list[Act]:
+        """The section probably changes at the next bar line: a fill on the last two beats."""
+        p = self.map.place
+        if struct.section != GROOVE or p.bars_to_change != 1 or p.change_conf < 0.45:
+            return []
+        if pos.beat_in_bar != self.clock.beats_per_bar - 2:
+            return []
+        target = self._groove_target(struct, ceiling, pos)
+        if target < 3:
+            return []
+        return self._strike("strike", target, pos.beat, f"fill: change likely ({p.change_conf:.0%})")
 
     def _strike(self, tag: str, size: int, beat: int, why: str) -> list[Act]:
         """One piano strike/pulse (the router lets go of it after its pulse_beats)."""
@@ -586,8 +671,56 @@ class Director:
         if self.steer.drop_beat is not None:
             self.steer.drop_beat += beats
 
+    # ------------------------------------------------------------------ learning
+    def start_learning(self, taste) -> None:
+        """Watch you: count what you do into taste; in Learn mode also run a shadow director."""
+        self.taste = taste
+        self.map.load_json(taste.d.get("songmap") or {})
+
+    def set_mode(self, mode: str) -> None:
+        self.mode = mode
+        if mode == "learn":
+            if self.shadow is None:
+                self.shadow = Director(self.profile, self.clock, "headliner", self.settings, seed=11)
+                self.shadow.taste = self.taste
+                self.shadow.map = self.map
+                self.shadow.set_start = self.set_start
+        else:
+            self.shadow = None
+
+    def your_lit(self) -> dict:
+        """What you have up, per look/layer group (from your cues, Lightkey's feedback, the controller)."""
+        lit = {}
+        for c, _ in self.user_open.values():
+            if self.profile.group_mode(c.group) in ("look", "layer"):
+                lit[c.group] = c
+        return lit
+
+    def scored_groups(self) -> list[str]:
+        return [g for g in self.profile.groups() if self.profile.group_mode(g) in ("look", "layer")]
+
+    def _watch_bar(self, pos: BeatPos, struct: StructureState, prev_section: str) -> None:
+        if self.taste is None or not struct.song_active:
+            return
+        lit = self.your_lit()
+        groups = self.scored_groups()
+        self.taste.observe_bar(struct.section, struct.energy, lit, self.fixture_groups(), groups)
+        if prev_section != struct.section:
+            self.taste.observe_section_change(pos.bar)
+        if self.shadow is not None and lit:
+            mine = {g: c for g, (c, _) in self.shadow.active.items() if g in groups}
+            self.taste.score(lit, mine, groups)
+        if self._drop_check is not None and pos.beat >= self._drop_check:
+            self.taste.observe_drop(lit, groups)
+            self._drop_check = None
+        self.taste.d["songmap"] = self.map.to_json()
+
     # ------------------------------------------------------------------ copilot
     def note_user_cue(self, cue: Cue, on: bool, beat: int) -> None:
+        if self.taste is not None and self.mode in WATCHING:
+            pos = self.clock.position(beat)
+            self.taste.observe_change(cue, on, self.ctx_section, pos.bar, pos.beat_in_bar, pos.bar_in_phrase,
+                                      grouped=self.profile.group_mode(cue.group) in ("look", "layer"))
         if on:
             if cue.exclusive:
                 for cid, (c, _) in list(self.user_open.items()):
@@ -670,4 +803,7 @@ class Director:
                       "bias": self.steer.bias, "hold": self.steer.hold, "blackout": self.steer.blackout},
             "alerts": list(self.alerts),
             "set_minutes": self.settings.set_minutes,
+            "song": self.map.place.as_dict(),
+            "learned": self.taste.summary() if self.taste is not None else None,
+            "shadow": {g: c.name for g, (c, _) in self.shadow.active.items()} if self.shadow is not None else None,
         }

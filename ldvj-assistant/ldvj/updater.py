@@ -35,7 +35,7 @@ PUBLIC = {"repo": "spencerhinklebiz/ldvj-assistant", "subdir": "", "token": Fals
 PRIVATE = {"repo": REPO, "subdir": SUBDIR, "token": True,
            "branches": {"stable": BRANCH, "sandbox": "claude/ldvj-sandbox"}}
 SOURCES = [PUBLIC, PRIVATE]
-KEEP = {".venv", ".update.json", ".update-token", ".anthropic-key", ".ldvj-settings.json", "profiles/my-rig.yaml", "recordings"}
+KEEP = {".venv", ".update.json", ".update-token", ".anthropic-key", ".ldvj-settings.json", "profiles/my-rig.yaml", "recordings", "learned"}
 KEYCHAIN_SERVICE = "ldvj-assistant-github"
 
 

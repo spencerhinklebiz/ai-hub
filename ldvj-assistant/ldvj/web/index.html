@@ -72,6 +72,7 @@
     <button data-mode="opener">Opener</button>
     <button data-mode="headliner">Headliner</button>
     <button data-mode="copilot">Co-Pilot</button>
+    <button data-mode="learn" title="You run the lights; the assistant watches and learns your style">Learn</button>
     <button data-mode="timecoder">TimeCoder</button>
     <button data-mode="setup">Setup</button>
   </div>
@@ -120,6 +121,7 @@
       <span class="section-badge" id="section">groove</span>
       <span class="muted" id="gridinfo"></span>
     </div>
+    <div class="row muted" id="songplace" title="Where it thinks it is in the song, and when it expects the next change"></div>
     <div class="row"><span class="muted" style="width:52px">energy</span><div class="meter" style="flex:1"><div id="energy"></div></div></div>
     <div class="row"><span class="muted" style="width:52px">input</span><div class="meter" style="flex:1"><div id="level"></div></div></div>
     <h2 style="margin-top:16px">Fix the grid</h2>
@@ -212,6 +214,19 @@
         <button class="b" id="start-set">Start set</button>
       </div>
       <div class="meter"><div id="progress" style="background:var(--accent)"></div></div>
+    </div>
+
+    <div id="learn-panel" class="hidden">
+      <h2 style="margin-top:16px">Learn mode</h2>
+      <p class="muted" style="margin:4px 0">You run the lights. The assistant fires nothing. It watches what you bring up and when,
+        against where the music is, and builds your taste from it. Every show it watches makes the other modes more like you.
+        It also makes its own choices quietly, and scores how close they came to yours.</p>
+      <div class="muted" id="learn-how" style="margin:4px 0"></div>
+      <div class="row"><b>Matches you now:</b> <span id="learn-now">–</span></div>
+      <div class="row muted" id="learn-totals"></div>
+      <div id="learn-history" style="display:flex;align-items:flex-end;gap:2px;height:48px;margin:6px 0"></div>
+      <h2 style="margin-top:10px">You have up</h2><div id="learn-yours" class="muted"></div>
+      <h2 style="margin-top:10px">It would have</h2><div id="learn-mine" class="muted"></div>
     </div>
 
     <div id="copilot-panel" class="hidden">
@@ -401,7 +416,8 @@ function layout() {
   $('#live').classList.toggle('hidden', uiMode === 'timecoder' || uiMode === 'setup');
   $('#setup').classList.toggle('hidden', uiMode !== 'setup');
   $('#tc').classList.toggle('hidden', uiMode !== 'timecoder');
-  $('#auto-panel').classList.toggle('hidden', uiMode === 'copilot');
+  $('#auto-panel').classList.toggle('hidden', uiMode === 'copilot' || uiMode === 'learn');
+  $('#learn-panel').classList.toggle('hidden', uiMode !== 'learn');
   $('#copilot-panel').classList.toggle('hidden', uiMode !== 'copilot');
 }
 
@@ -428,6 +444,31 @@ document.addEventListener('keydown', e => {
 });
 
 let first = true;
+function renderSong(s) {
+  const p = s.director.song;
+  if (!p || !p.song || p.section === 'waiting') { $('#songplace').textContent = ''; return; }
+  const chg = p.bars_to_change == null ? '' :
+    ` · next change in ~${p.bars_to_change} bar${p.bars_to_change === 1 ? '' : 's'} (${Math.round(p.change_conf * 100)}%)`;
+  $('#songplace').textContent = `song ${p.song}: bar ${p.bar_in_song + 1} of ~${p.expected_song_bars} (${Math.round(p.progress * 100)}%)` +
+    ` · ${p.section} bar ${p.bar_in_section + 1} of ~${p.expected_section_bars}` + chg +
+    (p.drops_in_song ? ` · drop ${p.drops_in_song}` : '');
+}
+function renderLearn(s) {
+  const L = s.director.learned; if (!L || uiMode !== 'learn') return;
+  $('#learn-now').textContent = L.match_now == null ? 'scoring starts once you have cues up' : `${Math.round(L.match_now * 100)}%`;
+  $('#learn-totals').textContent = `Watched ${L.shows} show${L.shows === 1 ? '' : 's'}, ${L.bars} bars, ${L.changes} of your cue changes.` +
+    (L.look_bars.groove ? ` You hold a groove look ~${L.look_bars.groove} bars.` : '') +
+    (L.changes_ahead ? ' You change ahead of the music: so will it.' : '');
+  $('#learn-history').innerHTML = (L.match_history || []).map(h =>
+    `<div title="${esc(h.date)}: ${Math.round(h.match * 100)}%" style="width:8px;background:var(--accent);height:${Math.max(2, h.match * 48)}px"></div>`).join('') ||
+    '<span class="muted">each show you run in Learn mode adds a bar here: how closely it matched you</span>';
+  const fb = (s.connections && s.connections.lightkey_feedback) || '';
+  $('#learn-how').innerHTML = /live/.test(fb) ? 'Lightkey feedback is live: it sees every cue you fire in Lightkey.' :
+    'To see the cues you fire in Lightkey itself: Setup → <b>Auto-learn (MIDI)</b>, clicking MIDI Learn on each cue in Lightkey as it asks, then in Lightkey set ' +
+    '<b>Send Feedback To</b> "LDVJ Assistant Feedback". Cues you fire from this page or your controller count already.';
+  $('#learn-yours').textContent = (s.director.user_open || []).map(c => c.name).join(' · ') || 'nothing yet';
+  $('#learn-mine').textContent = Object.values(s.director.shadow || {}).join(' · ') || '–';
+}
 function render(s) {
   state = s;
   if (first) {
@@ -445,6 +486,7 @@ function render(s) {
     $('#minutes').value = s.director.set_minutes; $('#link').value = s.link.mode; $('#latency').value = s.latency_ms;
   }
   $('#bpm').textContent = s.bpm.toFixed(1);
+  renderSong(s); renderLearn(s);
   $('#label').textContent = s.pos.label;
   const bx = $('#beats');
   if (bx.children.length !== s.pos.beats_per_bar) {

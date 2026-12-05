@@ -25,7 +25,7 @@ def main(argv=None) -> None:
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     r = sub.add_parser("run", help="live assistant with a control page")
-    r.add_argument("--mode", default="headliner", choices=["opener", "headliner", "copilot", "off"])
+    r.add_argument("--mode", default="headliner", choices=["opener", "headliner", "copilot", "learn", "off"])
     r.add_argument("--set-minutes", type=float, default=60)
     r.add_argument("--bpm", type=float, default=128, help="tempo to expect (helps with half/double-time)")
     r.add_argument("--link", default="off", choices=["off", "follow", "lead"])

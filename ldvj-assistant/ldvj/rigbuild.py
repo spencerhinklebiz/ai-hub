@@ -229,6 +229,7 @@ def _merge_same_ids(groups: list[dict]) -> None:
 def plan_to_profile(plan: dict) -> tuple[dict, list[dict]]:
     """The reviewed plan -> (groups section, cue list) for the profile file."""
     groups, cues = {}, []
+    n = 0
     for g in plan["groups"]:
         mode = g.get("mode", LAYER)
         opts = {"mode": mode, "release": g.get("release") or ("note_off" if mode == ACCENT else "toggle")}
@@ -240,7 +241,12 @@ def plan_to_profile(plan: dict) -> tuple[dict, list[dict]]:
             cue = {"id": c["id"], "name": c["name"], "group": g["id"], "energy": max(1, min(5, e)),
                    "zone": c.get("zone") or ("core" if e <= 3 else "full"),
                    "tags": list(c.get("tags") or TAGS_BY_ENERGY[max(1, min(5, e))]),
-                   "lightkey": {"cue": c["name"]}}
+                   "lightkey": {"cue": c["name"]},
+                   # a MIDI note too: the show is sent by name, but if you MIDI-learn these in
+                   # Lightkey (Setup → Auto-learn (MIDI)), its feedback tells the assistant what YOU
+                   # fire, which is how Learn mode watches you work
+                   "on": [{"midi": {"note": 36 + n % 64, "ch": 1 + n // 64}}]}
+            n += 1
             if mode == ACCENT:
                 cue["exclusive"] = False
                 if c.get("hold_beats"):

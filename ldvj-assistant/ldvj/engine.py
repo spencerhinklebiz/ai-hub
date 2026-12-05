@@ -21,6 +21,7 @@ from .learn import Learner
 from .link import LinkSync
 from .outputs import MidiWatcher, Router, list_midi_ports
 from .profile import Profile
+from .taste import Taste
 from .recorder import Recorder
 
 log = logging.getLogger("ldvj.engine")
@@ -47,11 +48,17 @@ class Engine:
     def __init__(self, profile: Profile, mode: str = "headliner", dry_run: bool = False,
                  link_mode: str = "off", set_minutes: float = 60.0, center_bpm: float = 128.0,
                  audio_device=None, demo: str | None = None, meter: str | int | None = None,
-                 profile_path: str | None = None):
+                 profile_path: str | None = None, taste_path: str | None = None):
         self.profile = profile
         self.lock = threading.RLock()
         self.clock = BeatClock(bpm=center_bpm, anchor=time.monotonic(), phrase_bars=profile.phrase_bars)
         self.director = Director(profile, self.clock, mode=mode, settings=Settings(set_minutes=set_minutes))
+        # what it has learned from watching you (a dry run, like the tests, never writes it)
+        self.taste = Taste(taste_path).load() if (taste_path or not dry_run) else Taste()
+        self._keep_taste = bool(taste_path) or not dry_run
+        self._taste_saved = time.monotonic()
+        self.director.start_learning(self.taste)
+        self.director.set_mode(mode)
         self.router = Router(profile, dry_run=dry_run)
         self.link = LinkSync(link_mode)
         self.center_bpm = center_bpm
@@ -116,8 +123,17 @@ class Engine:
         if self.resolume is not None and not self.router.dry_run:
             loop.create_task(self._resolume_loop())
 
+    def save_taste(self, force: bool = False) -> None:
+        if self._keep_taste and self.taste.dirty and (force or time.monotonic() - self._taste_saved > 60):
+            try:
+                self.taste.save()
+            except OSError as e:
+                log.warning("couldn't save what it learned: %s", e)
+            self._taste_saved = time.monotonic()
+
     def stop(self) -> None:
         self.running = False
+        self.save_taste(force=True)
         self.recorder.stop()
         self._stop_audio()
         if self.osc_in:
@@ -218,7 +234,7 @@ class Engine:
                     d.active[cue.group] = (cue, beat)
                 elif cur and cur[0].id == cue_id:
                     del d.active[cue.group]
-            if d.mode == "copilot":
+            if d.mode in ("copilot", "learn"):
                 d.note_user_cue(cue, on, beat)
 
     async def _resolume_loop(self) -> None:
@@ -303,6 +319,9 @@ class Engine:
         with self.lock:
             self.profile = new
             self.director.profile = new
+            self.director._fixtures = None
+            if self.director.shadow is not None:
+                self.director.shadow.profile, self.director.shadow._fixtures = new, None
             self.router.profile = new
             self.feedback = FeedbackState(new)
             self.profile_path = str(path)
@@ -478,6 +497,7 @@ class Engine:
                             "grid_conf": round(struct.grid_conf, 2), "trim_ms": round(self.clock.phase_trim * 1000, 1),
                             "input_db": round(getattr(self.analyzer, "input_db", -120), 1)}, now)
                 self.last_beat = b
+        self.save_taste()
 
     def _struct(self):
         from .analysis import StructureState
@@ -530,10 +550,14 @@ class Engine:
             beat = round(self.clock.beat_at(now))
             if cmd == "mode":
                 acts = d.cull_all(beat) if c.get("mode") != d.mode else []
-                d.mode = c.get("mode", d.mode)
+                d.set_mode(c.get("mode", d.mode))
                 self.apply(acts)
+                if d.mode == "learn":
+                    self._note("Learn mode: you run the lights, the assistant watches and learns")
             elif cmd == "start_set":
                 d.start_set(now, float(c.get("minutes") or d.settings.set_minutes))
+                self.taste.new_show()           # older shows fade a little: recent habits count most
+                self.save_taste(force=True)
                 self._note(f"set started: {d.settings.set_minutes:g} min")
             elif cmd == "downbeat":
                 self.clock.mark_downbeat(now)
@@ -678,12 +702,16 @@ class Engine:
                 cue = self.profile.cue(c.get("cue", ""))
                 if cue:
                     self.apply(d.fire_manual(cue, beat))
+                    if d.mode in ("copilot", "learn"):
+                        d.note_user_cue(cue, True, beat)      # your choice: it counts
             elif cmd == "release":
                 cue = self.profile.cue(c.get("cue", ""))
                 if cue:
                     if d.active.get(cue.group, (None,))[0] is cue:
                         del d.active[cue.group]
                     self.apply([Act("off", cue, "manual release", beat)])
+                    if d.mode in ("copilot", "learn"):
+                        d.note_user_cue(cue, False, beat)
             elif cmd == "link":
                 self.link.set_mode(c.get("mode", "off"))
                 if self.link.mode != "follow":
