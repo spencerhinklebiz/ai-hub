@@ -2,8 +2,10 @@
 
 How it works
   * Audio comes from an input device (microphone, or a line from the mixer) at 16 kHz mono.
-  * Every `step` seconds the last few seconds of audio are run through Whisper, a speech recognition model
-    that runs locally (faster-whisper on any computer; mlx-whisper on the GPU of Apple Silicon Macs).
+  * Every `step` seconds the last few seconds of audio are run through a speech recognition model that runs
+    locally. The default is NVIDIA's Parakeet TDT 0.6B (via onnx-asr): on test songs it got ~75% of the sung
+    words right with a median delay of ~1.1 s after each word ends, where Whisper small got 50-65% at 2-3 s.
+    Whisper (faster-whisper on any computer; mlx-whisper on the GPU of Apple Silicon Macs) is the fallback.
   * A word is shown once two passes in a row agree on it ("local agreement"). That keeps guesses that would
     flicker or change off the screen, at the cost of about one step of extra delay.
   * Whisper is known to invent text over music ("Thank you for watching", "♪"). Quiet audio is skipped, passes
@@ -48,8 +50,52 @@ def apple_silicon() -> bool:
     return platform.system() == "Darwin" and platform.machine() == "arm64"
 
 
+class Parakeet:
+    """NVIDIA Parakeet TDT 0.6B (onnx-asr). More accurate than Whisper on singing in our tests, no invented
+    "thank you for watching" text over instrumentals, and its word times aren't early (Whisper's are)."""
+    name = "Parakeet (CPU)"
+    early_starts = False
+    PIECE = 20 * RATE  # it's made for short pieces; prepare long files 20 s at a time
+
+    def __init__(self, size="auto", language="en", threads=0):
+        import onnx_asr
+        model = "nemo-parakeet-tdt-0.6b-v2" if language == "en" else "nemo-parakeet-tdt-0.6b-v3"  # v3: 25 languages
+        kw = {}
+        if threads:
+            import onnxruntime
+            so = onnxruntime.SessionOptions()
+            so.intra_op_num_threads = threads
+            kw["sess_options"] = so
+        self.model = onnx_asr.load_model(model, **kw).with_timestamps()
+        self.transcribe(np.zeros(RATE, dtype=np.float32), "")  # load it now, not on the first song
+
+    def _piece(self, audio):
+        r = self.model.recognize(audio)
+        toks = list(zip(r.tokens or [], r.timestamps or []))
+        words = []  # [start, end, text]
+        for i, (tok, ts) in enumerate(toks):
+            if tok.startswith(" ") or not words:
+                words.append([float(ts), float(ts) + 0.08, tok.strip()])
+            else:
+                words[-1][2] += tok
+            nxt = float(toks[i + 1][1]) if i + 1 < len(toks) else float(ts) + 0.24
+            words[-1][1] = min(nxt, float(ts) + 0.6)
+        return [(a, b, " " + t, 1.0) for a, b, t in words if t]
+
+    def transcribe(self, audio: np.ndarray, prompt: str) -> list[tuple[float, float, str, float]]:
+        out = []
+        for i in range(0, max(len(audio), 1), self.PIECE):
+            piece = audio[i:i + self.PIECE]
+            if len(piece) < RATE // 4:
+                break
+            off = i / RATE
+            out += [(a + off, b + off, t, p) for a, b, t, p in self._piece(piece)]
+        return out
+
+
 class FasterWhisper:
     name = "faster-whisper (CPU)"
+    early_starts = True  # word start times run ~0.6 s early on music
 
     def __init__(self, size="base", language="en", threads=0):
         from faster_whisper import WhisperModel
@@ -72,6 +118,7 @@ class FasterWhisper:
 
 class MLXWhisper:
     name = "mlx-whisper (Apple GPU)"
+    early_starts = True
 
     def __init__(self, size="base", language="en", threads=0):
         import mlx_whisper
@@ -96,8 +143,24 @@ class MLXWhisper:
         return out
 
 
+def has_parakeet() -> bool:
+    try:
+        import onnx_asr  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
 def load_engine(engine="auto", size="base", language="en", threads=0):
-    if engine in ("auto", "mlx") and apple_silicon():
+    """engine: auto (Parakeet if installed, else Whisper), parakeet, whisper (best Whisper here), mlx, faster."""
+    if engine == "parakeet" or (engine == "auto" and has_parakeet()):
+        try:
+            return Parakeet(size, language, threads)
+        except Exception:
+            if engine == "parakeet":
+                raise
+            log.exception("Parakeet didn't load; using Whisper instead")
+    if engine in ("auto", "whisper", "mlx") and apple_silicon():
         try:
             return MLXWhisper(size, language, threads)
         except ImportError:
@@ -282,7 +345,7 @@ class Listener:
     on_status(dict) reports level, state and timings for the control page."""
 
     def __init__(self, engine, device=None, file=None, step=1.0, gain=1.0, on_words=None, on_status=None, channel=None,
-                 on_audio=None, keep=6.0):
+                 on_audio=None, keep=6.0, fast=None):
         self.engine = engine
         # on_audio(last_seconds, time_of_last_sample) -> True when a prepared track is being followed, in which case
         # live transcription is skipped (it isn't needed, and it's the heavy part)
@@ -297,7 +360,10 @@ class Listener:
         self.channel = channel
         self.on_words = on_words or (lambda ws: None)
         self.on_status = on_status or (lambda s: None)
-        self.streamer = Streamer(engine, step=step)
+        # Parakeet waits for two passes to agree (75% right at ~1.1 s, against 66% at ~0.9 s showing first guesses)
+        if fast is None:
+            fast = getattr(engine, "early_starts", True)
+        self.streamer = Streamer(engine, step=step, fast=fast, window=8.0 if not fast else 10.0)
         self._q: list[np.ndarray] = []
         self._lock = threading.Lock()
         self._stop = threading.Event()

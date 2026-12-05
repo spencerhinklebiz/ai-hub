@@ -2,6 +2,7 @@
 import asyncio
 
 import numpy as np
+import pytest
 
 from lyricviz import hear
 from lyricviz.livewords import LiveCards, font_for, mask
@@ -139,3 +140,22 @@ def test_hub_listen_messages_reach_ears():
     hub.ears = FakeEars()
     asyncio.run(hub.from_control({"type": "listen", "on": True, "device": "USB", "mode": "word"}))
     assert hub.ears.calls == [("cfg", "word"), ("on", True, "USB")]
+
+
+def test_parakeet_words_from_tokens_and_long_audio_in_pieces():
+    from types import SimpleNamespace
+
+    from lyricviz import hear, prep
+
+    class FakeModel:
+        def recognize(self, audio):
+            return SimpleNamespace(tokens=[" W", "onder", "ing", " how", " I"], timestamps=[0.5, 0.6, 0.8, 1.2, 1.6])
+
+    p = hear.Parakeet.__new__(hear.Parakeet)
+    p.model = FakeModel()
+    words = p.transcribe(np.zeros(hear.RATE * 25, dtype=np.float32), "")
+    assert [w[2] for w in words] == [" Wondering", " how", " I"] * 2  # two 20 s pieces
+    assert words[0][:2] == (0.5, 1.2) and words[3][0] == pytest.approx(20.5)
+    # Parakeet's start times are used as they are; Whisper's are moved back
+    assert prep.heard_words(words[:1], early_starts=False)[0][0] == 0.5
+    assert prep.heard_words(words[:1], early_starts=True)[0][0] > 0.5

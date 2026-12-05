@@ -3,7 +3,8 @@ python-osc>=1.8      # Resolume plugin + Resolume OSC shortcuts
 skia-python>=87.5    # draws the lyrics for NDI
 numpy>=1.24
 cyndilib>=0.1.4      # NDI output (needs the free NDI runtime on Windows; bundled on macOS builds)
-faster-whisper>=1.1  # listens and writes down the sung words, on this computer (no internet needed after the first run)
+onnx-asr[cpu,hub]>=0.10  # listens and writes down the sung words with NVIDIA Parakeet, on this computer (most accurate here)
+faster-whisper>=1.1  # fallback: Whisper; listens and writes down the sung words, on this computer (no internet needed after the first run)
 sounddevice>=0.4     # audio input (microphone or a line from the mixer)
 mutagen>=1.45        # reads artist and title from the DJ's files
 mlx-whisper>=0.4 ; sys_platform == "darwin" and platform_machine == "arm64"  # same, on the Apple Silicon GPU (faster)

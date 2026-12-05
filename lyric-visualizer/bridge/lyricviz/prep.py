@@ -84,14 +84,15 @@ def onset(start: float, end: float, text: str) -> float:
     return max(start, end - dur)
 
 
-def heard_words(raw) -> list[tuple[float, float, str]]:
-    """Engine output (start, end, text, prob) -> cleaned (onset, end, text)."""
+def heard_words(raw, early_starts=True) -> list[tuple[float, float, str]]:
+    """Engine output (start, end, text, prob) -> cleaned (onset, end, text). Whisper's starts are moved back
+    (see onset); Parakeet's are already right (median +0.03 s on the test songs)."""
     from .hear import tidy
     out = []
     for s, e, t, _p in raw:
         t = tidy(t)
         if t:
-            out.append((round(onset(s, e, t), 3), round(e, 3), t))
+            out.append((round(onset(s, e, t) if early_starts else s, 3), round(e, 3), t))
     return out
 
 
@@ -500,7 +501,7 @@ class Library:
         engine = self._engine
         hyp = []
         if engine:
-            hyp = heard_words(engine.transcribe(audio, "Song lyrics."))
+            hyp = heard_words(engine.transcribe(audio, "Song lyrics."), getattr(engine, "early_starts", True))
         d["heard"] = hyp
 
         if d.get("edited"):

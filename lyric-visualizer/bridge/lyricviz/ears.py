@@ -3,7 +3,7 @@
 Two ways, chosen automatically all the time:
   * Prepared tracks (prep.py): the track playing is recognised from its fingerprint and its prepared words are shown
     on the beat (a little early, `lead`, to make up for NDI and Resolume), following the DJ's speed changes.
-  * Anything else: the singing is transcribed live (hear.py), about 1-2 s behind.
+  * Anything else: the singing is transcribed live (hear.py), about 1 s behind.
 
 Runs entirely on this computer. The control page only switches it on and off and picks the input; the words go
 to NDI even if no browser is open.
@@ -62,7 +62,9 @@ class Ears:
 
     def _pick(self):
         from . import hear
-        mlx = self.engine_name == "mlx" or (self.engine_name == "auto" and hear.apple_silicon())
+        if self.engine_name == "parakeet" or (self.engine_name == "auto" and hear.has_parakeet()):
+            return "parakeet", self.step or 0.5
+        mlx = self.engine_name in ("mlx", "whisper", "auto") and hear.apple_silicon()
         model = self.model if self.model != "auto" else ("small" if mlx else "base")
         step = self.step or (0.5 if mlx else 1.0)
         return model, step

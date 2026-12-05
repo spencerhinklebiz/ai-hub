@@ -51,7 +51,9 @@ async def run(args):
     ears = None
     if not args.no_listen:
         try:
-            import faster_whisper  # noqa: F401  (needed on every computer; mlx-whisper is optional on Apple Silicon)
+            from . import hear as _h
+            if not _h.has_parakeet():
+                import faster_whisper  # noqa: F401  (one of the two is needed; mlx-whisper is optional on Apple Silicon)
             from .ears import Ears
             library = None
             if not args.no_tracks:
@@ -59,10 +61,14 @@ async def run(args):
                 from .prep import Library
                 loop = asyncio.get_running_loop()
                 prep_model = args.prep_model
-                if prep_model == "auto":
-                    prep_model = "turbo" if (args.engine != "faster" and hear.apple_silicon()) else "small"
+                if prep_model == "auto":  # (Parakeet, the default engine, has one size and ignores this)
+                    prep_model = "turbo" if (args.engine not in ("faster", "parakeet") and hear.apple_silicon()) else "small"
+                def shared_engine():  # Parakeet is one model for both jobs: use the one already loaded for listening
+                    e = getattr(hub, "ears", None) and hub.ears.engine
+                    return e if isinstance(e, hear.Parakeet) else None
+
                 library = Library(Path(args.tracks_dir) if args.tracks_dir else None,
-                                  engine_loader=lambda: hear.load_engine(args.engine, prep_model, args.language),
+                                  engine_loader=lambda: shared_engine() or hear.load_engine(args.engine, prep_model, args.language),
                                   on_change=lambda item: loop.call_soon_threadsafe(
                                       lambda: asyncio.ensure_future(hub.broadcast({"type": "track", "track": item}, hub.controls))))
                 hub.library = library
@@ -137,10 +143,11 @@ def main(argv=None):
     g.add_argument("--input", help="audio input: name (or part of it) or number; default: the system input. See --list-inputs")
     g.add_argument("--list-inputs", action="store_true", help="list audio inputs and exit")
     g.add_argument("--model", default="auto", choices=["auto", "tiny", "base", "small", "medium", "turbo"],
-                   help="speech model: bigger is more accurate but slower (auto: small on Apple Silicon, base elsewhere)")
-    g.add_argument("--engine", default="auto", choices=["auto", "faster", "mlx"],
-                   help="auto: Apple GPU (mlx-whisper) on Apple Silicon if installed, else CPU (faster-whisper)")
-    g.add_argument("--step", type=float, help="seconds between passes (auto: 0.6 on Apple GPU, 1.0 on CPU)")
+                   help="Whisper size: bigger is more accurate but slower (auto: small on Apple Silicon, base elsewhere)")
+    g.add_argument("--engine", default="auto", choices=["auto", "parakeet", "whisper", "faster", "mlx"],
+                   help="auto: Parakeet if installed (most accurate on singing, ~1 s behind); whisper: mlx-whisper on "
+                        "Apple Silicon, else faster-whisper")
+    g.add_argument("--step", type=float, help="seconds between passes (auto: 0.5 for Parakeet and the Apple GPU, 1.0 for Whisper on CPU)")
     g.add_argument("--language", default="en", help="language sung, e.g. en, es, de (default en)")
     g.add_argument("--lead", type=float, default=0.12,
                    help="prepared tracks: show each word this many seconds early, to make up for NDI/Resolume (default 0.12)")

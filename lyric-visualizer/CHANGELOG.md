@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.0 — 2026-12-05
+Live words: faster and more accurate.
+- Live transcription now uses **NVIDIA Parakeet TDT 0.6B** (on this computer, via onnx-asr) instead of Whisper. On our test songs it got ~75% of the sung words right about 1.1 s after each word, where Whisper got 50–65% 2–3 s late. It also doesn't invent text over instrumentals.
+- Preparing tracks uses Parakeet too (81% of words right on its own, against 72% for Whisper turbo), and the same loaded model serves both.
+- Whisper stays as the fallback: `--engine whisper` (or `mlx` / `faster`).
+- First start downloads the Parakeet model (about 2.4 GB) once.
+
 ## 0.7.0 — 2026-12-03
 Prepared tracks: words on the beat.
 - **DJ's tracks** in the control page: drag in the DJ's files or folder (or Choose files / Choose folder). Each track is fingerprinted, its lyrics are looked up (LRCLIB; Musixmatch with your own licence key) and lined up with that exact file, or transcribed when none are found. Review and correct the words per track.

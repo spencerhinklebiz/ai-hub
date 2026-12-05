@@ -21,7 +21,7 @@ That's all. It keeps working with the browser closed or hidden behind Resolume.
 
 ## Prepare the DJ's tracks (words on the beat)
 
-Live transcription runs 1–2 seconds behind and gets some words wrong. If you can get the DJ's tracks before the
+Live transcription runs about 1 second behind and gets roughly one word in four wrong. If you can get the DJ's tracks before the
 set (their thumb drive or a download link), prepare them and the words land **on the beat**:
 
 1. In the control page, under **DJ's tracks**, drag the files (or the whole folder) onto the box, or press
@@ -53,6 +53,20 @@ Test it without a microphone: `--listen-file song.mp3` plays a file into it in r
 
 The status line under the button shows how long each pass takes; if it says the computer is struggling to keep
 up, use a smaller model.
+
+## How fast and how accurate is live?
+
+Measured on four test songs (75 s each, full mix, words checked against the real lyrics):
+
+| Live engine | Words right | Delay after each word ends |
+|---|---|---|
+| **Parakeet TDT 0.6B** (default from 0.8.0) | ~75% | ~1.1 s (median) |
+| Whisper small (0.6–0.7 default) | 50–65% | 2–3 s |
+| Prepared track (fingerprint) | the prepared words | on the beat (median +0.02 s) |
+
+A word can't be written down before it has been sung, so live transcription can never be instant: the
+only way to have words up on time (or early) is a prepared track. Bridge option `--engine whisper` goes back
+to Whisper.
 
 ## Other ways to run it
 
