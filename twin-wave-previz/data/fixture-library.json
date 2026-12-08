@@ -1,0 +1,129 @@
+{
+  "note": "Draft profiles. None is verified against a manual or a Lightkey profile yet. Replace or edit them in the app (Fixtures tab) once the real profiles arrive.",
+  "profiles": [
+    {
+      "id": "beam300-14ch-draft",
+      "name": "300 W LED beam, 14 ch (draft)",
+      "category": "beam",
+      "verified": false,
+      "source": "Typical layout of 300 W LED beam movers sold under SHEHDS and similar names. Not checked against the real manual.",
+      "watts": 300,
+      "beamAngle": 2.5,
+      "panRange": 540,
+      "tiltRange": 270,
+      "channels": [
+        { "type": "pan" }, { "type": "panFine" }, { "type": "tilt" }, { "type": "tiltFine" },
+        { "type": "colorWheel" }, { "type": "shutter" }, { "type": "dimmer" },
+        { "type": "ignore", "label": "Gobo" }, { "type": "ignore", "label": "Prism" }, { "type": "ignore", "label": "Prism rotation" },
+        { "type": "ignore", "label": "Frost" }, { "type": "ignore", "label": "Focus" },
+        { "type": "ignore", "label": "Pan/tilt speed" }, { "type": "ignore", "label": "Reset" }
+      ],
+      "colorWheel": [
+        { "from": 0, "to": 9, "color": "#ffffff", "name": "White" },
+        { "from": 10, "to": 19, "color": "#ff2a1a", "name": "Red" },
+        { "from": 20, "to": 29, "color": "#ff9a1a", "name": "Orange" },
+        { "from": 30, "to": 39, "color": "#ffee22", "name": "Yellow" },
+        { "from": 40, "to": 49, "color": "#3cff3c", "name": "Green" },
+        { "from": 50, "to": 59, "color": "#1a3cff", "name": "Blue" },
+        { "from": 60, "to": 69, "color": "#2affff", "name": "Cyan" },
+        { "from": 70, "to": 79, "color": "#ff2aff", "name": "Magenta" },
+        { "from": 80, "to": 89, "color": "#ffc070", "name": "CTO" },
+        { "from": 90, "to": 99, "color": "#b6e4ff", "name": "Ice" },
+        { "from": 100, "to": 109, "color": "#ff7aa0", "name": "Pink" },
+        { "from": 110, "to": 119, "color": "#8a3cff", "name": "Lavender" },
+        { "from": 120, "to": 127, "color": "#aaff3c", "name": "Lime" }
+      ],
+      "colorWheelSpin": { "from": 128, "to": 255 },
+      "shutter": [
+        { "from": 0, "to": 7, "mode": "closed" },
+        { "from": 8, "to": 15, "mode": "open" },
+        { "from": 16, "to": 131, "mode": "strobe", "hzFrom": 1, "hzTo": 20 },
+        { "from": 132, "to": 255, "mode": "open" }
+      ]
+    },
+    {
+      "id": "flood-rgbw-6ch-draft",
+      "name": "LED flood RGBW, 6 ch (draft)",
+      "category": "wash",
+      "verified": false,
+      "source": "Generic RGBW flood layout. The 440 W figure is the model-name wattage, not measured.",
+      "watts": 440,
+      "beamAngle": 60,
+      "channels": [{ "type": "dimmer" }, { "type": "red" }, { "type": "green" }, { "type": "blue" }, { "type": "white" }, { "type": "strobe" }],
+      "shutter": [{ "from": 0, "to": 9, "mode": "open" }, { "from": 10, "to": 255, "mode": "strobe", "hzFrom": 1, "hzTo": 20 }]
+    },
+    {
+      "id": "par-rgbw-7ch-draft",
+      "name": "LED par RGBW, 7 ch (draft)",
+      "category": "wash",
+      "verified": false,
+      "source": "Generic RGBW par layout.",
+      "watts": 32,
+      "beamAngle": 25,
+      "channels": [{ "type": "dimmer" }, { "type": "red" }, { "type": "green" }, { "type": "blue" }, { "type": "white" }, { "type": "strobe" }, { "type": "ignore", "label": "Mode" }],
+      "shutter": [{ "from": 0, "to": 9, "mode": "open" }, { "from": 10, "to": 255, "mode": "strobe", "hzFrom": 1, "hzTo": 20 }]
+    },
+    {
+      "id": "tube-rgb-4ch-draft",
+      "name": "LED tube RGB, 4 ch, single colour (draft)",
+      "category": "tube",
+      "verified": false,
+      "source": "Whole tube as one colour. Pixel modes are not drafted.",
+      "watts": 100,
+      "beamAngle": 160,
+      "channels": [{ "type": "dimmer" }, { "type": "red" }, { "type": "green" }, { "type": "blue" }]
+    },
+    {
+      "id": "uplight-rgbwauv-8ch-draft",
+      "name": "Battery uplight RGBWA+UV, 8 ch (draft)",
+      "category": "uplight",
+      "verified": false,
+      "source": "Typical wireless battery uplight layout.",
+      "watts": 30,
+      "beamAngle": 25,
+      "channels": [{ "type": "dimmer" }, { "type": "red" }, { "type": "green" }, { "type": "blue" }, { "type": "white" }, { "type": "amber" }, { "type": "uv" }, { "type": "strobe" }],
+      "shutter": [{ "from": 0, "to": 9, "mode": "open" }, { "from": 10, "to": 255, "mode": "strobe", "hzFrom": 1, "hzTo": 20 }]
+    },
+    {
+      "id": "uplight-big-rgbwauv-8ch-draft",
+      "name": "Large battery uplight RGBWA+UV, 8 ch (draft)",
+      "category": "uplight",
+      "verified": false,
+      "source": "Typical wireless battery uplight layout (larger 9-LED unit).",
+      "watts": 90,
+      "beamAngle": 30,
+      "channels": [{ "type": "dimmer" }, { "type": "red" }, { "type": "green" }, { "type": "blue" }, { "type": "white" }, { "type": "amber" }, { "type": "uv" }, { "type": "strobe" }],
+      "shutter": [{ "from": 0, "to": 9, "mode": "open" }, { "from": 10, "to": 255, "mode": "strobe", "hzFrom": 1, "hzTo": 20 }]
+    },
+    {
+      "id": "generic-rgb-3ch",
+      "name": "Generic RGB, 3 ch",
+      "category": "wash",
+      "verified": false,
+      "source": "Generic.",
+      "watts": 50,
+      "beamAngle": 40,
+      "channels": [{ "type": "red" }, { "type": "green" }, { "type": "blue" }]
+    },
+    {
+      "id": "generic-dimmer-1ch",
+      "name": "Generic dimmer, 1 ch (white)",
+      "category": "wash",
+      "verified": false,
+      "source": "Generic.",
+      "watts": 100,
+      "beamAngle": 40,
+      "channels": [{ "type": "dimmer" }]
+    }
+  ],
+  "defaultsByKind": {
+    "300Beam": "beam300-14ch-draft",
+    "440Flood": "flood-rgbw-6ch-draft",
+    "32Par": "par-rgbw-7ch-draft",
+    "8Tube": "tube-rgb-4ch-draft",
+    "4Tube": "tube-rgb-4ch-draft",
+    "3BAT": "uplight-rgbwauv-8ch-draft",
+    "9BAT": "uplight-big-rgbwauv-8ch-draft",
+    "Lazer": "generic-dimmer-1ch"
+  }
+}

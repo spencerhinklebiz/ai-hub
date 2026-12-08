@@ -1,0 +1,434 @@
+// Side panels and top bar.
+
+import { el } from './util.js';
+import { CHANNEL_TYPES, CATEGORIES, sanitiseProfile } from './patch.js';
+
+function fill(node, ...kids) {
+  node.replaceChildren(...kids.flat().filter((k) => k !== null && k !== undefined && k !== false));
+}
+
+export function buildPanels(app) {
+  const $ = (id) => document.getElementById(id);
+
+  // ---- tabs
+  for (const b of document.querySelectorAll('#tabs button')) {
+    b.onclick = () => {
+      document.querySelectorAll('#tabs button').forEach((x) => x.classList.toggle('on', x === b));
+      document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', t.id === `tab-${b.dataset.tab}`));
+      renderTab(b.dataset.tab);
+    };
+  }
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Tab' && !e.target.closest('input, select, textarea')) {
+      e.preventDefault();
+      document.body.classList.toggle('nopanel');
+      app.resize();
+    }
+  });
+
+  // ---- top bar
+  const pick = $('stagePick');
+  const fillStages = () => {
+    pick.innerHTML = '';
+    const groups = new Map();
+    for (const s of app.stages) {
+      if (!groups.has(s.group)) groups.set(s.group, el('optgroup', { label: s.group }));
+      groups.get(s.group).append(el('option', { value: s.key }, s.title));
+    }
+    for (const g of groups.values()) pick.append(g);
+    pick.value = app.stage.key;
+  };
+  pick.onchange = () => app.setStage(pick.value);
+  $('btnRecord').onclick = () => app.toggleRecord();
+  $('camMode').onchange = (e) => app.cam.setMode(e.target.value);
+  for (const b of document.querySelectorAll('#camBar [data-preset]')) b.onclick = () => app.cam.preset(b.dataset.preset);
+
+  const renderers = { stage: renderStage, patch: renderPatch, fixtures: renderFixtures, dmx: renderDmx, video: renderVideo, view: renderView };
+  const current = () => document.querySelector('#tabs button.on')?.dataset.tab;
+  function renderTab(name) { renderers[name]?.(); }
+
+  app.on((evt) => {
+    if (evt === 'stage') { fillStages(); renderTab(current()); }
+    if (evt === 'tick') {
+      $('label').innerHTML = app.cam.label().join('<br>');
+      const live = app.dmxLive();
+      const pd = $('pillDmx');
+      const st = app.dmxStatus;
+      const listening = st && (st.artnet || st.sacn);
+      pd.textContent = live ? 'DMX: receiving' : listening ? 'DMX: listening, nothing yet' : 'DMX: not listening';
+      pd.className = `pill ${live ? 'ok' : listening ? 'warn' : 'bad'}`;
+      const src = app.projection.source;
+      const pv = $('pillVideo');
+      const hasTex = !!src.texture();
+      pv.textContent = `Video: ${src.label}${src.size ? ` ${src.size[0]}×${src.size[1]}` : ''}`;
+      pv.className = `pill ${src.kind === 'grid' ? 'warn' : hasTex ? 'ok' : src.kind === 'none' ? '' : 'bad'}`;
+      $('pillPower').textContent = `Power ≈ ${Math.round(app.rig.totalWatts)} W · ${(app.rig.totalWatts / 120).toFixed(1)} A @120 V`;
+      $('pillFps').textContent = `${app.fps.toFixed(0)} fps`;
+      $('pillFps').className = `pill ${app.fps >= 50 ? 'ok' : app.fps >= 30 ? 'warn' : 'bad'}`;
+      if (current() === 'dmx') updateDmxLive();
+    }
+    if (evt === 'dmx-status' && current() === 'dmx') renderDmxStatus();
+    if (evt === 'record') {
+      $('btnRecord').classList.toggle('on', !!app.recorder);
+      $('btnRecord').textContent = app.recorder ? '■ Stop' : '● Record';
+    }
+  });
+
+  // ================= Stage =================
+  function renderStage() {
+    const t = $('tab-stage');
+    const s = app.stage;
+    const fam = {};
+    for (const f of s.fixtures) fam[f.family] = (fam[f.family] || 0) + 1;
+    const famTxt = Object.entries(fam).map(([k, n]) => `${n} ${k}`).join(', ');
+    fill(t, 
+      el('h3', {}, s.title),
+      el('p', { class: 'small' }, s.group),
+      el('p', {}, s.idea || 'No design note for this stage.'),
+      el('h3', {}, 'In this stage'),
+      el('p', {}, `${s.sails.length} sails · ${s.scrim ? (s.scrim.vertical ? 'scrim as a backdrop' : 'scrim overhead') : 'no scrim'} · ${s.posts.length} posts · ${s.stands.length} stands · ${s.projectors.length} projectors`),
+      el('p', {}, `${s.fixtures.length} fixtures: ${famTxt}`),
+      s.group.includes('Sept') || s.group.includes('Oct') ? el('p', { class: 'note' }, 'Earlier rig: its depth (upstage/downstage) was assumed, because the source drawings were flat elevations.') : null,
+      s.warnings.length ? el('p', { class: 'note' }, s.warnings.join(' ')) : null,
+      el('h3', {}, 'Files'),
+      el('p', { class: 'small' }, `Stages from: ${app.stagesPath}`),
+      el('div', { class: 'row' },
+        el('button', { onclick: () => app.menu('open-stages') }, 'Open stages file…'),
+        el('button', { onclick: () => app.menu('open-show') }, 'Open show…'),
+        el('button', { onclick: () => app.menu('save-show') }, 'Save show…')),
+      el('div', { class: 'row' },
+        el('button', { onclick: () => app.menu('screenshot') }, 'Save screenshot…'),
+        el('button', { onclick: () => app.menu('export-masks') }, 'Export projector masks…')),
+      el('p', { class: 'small' }, 'A show file keeps the patch, your fixture types, the video layout, projector settings and the view.'),
+    );
+  }
+
+  // ================= Patch =================
+  function renderPatch() {
+    const t = $('tab-patch');
+    const ids = app.stage.fixtures.map((f) => f.id);
+    const conflicts = app.patch.conflicts(ids, app.library);
+    const profiles = app.library.all();
+    const rows = app.stage.fixtures.map((f) => {
+      const e = app.patch.get(f.id) || {};
+      const prof = app.library.get(e.profile);
+      const n = prof?.channels.length || 0;
+      const update = (k, v) => { app.patch.set(f.id, { [k]: v }); app.save(); app.joinUniverses(); renderPatch(); };
+      const sel = el('select', { onchange: (ev) => update('profile', ev.target.value) },
+        ...profiles.map((p) => el('option', { value: p.id, selected: p.id === e.profile }, p.name)));
+      const mover = prof && prof.channels.some((c) => c.type === 'pan');
+      const tr = el('tr', { class: `${conflicts.has(f.id) ? 'conflict' : ''} ${app.rig.selected === f.id ? 'sel' : ''}` },
+        el('td', { style: 'cursor:pointer', title: 'Show this fixture in the view', onclick: () => { app.rig.select(app.rig.selected === f.id ? null : f.id); renderPatch(); } }, f.id),
+        el('td', {}, sel),
+        el('td', {}, el('input', { type: 'number', min: 1, max: 63999, value: e.universe ?? 1, onchange: (ev) => update('universe', +ev.target.value) })),
+        el('td', {}, el('input', { type: 'number', min: 1, max: 512, value: e.address ?? 1, onchange: (ev) => update('address', +ev.target.value) })),
+        el('td', { class: 'small' }, n ? `to ${(e.address ?? 1) + n - 1}` : ''),
+        el('td', {}, mover ? el('span', {},
+          el('label', { title: 'Invert pan' }, el('input', { type: 'checkbox', checked: !!e.panInvert, onchange: (ev) => update('panInvert', ev.target.checked) }), 'P'),
+          el('label', { title: 'Invert tilt' }, el('input', { type: 'checkbox', checked: !!e.tiltInvert, onchange: (ev) => update('tiltInvert', ev.target.checked) }), 'T')) : ''),
+      );
+      return tr;
+    });
+    fill(t, 
+      el('h3', {}, 'Patch'),
+      el('p', {}, 'Set each fixture\'s type and DMX address to match Lightkey. One patch serves every stage: a fixture with the same name (Beam A1, Flood wash 2…) keeps its address when you switch stages. Click a name to find it in the view.'),
+      conflicts.size ? el('p', { class: 'note' }, `${conflicts.size} fixtures overlap or run past channel 512 (in red).`) : null,
+      el('div', { class: 'row' },
+        el('button', { onclick: () => { const n = app.patch.autoPatch(app.stage.fixtures, app.library).length; app.save(); app.joinUniverses(); renderPatch(); app.toast(n ? `Patched ${n}.` : 'Everything here is already patched.'); } }, 'Patch the unpatched'),
+        el('button', { onclick: () => { if (!confirm('Clear the addresses of every fixture in this stage and patch them again from universe 1, channel 1?')) return; ids.forEach((id) => app.patch.remove(id)); app.patch.autoPatch(app.stage.fixtures, app.library); app.save(); app.joinUniverses(); renderPatch(); } }, 'Re-patch this stage'),
+        el('button', { onclick: exportPatchCsv }, 'Export CSV…')),
+      el('table', {}, el('thead', {}, el('tr', {}, el('th', {}, 'Fixture'), el('th', {}, 'Type'), el('th', {}, 'Univ'), el('th', {}, 'Addr'), el('th', {}, ''), el('th', {}, 'Invert'))), el('tbody', {}, ...rows)),
+    );
+  }
+
+  function exportPatchCsv() {
+    const lines = ['Fixture,Type,Universe,Address,Channels'];
+    for (const f of app.stage.fixtures) {
+      const e = app.patch.get(f.id);
+      if (!e) continue;
+      const p = app.library.get(e.profile);
+      lines.push(`"${f.id}","${p?.name || e.profile}",${e.universe},${e.address},${p?.channels.length || ''}`);
+    }
+    app.bridge.saveText('Export patch', `patch_${app.stage.key}.csv`, lines.join('\n'));
+  }
+
+  // ================= Fixture types =================
+  let editing = null;
+  function renderFixtures() {
+    const t = $('tab-fixtures');
+    const all = app.library.all();
+    if (!editing || !app.library.get(editing)) editing = all[0].id;
+    const p = app.library.get(editing);
+    const ro = !!p.builtin;
+    const list = el('select', { size: 8, style: 'width:100%', onchange: (e) => { editing = e.target.value; renderFixtures(); } },
+      ...all.map((x) => el('option', { value: x.id, selected: x.id === editing }, `${x.name}${x.verified ? '' : '  (unverified)'}${x.builtin ? '' : '  ✎'}`)));
+    const draft = structuredClone(p);
+    const field = (label, key, type = 'text', opts = {}) => el('div', { class: 'row' }, el('label', {}, label),
+      el('input', { class: 'grow', type, value: draft[key] ?? '', disabled: ro, oninput: (e) => (draft[key] = type === 'number' ? +e.target.value : e.target.value), ...opts }));
+    const chanRows = el('div', {});
+    const drawChannels = () => {
+      fill(chanRows, ...draft.channels.map((c, i) => el('div', { class: 'chan' },
+        el('span', { class: 'small' }, i + 1),
+        el('select', { disabled: ro, onchange: (e) => (c.type = e.target.value) }, ...CHANNEL_TYPES.map((ty) => el('option', { value: ty, selected: ty === c.type }, ty))),
+        el('input', { placeholder: 'label', value: c.label || '', disabled: ro, oninput: (e) => (c.label = e.target.value) }),
+        el('button', { disabled: ro || i === 0, title: 'Up', onclick: () => { [draft.channels[i - 1], draft.channels[i]] = [draft.channels[i], draft.channels[i - 1]]; drawChannels(); } }, '↑'),
+        el('button', { disabled: ro || i === draft.channels.length - 1, title: 'Down', onclick: () => { [draft.channels[i + 1], draft.channels[i]] = [draft.channels[i], draft.channels[i + 1]]; drawChannels(); } }, '↓'),
+        el('button', { disabled: ro, title: 'Remove', onclick: () => { draft.channels.splice(i, 1); drawChannels(); } }, '×'))));
+    };
+    drawChannels();
+    const wheelTxt = (draft.colorWheel || []).map((s) => `${s.from}-${s.to} ${s.color} ${s.name || ''}`.trim()).join('\n');
+    const shutTxt = (draft.shutter || []).map((s) => `${s.from}-${s.to} ${s.mode}${s.mode === 'strobe' ? ` ${s.hzFrom}-${s.hzTo}` : ''}`).join('\n');
+    const wheelArea = el('textarea', { disabled: ro }, wheelTxt);
+    const shutArea = el('textarea', { disabled: ro }, shutTxt);
+    const spinIn = el('input', { disabled: ro, placeholder: 'e.g. 128-255', value: draft.colorWheelSpin ? `${draft.colorWheelSpin.from}-${draft.colorWheelSpin.to}` : '' });
+    const cat = el('select', { disabled: ro, onchange: (e) => (draft.category = e.target.value) }, ...CATEGORIES.map((c) => el('option', { value: c, selected: c === draft.category }, c)));
+
+    const saveDraft = () => {
+      try {
+        draft.colorWheel = parseRanges(wheelArea.value, (rest) => { const [color, ...name] = rest; if (!/^#[0-9a-f]{6}$/i.test(color || '')) throw new Error(`Colour "${color}" should look like #ff8800.`); return { color, name: name.join(' ') }; });
+        if (!draft.colorWheel.length) draft.colorWheel = null;
+        draft.shutter = parseRanges(shutArea.value, (rest) => {
+          const mode = rest[0];
+          if (!['open', 'closed', 'strobe'].includes(mode)) throw new Error(`Shutter mode "${mode}" should be open, closed or strobe.`);
+          const [a, b] = (rest[1] || '1-20').split('-').map(Number);
+          return { mode, hzFrom: a, hzTo: b };
+        });
+        if (!draft.shutter.length) draft.shutter = null;
+        const sp = spinIn.value.trim();
+        draft.colorWheelSpin = sp ? { from: +sp.split('-')[0], to: +sp.split('-')[1] } : null;
+        const saved = app.library.upsert(draft);
+        editing = saved.id;
+        app.save();
+        renderFixtures();
+        app.toast(`Saved ${saved.name}.`);
+      } catch (e) { app.toast(e.message, true); }
+    };
+
+    fill(t, 
+      el('h3', {}, 'Fixture types'),
+      el('p', {}, 'Each type is a channel layout. The built-in ones are drafts of common layouts and are marked unverified: duplicate one and edit it to match the manual or your Lightkey profile.'),
+      list,
+      el('div', { class: 'row' },
+        el('button', { onclick: () => { const c = structuredClone(p); c.id = `${p.id}-copy-${Date.now().toString(36)}`; c.name = `${p.name} (copy)`; delete c.builtin; editing = app.library.upsert(c).id; app.save(); renderFixtures(); } }, 'Duplicate'),
+        el('button', { onclick: importProfile }, 'Import…'),
+        el('button', { onclick: () => app.bridge.saveText('Export fixture type', `${p.id}.json`, JSON.stringify(p, null, 2)) }, 'Export…'),
+        ro ? null : el('button', { onclick: () => { if (confirm(`Delete ${p.name}?`)) { app.library.remove(p.id); app.save(); editing = null; renderFixtures(); } } }, 'Delete')),
+      el('h3', {}, p.name, ' ', el('span', { class: `badge ${p.verified ? '' : 'unv'}` }, p.verified ? 'verified' : 'unverified')),
+      p.source ? el('p', { class: 'small' }, p.source) : null,
+      ro ? el('p', { class: 'note' }, 'Built-in draft: duplicate it to edit.') : null,
+      field('Name', 'name'),
+      el('div', { class: 'row' }, el('label', {}, 'Kind'), cat),
+      field('Watts', 'watts', 'number'),
+      field('Beam angle °', 'beamAngle', 'number'),
+      field('Pan range °', 'panRange', 'number'),
+      field('Tilt range °', 'tiltRange', 'number'),
+      el('div', { class: 'row' }, el('label', {}, 'Verified'), el('input', { type: 'checkbox', checked: !!draft.verified, disabled: ro, onchange: (e) => (draft.verified = e.target.checked) })),
+      el('h3', {}, `Channels (${draft.channels.length})`),
+      chanRows,
+      ro ? null : el('button', { onclick: () => { draft.channels.push({ type: 'ignore' }); drawChannels(); } }, '+ Channel'),
+      el('h3', {}, 'Colour wheel'),
+      el('p', { class: 'small' }, 'One slot per line: from-to #colour name. Leave empty for RGB fixtures.'),
+      wheelArea,
+      el('div', { class: 'row' }, el('label', {}, 'Wheel spin range'), spinIn),
+      el('h3', {}, 'Shutter / strobe'),
+      el('p', { class: 'small' }, 'One range per line: from-to open | closed | strobe slowHz-fastHz.'),
+      shutArea,
+      ro ? null : el('div', { class: 'row' }, el('button', { class: 'primary', onclick: saveDraft }, 'Save fixture type')),
+    );
+  }
+
+  function parseRanges(text, rest) {
+    return text.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
+      const [range, ...more] = l.split(/\s+/);
+      const [from, to] = range.split('-').map(Number);
+      if (!(from >= 0 && to <= 255 && to >= from)) throw new Error(`"${l}": the range should look like 10-19.`);
+      return { from, to, ...rest(more) };
+    });
+  }
+
+  async function importProfile() {
+    const r = await app.bridge.openJSON('Import fixture type');
+    if (!r) return;
+    try {
+      const data = JSON.parse(r.text);
+      const list = Array.isArray(data) ? data : data.profiles || [data];
+      for (const p of list) { const c = { ...p }; delete c.builtin; app.library.upsert(sanitiseProfile(c)); }
+      app.save();
+      renderFixtures();
+      app.toast(`Imported ${list.length} fixture type${list.length > 1 ? 's' : ''}.`);
+    } catch (e) { app.toast(e.message, true); }
+  }
+
+  // ================= DMX =================
+  function renderDmx() {
+    const t = $('tab-dmx');
+    const cfg = { artnet: true, sacn: true, artnetOffset: 1, ...(app.settings.dmx || {}) };
+    const apply = async () => { app.settings.dmx = cfg; app.save(); app.dmxStatus = await app.bridge.dmxConfig(cfg); app.joinUniverses(); renderDmx(); };
+    fill(t, 
+      el('h3', {}, 'DMX in'),
+      el('p', {}, 'Lightkey drives every fixture here. Point a Lightkey output at this computer, on the universes in the Patch tab.'),
+      el('div', { class: 'row' }, el('label', {}, 'Art-Net'), el('input', { type: 'checkbox', checked: cfg.artnet, onchange: (e) => { cfg.artnet = e.target.checked; apply(); } }), el('span', { class: 'small' }, 'UDP 6454')),
+      el('div', { class: 'row' }, el('label', {}, 'sACN (E1.31)'), el('input', { type: 'checkbox', checked: cfg.sacn, onchange: (e) => { cfg.sacn = e.target.checked; apply(); } }), el('span', { class: 'small' }, 'UDP 5568, multicast')),
+      el('div', { class: 'row' }, el('label', {}, 'Art-Net numbering'),
+        el('select', { onchange: (e) => { cfg.artnetOffset = +e.target.value; apply(); } },
+          el('option', { value: 1, selected: cfg.artnetOffset === 1 }, 'Art-Net 0 = Universe 1'),
+          el('option', { value: 0, selected: cfg.artnetOffset === 0 }, 'Art-Net 1 = Universe 1'))),
+      el('p', { class: 'small' }, 'I don\'t know yet whether Lightkey counts Art-Net universes from 0 or 1. If a fixture answers one universe off, flip this.'),
+      el('p', { class: 'small' }, 'On one Mac, sACN is the safer choice: multicast reaches every program listening, while a unicast Art-Net packet may go to only one of them.'),
+      el('div', { id: 'dmxStatus' }),
+      el('h3', {}, 'Selected fixture'),
+      el('div', { id: 'dmxFixture' }, el('p', { class: 'small' }, 'Click a fixture name in the Patch tab to watch its channels here.')),
+    );
+    renderDmxStatus();
+  }
+
+  function renderDmxStatus() {
+    const box = document.getElementById('dmxStatus');
+    if (!box) return;
+    const s = app.dmxStatus || {};
+    const rows = (s.universes || []).map((u) => el('tr', {}, el('td', {}, u.universe), el('td', {}, u.protocol), el('td', {}, u.source), el('td', {}, `${u.rate}/s`), el('td', {}, u.live ? '●' : '○')));
+    fill(box, 
+      el('p', { class: 'small' }, `This computer: ${(s.addresses || []).join(', ') || 'no network address'} · listening on ${[s.artnet && 'Art-Net', s.sacn && 'sACN'].filter(Boolean).join(' + ') || 'nothing'}${s.sacnJoined?.length ? ` · sACN universes ${s.sacnJoined.join(', ')}` : ''}`),
+      (s.errors || []).length ? el('p', { class: 'note' }, s.errors.join(' · ')) : null,
+      rows.length ? el('table', {}, el('thead', {}, el('tr', {}, el('th', {}, 'Univ'), el('th', {}, 'From'), el('th', {}, 'Source'), el('th', {}, 'Rate'), el('th', {}, ''))), el('tbody', {}, ...rows))
+        : el('p', { class: 'small' }, 'No DMX received yet.'),
+    );
+  }
+
+  function updateDmxLive() {
+    const box = document.getElementById('dmxFixture');
+    if (!box || !app.rig.selected) return;
+    const it = app.rig.items.find((x) => x.def.id === app.rig.selected);
+    if (!it?.dmx) { fill(box, el('p', { class: 'small' }, `${app.rig.selected}: no DMX for it yet.`)); return; }
+    const { vals, entry, profile, decoded } = it.dmx;
+    fill(box, 
+      el('p', {}, `${it.def.id} · ${profile.name} · U${entry.universe}.${entry.address}`),
+      ...profile.channels.map((c, i) => el('div', { class: 'row' },
+        el('span', { class: 'small', style: 'width:110px' }, `${entry.address + i} ${c.label || c.type}`),
+        el('div', { class: 'dmxbar grow' }, el('div', { style: `width:${(vals[i] / 255) * 100}%` })),
+        el('span', { class: 'small', style: 'width:30px;text-align:right' }, vals[i]))),
+      el('p', { class: 'small' }, `Intensity ${(it.intensity * 100).toFixed(0)}%${decoded.pan !== null ? ` · pan ${decoded.pan.toFixed(1)}° · tilt ${decoded.tilt.toFixed(1)}°` : ''}`),
+    );
+  }
+
+  // ================= Video =================
+  async function renderVideo() {
+    const t = $('tab-video');
+    const pj = app.projection;
+    const L = pj.layout;
+    const src = pj.source;
+    const names = pj.projectors.map((p) => p.name);
+    const regrid = () => { if (src.kind === 'grid') src.useGrid(L, names); };
+    const num = (label, val, on, attrs = {}) => el('div', { class: 'row' }, el('label', {}, label), el('input', { type: 'number', value: val, ...attrs, onchange: (e) => on(+e.target.value) }));
+
+    // sources
+    let cams = [];
+    try { cams = (await navigator.mediaDevices?.enumerateDevices?.() || []).filter((d) => d.kind === 'videoinput'); } catch {}
+    const sy = await app.bridge.syphon.status();
+    const opts = [el('option', { value: 'grid' }, 'Test grid'), el('option', { value: 'none' }, 'No video')];
+    for (const s of sy.servers || []) opts.push(el('option', { value: `syphon:${s.uuid}` }, `Syphon: ${s.app || ''} ${s.name || ''}`.trim()));
+    for (const c of cams) opts.push(el('option', { value: `cam:${c.deviceId}` }, `Camera / NDI: ${c.label || 'video input'}`));
+    opts.push(el('option', { value: 'file' }, 'Video file…'));
+    const srcSel = el('select', { class: 'grow' }, ...opts);
+    srcSel.value = src.kind === 'grid' ? 'grid' : src.kind === 'none' ? 'none' : srcSel.value;
+    srcSel.onchange = async () => {
+      const v = srcSel.value;
+      try {
+        await app.bridge.syphon.disconnect();
+        if (v === 'grid') src.useGrid(L, names);
+        else if (v === 'none') src.useNone();
+        else if (v.startsWith('syphon:')) {
+          src.useSyphon(srcSel.selectedOptions[0].textContent);
+          const r = await app.bridge.syphon.connect(v.slice(7));
+          if (!r.ok) throw new Error(r.error);
+        } else if (v.startsWith('cam:')) await src.useCamera(v.slice(4), srcSel.selectedOptions[0].textContent);
+        else if (v === 'file') {
+          const i = el('input', { type: 'file', accept: 'video/*' });
+          i.onchange = () => i.files[0] && src.useFile(i.files[0]);
+          i.click();
+        }
+      } catch (e) { app.toast(e.message, true); src.useGrid(L, names); }
+    };
+
+    const tileRows = pj.projectors.map((p, i) => {
+      const tl = L.tiles[i] || (L.tiles[i] = { col: 0, row: 0 });
+      return el('div', { class: 'row' }, el('label', {}, p.name.split(' · ')[0]),
+        el('span', { class: 'small' }, 'column'), el('input', { type: 'number', min: 1, max: L.cols, value: tl.col + 1, onchange: (e) => { tl.col = Math.max(0, Math.min(L.cols - 1, +e.target.value - 1)); regrid(); app.save(); } }),
+        el('span', { class: 'small' }, 'row'), el('input', { type: 'number', min: 1, max: L.rows, value: tl.row + 1, onchange: (e) => { tl.row = Math.max(0, Math.min(L.rows - 1, +e.target.value - 1)); regrid(); app.save(); } }));
+    });
+
+    const projBlocks = pj.projectors.map((p, i) => {
+      const refit = () => { pj.refit(); app.save(); renderVideo(); };
+      const fitted = (0.5 / p.tan.x).toFixed(2);
+      return el('div', {},
+        el('h3', {}, p.name),
+        el('div', { class: 'row' }, el('label', {}, 'On'), el('input', { type: 'checkbox', checked: p.enabled, onchange: (e) => { p.enabled = e.target.checked; refit(); } })),
+        app.stage.scrim ? el('div', { class: 'row' }, el('label', {}, 'Scrim'),
+          el('input', { type: 'checkbox', checked: !!p.target.scrim, onchange: (e) => { p.target.scrim = e.target.checked; refit(); } }),
+          el('span', { class: 'small' }, 'across'),
+          el('input', { type: 'number', step: 0.05, min: 0, max: 1, value: p.target.span[0], onchange: (e) => { p.target.span[0] = +e.target.value; refit(); } }),
+          el('span', { class: 'small' }, 'to'),
+          el('input', { type: 'number', step: 0.05, min: 0, max: 1, value: p.target.span[1], onchange: (e) => { p.target.span[1] = +e.target.value; refit(); } })) : null,
+        el('div', { class: 'row' }, el('label', {}, 'Sails'),
+          el('select', { onchange: (e) => { p.target.sails = e.target.value; refit(); } },
+            ...[['all', 'all sails'], ['left', 'left sails'], ['right', 'right sails'], ['none', 'none']].map(([v, l]) => el('option', { value: v, selected: p.target.sails === v }, l)))),
+        el('div', { class: 'row' }, el('label', {}, 'Throw ratio'),
+          el('input', { type: 'number', step: 0.01, placeholder: fitted, value: p.throwRatio ?? '', onchange: (e) => { p.throwRatio = +e.target.value || null; refit(); } }),
+          el('span', { class: 'small' }, p.throwRatio ? 'from you' : `fitted: ${fitted} (blank = fit to the surfaces)`)),
+        num('Lumens', p.lumens, (v) => { p.lumens = v || 1; app.save(); }, { step: 100 }),
+      );
+    });
+
+    fill(t, 
+      el('h3', {}, 'Video in'),
+      el('p', {}, 'Resolume sends one canvas cut into 1080p outputs, like a video-wall controller. Each projector shows its own tile.'),
+      el('div', { class: 'row' }, el('label', {}, 'Source'), srcSel, el('button', { title: 'Look again for Syphon servers', onclick: async () => { await app.bridge.syphon.refresh(); renderVideo(); } }, '↻')),
+      sy.available ? null : el('p', { class: 'small' }, sy.error || 'Syphon is not available.'),
+      el('p', { class: 'small' }, 'Syphon: set Resolume\'s output to Syphon (same Mac). NDI: run NDI Virtual Input and pick it here as a camera. If Resolume was already running and its Syphon server doesn\'t show, press ↻.'),
+      el('div', { class: 'row' }, el('label', {}, 'Flip vertically'), el('input', { type: 'checkbox', checked: pj.flipY, onchange: (e) => (pj.flipY = e.target.checked) })),
+      el('h3', {}, 'Canvas'),
+      num('Width', L.width, (v) => { L.width = v; regrid(); app.save(); }, { step: 1920 }),
+      num('Height', L.height, (v) => { L.height = v; regrid(); app.save(); }, { step: 1080 }),
+      num('Columns', L.cols, (v) => { L.cols = Math.max(1, v); regrid(); app.save(); renderVideo(); }, { min: 1, max: 4 }),
+      num('Rows', L.rows, (v) => { L.rows = Math.max(1, v); regrid(); app.save(); renderVideo(); }, { min: 1, max: 4 }),
+      el('p', { class: 'small' }, `Each output: ${Math.round(L.width / L.cols)} × ${Math.round(L.height / L.rows)}`),
+      ...tileRows,
+      pj.projectors.length ? null : el('p', { class: 'note' }, 'This stage has no projectors.'),
+      ...projBlocks,
+      pj.projectors.length ? el('div', { class: 'row' }, el('button', { onclick: () => app.exportMasks() }, 'Export masks for Resolume…')) : null,
+      el('p', { class: 'small' }, 'Masks: each projector\'s 1080p view with its surfaces in white, plus the whole canvas with the masks in their tiles. Without real throw ratios, each lens is fitted to its surfaces.'),
+    );
+  }
+
+  // ================= View =================
+  function renderView() {
+    const t = $('tab-view');
+    const v = app.view;
+    const slider = (label, key, min, max, step) => el('div', { class: 'row' }, el('label', {}, label),
+      el('input', { type: 'range', min, max, step, value: v[key], class: 'grow', oninput: (e) => { v[key] = +e.target.value; app.applyView(); app.save(); } }));
+    const check = (label, key) => el('div', { class: 'row' }, el('label', {}, label),
+      el('input', { type: 'checkbox', checked: !!v[key], onchange: (e) => { v[key] = e.target.checked; app.applyView(); app.save(); } }));
+    fill(t, 
+      el('h3', {}, 'Atmosphere and levels'),
+      slider('Haze', 'haze', 0, 1, 0.01),
+      slider('Fixture level', 'fixtureLevel', 0, 3, 0.01),
+      slider('Beam level', 'beamLevel', 0, 3, 0.01),
+      slider('Projector level', 'projectorLevel', 0, 3, 0.01),
+      slider('Exposure', 'exposure', 0.2, 3, 0.01),
+      el('p', { class: 'small' }, 'Brightness is not calibrated to real lux: the levels set how fixtures and projection compare on screen.'),
+      el('h3', {}, 'Show'),
+      check('Halos at sources', 'halos'),
+      check('Wash beams in haze', 'washBeams'),
+      check('Fixture bodies', 'showBodies'),
+      check('Crowd', 'crowd'),
+      check('House lights', 'houseLights'),
+      el('h3', {}, 'Quality'),
+      el('div', { class: 'row' }, el('label', {}, 'Render'),
+        el('select', { onchange: (e) => { v.quality = e.target.value; app.applyView(); app.save(); } },
+          ...[['low', 'Low (for an 8 GB Mac running Resolume)'], ['medium', 'Medium'], ['high', 'High (Retina)']].map(([k, l]) => el('option', { value: k, selected: v.quality === k }, l)))),
+    );
+  }
+
+  fillStages();
+  renderStage();
+}
