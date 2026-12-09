@@ -32,6 +32,30 @@ Output one 3840×2160 canvas, split as a 2×2 video wall: P1 top-left, P2 top-ri
 
 **File › Export Masks** writes a 1920×1080 mask for each projector plus a canvas template you can use in Resolume's Advanced Output.
 
+## Recording three views
+
+Open the **Record** tab, or press **● Record** in the top bar.
+
+1. Pick three views. Use "My view" (follows you as you walk or fly) or any of the camera presets; Drift, Walk-up and Arc keep moving back and forth for the whole song.
+2. Pick the audio input that carries the song:
+   - To record what the DJ software or Resolume plays on this Mac, install a loopback such as BlackHole 2ch, send the audio to it, and choose it here.
+   - An audio interface input works too.
+3. Press **Start recording**. Lightkey drives the lights live as usual.
+
+You get three video files in the chosen folder (default: Movies/Twin Wave Previz). All three start on the same frame with the same audio, so they line up in an editor. The Record tab shows the file format and the frame rate actually reached.
+
+## Updates
+
+Use **Check for Updates** in the app menu, the Help menu, or the View tab. The app also checks quietly at start-up and shows a pill in the top bar when there's an update.
+
+- **Installed app:** reads GitHub Releases, downloads the new installer to Downloads, checks it and opens it. Drag the app onto Applications and choose Replace. The first time you open it, right-click › Open, because the app is not signed by Apple. Your patch and settings are kept.
+- **Running from source:** pulls the new commits on your branch, runs npm install if needed, and restarts.
+
+To make a release:
+1. Bump `version` in package.json.
+2. Add a section to CHANGELOG.md.
+3. Push a tag `twin-wave-previz-v<version>`. The GitHub Actions job builds the installer on a Mac and publishes it.
+
 ## Not verified yet
 
 - Fixture profiles, the patch, and Lightkey's Art-Net numbering.
@@ -41,3 +65,7 @@ Output one 3840×2160 canvas, split as a 2×2 video wall: P1 top-left, P2 top-ri
 - Brightness is relative, not calibrated to lux.
 - Fixture light is not shadowed by the sails.
 - The laser is not drawn.
+- **Three-view recording on the M1:**
+  - The speed hasn't been measured: it draws three views every frame.
+  - It hasn't been confirmed that macOS gives H.264 + AAC files. This Linux build only offers H.264 + Opus, which QuickTime may not play.
+- **Release build:** the release job hasn't run yet, so the first tag will show whether the Mac installer builds (node-syphon is a native module).

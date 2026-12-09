@@ -21,12 +21,14 @@
       <span id="pillVideo" class="pill">Video: test grid</span>
       <span id="pillPower" class="pill" title="Estimate from the colour power rule; model-name wattages, not measured">Power: 0 W</span>
       <span id="pillFps" class="pill">— fps</span>
+      <button id="pillUpdate" class="pill ok" hidden>Update available</button>
     </div>
     <button id="btnRecord" class="rec">● Record</button>
   </header>
   <main>
     <div id="viewport">
       <canvas id="view"></canvas>
+      <canvas id="recMonitor"></canvas>
       <div id="camBar">
         <select id="camMode" title="Camera">
           <option value="walk">Walk</option>
@@ -54,6 +56,7 @@
         <button data-tab="dmx">DMX in</button>
         <button data-tab="video">Video</button>
         <button data-tab="view">View</button>
+        <button data-tab="record">Record</button>
       </nav>
       <section id="tab-stage" class="tab on"></section>
       <section id="tab-patch" class="tab"></section>
@@ -61,6 +64,7 @@
       <section id="tab-dmx" class="tab"></section>
       <section id="tab-video" class="tab"></section>
       <section id="tab-view" class="tab"></section>
+      <section id="tab-record" class="tab"></section>
     </aside>
   </main>
   <div id="toast"></div>

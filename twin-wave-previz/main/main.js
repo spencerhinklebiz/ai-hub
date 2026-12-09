@@ -1,10 +1,11 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, dialog, Menu, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, Menu, shell, systemPreferences } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { DmxReceiver } = require('./dmx');
 const { SyphonInput } = require('./syphon');
+const { Updater } = require('./updater');
 
 const ROOT = path.join(__dirname, '..');
 const SETTINGS_FILE = () => path.join(app.getPath('userData'), 'settings.json');
@@ -12,6 +13,8 @@ const SETTINGS_FILE = () => path.join(app.getPath('userData'), 'settings.json');
 let win = null;
 const dmx = new DmxReceiver();
 const syphon = new SyphonInput(() => win, (s) => send('syphon-status', s));
+const updater = new Updater(() => win, (s) => send('update-status', s));
+const checkForUpdates = () => updater.check({ interactive: true });
 
 function send(channel, payload) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
@@ -52,7 +55,19 @@ function createWindow() {
 function buildMenu() {
   const isMac = process.platform === 'darwin';
   const template = [
-    ...(isMac ? [{ role: 'appMenu' }] : []),
+    ...(isMac ? [{
+      label: app.name,
+      submenu: [
+        { role: 'about' },
+        { label: 'Check for Updates…', click: checkForUpdates },
+        { type: 'separator' },
+        { role: 'services' },
+        { type: 'separator' },
+        { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' },
+        { type: 'separator' },
+        { role: 'quit' },
+      ],
+    }] : []),
     {
       label: 'File',
       submenu: [
@@ -75,6 +90,13 @@ function buildMenu() {
         { type: 'separator' },
         { role: 'togglefullscreen' },
         { role: 'toggleDevTools' },
+      ],
+    },
+    {
+      role: 'help',
+      submenu: [
+        { label: 'Check for Updates…', click: checkForUpdates },
+        { label: 'Releases on GitHub', click: () => shell.openExternal('https://github.com/spencerhinklebiz/ai-hub/releases') },
       ],
     },
   ];
@@ -134,7 +156,49 @@ ipcMain.handle('syphon-status', () => { syphon.listen(); return syphon.status();
 ipcMain.handle('syphon-refresh', () => syphon.refresh());
 ipcMain.handle('syphon-connect', (_e, uuid) => syphon.connect(uuid));
 ipcMain.handle('syphon-disconnect', () => { syphon.disconnect(); return true; });
-ipcMain.handle('app-info', () => ({ version: app.getVersion(), platform: process.platform, electron: process.versions.electron }));
+ipcMain.handle('app-info', () => ({ version: app.getVersion(), packaged: app.isPackaged, platform: process.platform, electron: process.versions.electron }));
+
+// ---------- updates ----------
+ipcMain.handle('update-check', (_e, opts) => updater.check({ interactive: !!(opts && opts.interactive) }));
+
+// ---------- recording: files are written as the video arrives ----------
+const recFiles = new Map();
+let recSeq = 0;
+ipcMain.handle('ask-microphone', async () => {
+  if (process.platform !== 'darwin') return true;
+  return systemPreferences.getMediaAccessStatus('microphone') === 'granted' || systemPreferences.askForMediaAccess('microphone');
+});
+ipcMain.handle('default-record-folder', () => path.join(app.getPath('videos'), 'Twin Wave Previz'));
+ipcMain.handle('choose-folder', async (_e, title) => {
+  const r = await dialog.showOpenDialog(win, { title, properties: ['openDirectory', 'createDirectory'] });
+  return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
+});
+ipcMain.handle('show-in-folder', (_e, { folder, name }) => {
+  const file = name ? path.join(folder, path.basename(name)) : null;
+  if (file && fs.existsSync(file)) shell.showItemInFolder(file);
+  else shell.openPath(folder);
+});
+ipcMain.handle('rec-open', async (_e, { folder, name }) => {
+  fs.mkdirSync(folder, { recursive: true });
+  const file = path.join(folder, path.basename(name));
+  const fh = await fs.promises.open(file, 'w');
+  const id = ++recSeq;
+  recFiles.set(id, { fh, file });
+  return id;
+});
+ipcMain.handle('rec-write', async (_e, { id, data }) => {
+  const r = recFiles.get(id);
+  if (!r) throw new Error('That recording file is not open.');
+  await r.fh.write(Buffer.from(data.buffer, data.byteOffset, data.byteLength));
+  return true;
+});
+ipcMain.handle('rec-close', async (_e, id) => {
+  const r = recFiles.get(id);
+  if (!r) return null;
+  recFiles.delete(id);
+  await r.fh.close();
+  return r.file;
+});
 
 // ---------- lifecycle ----------
 
@@ -149,10 +213,13 @@ app.whenReady().then(async () => {
     if (Object.keys(dirty).length) send('dmx-frame', dirty);
   }, 23);
   setInterval(() => send('dmx-status', dmx.status()), 1000);
+  // quiet update check a little after start-up (shows a pill in the top bar if there is one)
+  if (saved.autoUpdateCheck !== false) setTimeout(() => updater.check({ interactive: false }), 8000);
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
 
 app.on('window-all-closed', () => {
+  for (const r of recFiles.values()) r.fh.close().catch(() => {});
   syphon.disconnect();
   dmx.stop();
   app.quit();

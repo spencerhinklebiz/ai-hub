@@ -5,6 +5,7 @@
 export function getBridge() {
   if (window.previz) return window.previz;
   const dmxHandlers = [];
+  const recFiles = new Map();
   window.__injectDmx = (universes) => dmxHandlers.forEach((h) => h(universes));
   const download = (name, blob) => {
     const a = document.createElement('a');
@@ -37,6 +38,16 @@ export function getBridge() {
     onDmx: (fn) => dmxHandlers.push(fn),
     onDmxStatus: () => {},
     onMenu: () => {},
+    // recording in a browser: chunks are held in memory and downloaded at the end
+    askMicrophone: async () => true,
+    defaultRecordFolder: async () => 'Downloads',
+    chooseFolder: async () => 'Downloads',
+    showInFolder: async () => {},
+    recOpen: async (_folder, name) => { recFiles.set(name, []); return name; },
+    recWrite: async (id, data) => { recFiles.get(id).push(data); },
+    recClose: async (id) => { download(id, new Blob(recFiles.get(id))); recFiles.delete(id); },
+    updates: { check: async () => null },
+    onUpdateStatus: () => {},
     syphon: {
       hasSharedTexture: false,
       status: async () => ({ available: false, error: 'Syphon needs the desktop app on a Mac.', servers: [] }),

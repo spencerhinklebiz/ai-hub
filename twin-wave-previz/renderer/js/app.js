@@ -12,6 +12,7 @@ import { FixtureRig } from './fixtures.js';
 import { Projection, DEFAULT_LAYOUT } from './projection.js';
 import { CameraRig } from './camera.js';
 import { buildPanels } from './ui.js';
+import { MultiViewRecorder } from './recorder.js';
 
 const DEFAULT_VIEW = {
   haze: 0.6, fixtureLevel: 1, beamLevel: 1, projectorLevel: 1, exposure: 1,
@@ -40,10 +41,13 @@ class App {
     this.time = 0;
     this.fps = 0;
     this.listeners = new Set();
+    this.recorder = new MultiViewRecorder(this);
+    this.updateInfo = null; // the newest version found by the update check
   }
 
   async init() {
     this.settings = (await this.bridge.getSettings()) || {};
+    this.appInfo = await this.bridge.appInfo();
     this.view = { ...DEFAULT_VIEW, ...(this.settings.view || {}) };
     this.library = new FixtureLibrary(JSON.parse(await this.bridge.readBundled('fixture-library.json')));
     this.library.loadUser(this.settings.userProfiles || []);
@@ -67,6 +71,7 @@ class App {
     this.dmxStatus = await this.bridge.dmxConfig(this.settings.dmx || { artnet: true, sacn: true, artnetOffset: 1 });
     this.bridge.onMenu((cmd) => this.menu(cmd));
     this.bridge.syphon.onFrame((frame) => this.projection.source.pushFrame(frame));
+    this.bridge.onUpdateStatus?.((u) => { this.updateInfo = u; this.emit('update'); });
 
     buildPanels(this);
     this.projection.source.useGrid(this.projection.layout, this.projection.projectors.map((p) => p.name));
@@ -119,14 +124,14 @@ class App {
     this.shared.uAmbient.value.setScalar(v.houseLights ? 0.35 : 0.012);
     if (this.built) this.built.crowd.visible = v.crowd;
     const ratio = { low: 0.7, medium: 1, high: Math.min(2, window.devicePixelRatio || 1) }[v.quality] || 1;
-    this.renderer.setPixelRatio(ratio);
+    if (!this.recorder.active) this.renderer.setPixelRatio(ratio); // the recorder holds its own size
     this.resize();
   }
 
   resize() {
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
     if (!w || !h) return;
-    this.renderer.setSize(w, h, false);
+    if (!this.recorder.active) this.renderer.setSize(w, h, false);
     this.cam.resize(w, h);
   }
 
@@ -135,13 +140,17 @@ class App {
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
     this.time += dt;
-    this.fps = this.fps ? this.fps * 0.95 + (1 / Math.max(dt, 1e-3)) * 0.05 : 60;
+    // frames counted over each half second (a per-frame average reacts too slowly when frames are slow)
+    this._fpsN = (this._fpsN || 0) + 1;
+    if (!this._fpsT) this._fpsT = now;
+    if (now - this._fpsT >= 500) { this.fps = (this._fpsN * 1000) / (now - this._fpsT); this._fpsN = 0; this._fpsT = now; }
     this.cam.update(dt);
     this.rig.applyDmx(this.universes, this.time, dt);
     this.rig.update(this.view, this.shared, this.cam.camera);
     this.projection.update(this.view);
     this.shared.uTime.value = this.time;
-    this.renderer.render(this.scene, this.cam.camera);
+    if (this.recorder.active) this.recorder.renderViews();
+    else this.renderer.render(this.scene, this.cam.camera);
     if ((this._labelTick = (this._labelTick || 0) + 1) % 10 === 0) this.emit('tick');
   }
 
@@ -225,27 +234,23 @@ class App {
     if (dir) this.toast(`Saved ${files.length} masks to ${dir}`);
   }
 
-  // ---- recording (the 3D view, as video)
-  toggleRecord() {
-    if (this.recorder) { this.recorder.stop(); return; }
-    const types = ['video/mp4;codecs=avc1.640028', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
-    const mime = types.find((t) => window.MediaRecorder && MediaRecorder.isTypeSupported(t));
-    if (!mime) { this.toast('Recording is not available here.', true); return; }
-    const stream = this.canvas.captureStream(60);
-    const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 24e6 });
-    const chunks = [];
-    rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-    rec.onstop = async () => {
-      this.recorder = null;
-      this.emit('record');
-      const blob = new Blob(chunks, { type: mime });
-      const ext = mime.startsWith('video/mp4') ? 'mp4' : 'webm';
-      const p = await this.bridge.saveBinary('Save recording', `${this.stage.key}_${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.${ext}`, new Uint8Array(await blob.arrayBuffer()));
-      if (p) this.toast(`Saved ${p}`);
-    };
-    rec.start(1000);
-    this.recorder = rec;
-    this.emit('record');
+  // ---- recording: three views, each to its own file, with the song from a Mac audio input
+  async startRecording(opts) {
+    try {
+      await this.recorder.start(opts);
+    } catch (e) {
+      this.toast(`Could not start recording: ${e.message}`, true);
+    }
+  }
+
+  async stopRecording() {
+    const r = await this.recorder.stop();
+    if (!r) return;
+    const bad = r.files.filter((f) => f.error || !f.bytes);
+    if (bad.length) this.toast(`Recording problem: ${bad.map((f) => `${f.name}: ${f.error || 'empty'}`).join('; ')}`, true);
+    else this.toast(`Saved 3 videos (${Math.round(r.seconds)} s) to ${r.folder}`);
+    this.lastRecording = r;
+    this.emit('recorded');
   }
 
   toast(msg, bad) {

@@ -111,6 +111,33 @@ export class CameraRig {
     return here;
   }
 
+  // A preset's camera position and aim at time t (seconds), without touching the live camera.
+  // Moving presets go back and forth so they keep moving for the whole length of a song.
+  shotPose(name, t = 0) {
+    const djZ = this.djHead.z;
+    const at = (x, dist, h = EYE_HEIGHT) => new THREE.Vector3(x, h, djZ + dist);
+    const look = this.focus.clone();
+    const pingPong = (seconds) => {
+      const k = (t / seconds) % 2;
+      return easeInOut(k <= 1 ? k : 2 - k);
+    };
+    switch (name) {
+      case 'foh': return { pos: at(0, 24 * FT), look };
+      case 'close': return { pos: at(0, 12 * FT), look };
+      case 'far': return { pos: at(0, 60 * FT), look };
+      case 'left': return { pos: at(-8, 18 * FT), look };
+      case 'right': return { pos: at(8, 18 * FT), look };
+      case 'drift': return { pos: at(-4, 26 * FT).lerp(at(4, 26 * FT), pingPong(20)), look };
+      case 'walkup': return { pos: at(0, 70 * FT).lerp(at(0, 14 * FT), pingPong(24)), look };
+      case 'arc': {
+        const r = 26 * FT, ang = -0.7 + 1.4 * pingPong(24);
+        return { pos: new THREE.Vector3(r * Math.sin(ang), EYE_HEIGHT, djZ + r * Math.cos(ang)), look };
+      }
+      case 'top': return { pos: new THREE.Vector3(0, 18, djZ + 14), look: new THREE.Vector3(0, 0, djZ - 2) };
+      default: return null;
+    }
+  }
+
   _jump(pos, look) {
     if (this.mode === 'orbit') {
       this.camera.position.copy(pos);

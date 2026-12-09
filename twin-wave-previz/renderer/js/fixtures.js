@@ -248,11 +248,31 @@ export class FixtureRig {
     return [c.r, c.g, c.b];
   }
 
+  // Halos at the sources, brighter when a fixture points at the viewer (forward scatter).
+  // Separate from update() so each recorded camera gets halos that face it.
+  updateHalos(view, camera) {
+    const tmp = new THREE.Vector3();
+    for (const it of this.items) {
+      if (!it.halo) continue;
+      const I = it.litLevel || 0;
+      if (it.lit && view.halos) {
+        tmp.copy(camera.position).sub(it.head).normalize();
+        const facing = Math.max(0, tmp.dot(it.dir));
+        const fs = 0.25 + 1.6 * Math.pow(facing, 6);
+        const base = { beam: 0.9, flood: 1.1, par: 0.55, uplight: 0.45, bigUplight: 0.6 }[it.def.family] || 0.5;
+        const s = base * (0.6 + 0.6 * Math.min(1, I)) * (0.5 + 0.5 * view.haze + 0.4 * fs);
+        it.halo.scale.set(s, s, s);
+        it.halo.position.copy(it.head);
+        it.halo.material.color.copy(it.color).multiplyScalar(Math.min(1.5, I * fs * (0.35 + 0.65 * view.haze)));
+        it.halo.visible = true;
+      } else it.halo.visible = false;
+    }
+  }
+
   // ---- after state is set: move heads, draw beams and halos, fill the light uniforms
   update(view, uniforms, camera) {
     const lights = [];
     let watts = 0;
-    const tmp = new THREE.Vector3();
     for (const it of this.items) {
       const f = it.def;
       const { profile } = this.profileOf(it);
@@ -315,22 +335,11 @@ export class FixtureRig {
         it.beam.visible = true;
       } else if (it.beam) it.beam.visible = false;
 
-      // halo at the source (stronger when it points at the viewer: forward scatter)
-      if (it.halo) {
-        if (lit && view.halos) {
-          tmp.copy(camera.position).sub(it.head).normalize();
-          const facing = Math.max(0, tmp.dot(it.dir));
-          const fs = 0.25 + 1.6 * Math.pow(facing, 6);
-          const base = { beam: 0.9, flood: 1.1, par: 0.55, uplight: 0.45, bigUplight: 0.6 }[f.family] || 0.5;
-          const s = base * (0.6 + 0.6 * Math.min(1, I)) * (0.5 + 0.5 * view.haze + 0.4 * fs);
-          it.halo.scale.set(s, s, s);
-          it.halo.position.copy(it.head);
-          it.halo.material.color.copy(it.color).multiplyScalar(Math.min(1.5, I * fs * (0.35 + 0.65 * view.haze)));
-          it.halo.visible = true;
-        } else it.halo.visible = false;
-      }
+      it.lit = lit;
+      it.litLevel = I;
     }
     this.totalWatts = watts;
+    this.updateHalos(view, camera);
 
     // strongest lights first if there are too many for the shader
     lights.sort((a, b) => b.i - a.i);

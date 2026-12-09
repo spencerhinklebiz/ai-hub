@@ -37,6 +37,17 @@ window.previz = {
   onDmx: (fn) => ipcRenderer.on('dmx-frame', (_e, d) => fn(d)),
   onDmxStatus: (fn) => ipcRenderer.on('dmx-status', (_e, s) => fn(s)),
   onMenu: (fn) => ipcRenderer.on('menu', (_e, cmd) => fn(cmd)),
+  askMicrophone: () => ipcRenderer.invoke('ask-microphone'),
+  defaultRecordFolder: () => ipcRenderer.invoke('default-record-folder'),
+  chooseFolder: (title) => ipcRenderer.invoke('choose-folder', title),
+  showInFolder: (folder, name) => ipcRenderer.invoke('show-in-folder', { folder, name }),
+  recOpen: (folder, name) => ipcRenderer.invoke('rec-open', { folder, name }),
+  recWrite: (id, data) => ipcRenderer.invoke('rec-write', { id, data }),
+  recClose: (id) => ipcRenderer.invoke('rec-close', id),
+  updates: {
+    check: (opts) => ipcRenderer.invoke('update-check', opts || {}),
+  },
+  onUpdateStatus: (fn) => ipcRenderer.on('update-status', (_e, s) => fn(s)),
   syphon: {
     hasSharedTexture: !!sharedTexture,
     status: () => ipcRenderer.invoke('syphon-status'),

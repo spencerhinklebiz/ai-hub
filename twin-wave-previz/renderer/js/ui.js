@@ -2,6 +2,7 @@
 
 import { el } from './util.js';
 import { CHANNEL_TYPES, CATEGORIES, sanitiseProfile } from './patch.js';
+import { VIEW_CHOICES, pickVideoType } from './recorder.js';
 
 function fill(node, ...kids) {
   node.replaceChildren(...kids.flat().filter((k) => k !== null && k !== undefined && k !== false));
@@ -15,6 +16,7 @@ export function buildPanels(app) {
     b.onclick = () => {
       document.querySelectorAll('#tabs button').forEach((x) => x.classList.toggle('on', x === b));
       document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', t.id === `tab-${b.dataset.tab}`));
+      if (b.dataset.tab !== 'record') app.recorder.closeAudio(); // release the audio input when not needed
       renderTab(b.dataset.tab);
     };
   }
@@ -39,11 +41,17 @@ export function buildPanels(app) {
     pick.value = app.stage.key;
   };
   pick.onchange = () => app.setStage(pick.value);
-  $('btnRecord').onclick = () => app.toggleRecord();
+  // Record: stops a running recording, otherwise opens the Record tab to set one up
+  const openTab = (name) => document.querySelector(`#tabs button[data-tab="${name}"]`).click();
+  $('btnRecord').onclick = () => {
+    if (app.recorder.active) app.stopRecording();
+    else { document.body.classList.remove('nopanel'); app.resize(); openTab('record'); }
+  };
+  $('pillUpdate').onclick = () => app.bridge.updates.check({ interactive: true });
   $('camMode').onchange = (e) => app.cam.setMode(e.target.value);
   for (const b of document.querySelectorAll('#camBar [data-preset]')) b.onclick = () => app.cam.preset(b.dataset.preset);
 
-  const renderers = { stage: renderStage, patch: renderPatch, fixtures: renderFixtures, dmx: renderDmx, video: renderVideo, view: renderView };
+  const renderers = { stage: renderStage, patch: renderPatch, fixtures: renderFixtures, dmx: renderDmx, video: renderVideo, view: renderView, record: renderRecord };
   const current = () => document.querySelector('#tabs button.on')?.dataset.tab;
   function renderTab(name) { renderers[name]?.(); }
 
@@ -69,8 +77,17 @@ export function buildPanels(app) {
     }
     if (evt === 'dmx-status' && current() === 'dmx') renderDmxStatus();
     if (evt === 'record') {
-      $('btnRecord').classList.toggle('on', !!app.recorder);
-      $('btnRecord').textContent = app.recorder ? '■ Stop' : '● Record';
+      $('btnRecord').classList.toggle('on', app.recorder.active);
+      $('btnRecord').textContent = app.recorder.active ? '■ Stop' : '● Record';
+      if (current() === 'record') renderRecord();
+    }
+    if (evt === 'recorded' && current() === 'record') renderRecord();
+    if (evt === 'update') {
+      const u = app.updateInfo;
+      const show = !!(u && u.available);
+      $('pillUpdate').hidden = !show;
+      if (show) $('pillUpdate').textContent = u.mode === 'source' ? 'Update available' : `Update: ${u.version}`;
+      if (current() === 'view') renderView();
     }
   });
 
@@ -426,7 +443,129 @@ export function buildPanels(app) {
       el('div', { class: 'row' }, el('label', {}, 'Render'),
         el('select', { onchange: (e) => { v.quality = e.target.value; app.applyView(); app.save(); } },
           ...[['low', 'Low (for an 8 GB Mac running Resolume)'], ['medium', 'Medium'], ['high', 'High (Retina)']].map(([k, l]) => el('option', { value: k, selected: v.quality === k }, l)))),
+      el('h3', {}, 'App'),
+      el('div', { class: 'row' }, el('label', {}, 'Version'), el('span', { id: 'appVersion' }, app.appInfo ? app.appInfo.version : '…'),
+        el('span', { class: 'small' }, app.appInfo ? (app.appInfo.packaged ? '(installed app)' : '(running from source)') : '')),
+      el('div', { class: 'row' }, el('button', { class: 'primary', onclick: () => app.bridge.updates.check({ interactive: true }) }, 'Check for updates'),
+        el('span', { class: 'small' }, updateLine())),
+      el('div', { class: 'row' }, el('label', {}, 'Check when the app opens'),
+        el('input', { type: 'checkbox', checked: app.settings.autoUpdateCheck !== false, onchange: (e) => { app.settings.autoUpdateCheck = e.target.checked; app.save(); } })),
     );
+  }
+
+  function updateLine() {
+    const u = app.updateInfo;
+    if (!u) return '';
+    if (u.error) return `Last check failed: ${u.error}`;
+    if (u.available) return u.mode === 'source' ? `${u.behind} new change${u.behind > 1 ? 's' : ''} on ${u.branch}` : `${u.version} is available`;
+    return 'Up to date';
+  }
+
+  // ================= Record =================
+  // Three cameras, three files, one song: every file gets the same audio input and they all start together.
+  const rec = { meterRaf: 0 };
+  async function renderRecord() {
+    const t = $('tab-record');
+    const r = app.recorder;
+    const cfg = (app.settings.record ||= { views: ['live', 'foh', 'close'], size: '1080', fps: 30, audioDeviceId: '', folder: '' });
+    if (!cfg.folder) cfg.folder = await app.bridge.defaultRecordFolder();
+    const saveCfg = () => app.save();
+
+    if (r.active) {
+      const files = r.outputs.map((o, k) => el('li', { class: 'small' }, `View ${k + 1}: ${o.label} → ${o.name}`));
+      const time = el('div', { class: 'rec-time' }, fmt(r.elapsed()));
+      const rate = el('div', { class: 'small' }, '');
+      const meter = el('div', { class: 'meter' }, el('div'));
+      fill(t,
+        el('h3', {}, 'Recording'),
+        time,
+        rate,
+        el('div', { class: 'row' }, el('label', {}, 'Audio'), meter),
+        el('ul', {}, ...files),
+        el('p', { class: 'small' }, `Saving to ${r.folder}`),
+        el('button', { class: 'primary', onclick: () => app.stopRecording() }, '■ Stop recording'),
+        el('p', { class: 'small' }, 'You can keep walking or flying: "My view" follows you. The screen shows all three views while recording.'),
+      );
+      runMeter(meter, time, rate);
+      return;
+    }
+
+    let devices = [];
+    let audioErr = null;
+    try { devices = await app.recorder.listAudioInputs(); } catch (e) { audioErr = e.message; }
+    if (cfg.audioDeviceId && !devices.some((d) => d.id === cfg.audioDeviceId)) cfg.audioDeviceId = '';
+    if (cfg.audioDeviceId) app.recorder.openAudio(cfg.audioDeviceId).catch((e) => app.toast(`Audio input: ${e.message}`, true));
+
+    const viewSel = (k) => el('div', { class: 'row' }, el('label', {}, `View ${k + 1}`),
+      el('select', { class: 'grow', onchange: (e) => { cfg.views[k] = e.target.value; saveCfg(); } },
+        ...VIEW_CHOICES.map((v) => el('option', { value: v.id, selected: cfg.views[k] === v.id }, v.label))));
+    const meter = el('div', { class: 'meter' }, el('div'));
+    const audioSel = el('select', { class: 'grow', onchange: async (e) => {
+      cfg.audioDeviceId = e.target.value; saveCfg();
+      try { if (cfg.audioDeviceId) await app.recorder.openAudio(cfg.audioDeviceId); else app.recorder.closeAudio(); }
+      catch (err) { app.toast(`Audio input: ${err.message}`, true); }
+    } },
+      el('option', { value: '', selected: !cfg.audioDeviceId }, 'No audio'),
+      ...devices.map((d) => el('option', { value: d.id, selected: cfg.audioDeviceId === d.id }, d.label)));
+    const last = app.lastRecording;
+
+    fill(t,
+      el('h3', {}, 'Three views'),
+      el('p', { class: 'small' }, 'Each view is saved as its own video file. All three start on the same frame with the same audio, so they line up when you cut between them.'),
+      viewSel(0), viewSel(1), viewSel(2),
+      el('h3', {}, 'Song (Mac audio input)'),
+      el('div', { class: 'row' }, el('label', {}, 'Input'), audioSel, el('button', { onclick: renderRecord, title: 'Look for audio inputs again' }, '↻')),
+      el('div', { class: 'row' }, el('label', {}, 'Level'), meter),
+      audioErr ? el('p', { class: 'note' }, `Could not list audio inputs: ${audioErr}. Allow microphone access for Twin Wave Previz in System Settings › Privacy & Security › Microphone.`) : null,
+      el('p', { class: 'small' }, 'To record the song your DJ software or Resolume is playing on this Mac, send it to a loopback device such as BlackHole 2ch (free) and choose that here. An audio interface input works too. Lightkey keeps driving the lights live while you record.'),
+      el('h3', {}, 'Files'),
+      el('div', { class: 'row' }, el('label', {}, 'Size'),
+        el('select', { onchange: (e) => { cfg.size = e.target.value; saveCfg(); } },
+          el('option', { value: '1080', selected: cfg.size === '1080' }, '1920 × 1080'),
+          el('option', { value: '720', selected: cfg.size === '720' }, '1280 × 720 (lighter on an 8 GB Mac)'))),
+      el('div', { class: 'row' }, el('label', {}, 'Frame rate'),
+        el('select', { onchange: (e) => { cfg.fps = +e.target.value; saveCfg(); } },
+          ...[24, 30, 60].map((f) => el('option', { value: f, selected: cfg.fps === f }, `${f} fps`)))),
+      el('div', { class: 'row' }, el('label', {}, 'Folder'), el('span', { class: 'small grow' }, cfg.folder || 'none chosen'),
+        el('button', { onclick: async () => { const d = await app.bridge.chooseFolder('Folder for recordings'); if (d) { cfg.folder = d; saveCfg(); renderRecord(); } } }, 'Choose…')),
+      formatLine(),
+      el('p', { class: 'small' }, 'The app draws all three views every frame, so the frame rate drops while recording. If the FPS pill falls well below the frame rate chosen here, pick 720p or set Quality to Low in the View tab.'),
+      el('button', { class: 'primary', onclick: () => app.startRecording({ views: cfg.views, audioDeviceId: cfg.audioDeviceId, size: cfg.size, fps: cfg.fps, folder: cfg.folder }) }, '● Start recording'),
+      last ? el('div', {},
+        el('h3', {}, 'Last recording'),
+        el('p', { class: 'small' }, `${fmt(last.seconds)} · ${last.format} · recorded at ${last.fps.toFixed(0)} fps`),
+        el('ul', {}, ...last.files.map((f) => el('li', { class: 'small' }, `${f.name} · ${(f.bytes / 1e6).toFixed(1)} MB${f.error ? ` · ${f.error}` : ''}`))),
+        el('button', { onclick: () => app.bridge.showInFolder(last.folder, last.files[0]?.name) }, 'Show in Finder')) : null,
+    );
+    runMeter(meter, null);
+  }
+
+  function formatLine() {
+    const t = pickVideoType();
+    if (!t) return el('p', { class: 'note' }, 'Video recording is not available in this build.');
+    return el('p', { class: t.quicktime ? 'small' : 'note' }, `Format: ${t.label}.${t.quicktime ? '' : ' QuickTime may not play these files (or their sound); VLC does, and so can HandBrake or ffmpeg to convert them.'}`);
+  }
+
+  function runMeter(meter, time, rate) {
+    cancelAnimationFrame(rec.meterRaf);
+    const bar = meter.firstChild;
+    const loop = () => {
+      if (!meter.isConnected) return;
+      bar.style.width = `${Math.round(app.recorder.level() * 100)}%`;
+      if (time) time.textContent = fmt(app.recorder.elapsed());
+      if (rate) {
+        const f = app.recorder.recordedFps();
+        rate.textContent = f ? `Recording at ${f.toFixed(0)} of ${app.recorder.fps} fps` : '';
+        rate.className = f && f < app.recorder.fps * 0.8 ? 'note' : 'small';
+      }
+      rec.meterRaf = requestAnimationFrame(loop);
+    };
+    loop();
+  }
+
+  function fmt(sec) {
+    const m = Math.floor(sec / 60), s = Math.floor(sec % 60);
+    return `${m}:${String(s).padStart(2, '0')}`;
   }
 
   fillStages();
