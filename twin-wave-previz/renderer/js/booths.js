@@ -170,5 +170,8 @@ export function buildBooth(id, shared, sailGeometry) {
       box(W + 0.04, 0.035, D + 0.04, 0, H - 0.0175, 0, 0x1e1e22);
     }
   }
+  // a plain black board across the back, riser to deck, so the DJ's legs never show through
+  // gaps, under a floating front or between fins
+  if (id !== 'classic') box(W - 0.02, H - 0.03, 0.018, 0, (H - 0.03) / 2, -D / 2 + 0.012, 0x0a0a0b);
   return out;
 }

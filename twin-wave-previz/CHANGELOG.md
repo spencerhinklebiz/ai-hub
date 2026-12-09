@@ -1,5 +1,8 @@
 # Twin Wave Previz changes
 
+## 0.4.2
+- Every DJ table now has a plain black board across the back, so the DJ's legs never show through gaps, under the floating steel front or between the fins.
+
 ## 0.4.1
 - DJ tables rebuilt. Each one is now a single solid piece with a clean front to project on, and a dark recess at the floor so it sits like a real booth. Oak has a front that leans toward the crowd, clad in tight battens, under a walnut top. Rustic barn wood has stacked boards with black steel corners. Brutalist concrete is one cast mass with a slab jutting over the front and formwork lines across it. Thin folded steel is one white 10 mm sheet on wedge-shaped ends. Wave of fins has 31 white fins whose front edges trace a wave, so projection breaks into slices. Three shade sails wrap a black box.
 
