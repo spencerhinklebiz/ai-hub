@@ -1,5 +1,10 @@
 # Twin Wave Previz changes
 
+## 0.5.0
+- Phone link (Phone tab → Turn on): scan the QR code with your iPhone on the same Wi-Fi.
+  - **Walk it in AR** opens the current stage, full size and lit, in Apple's AR viewer. Walk round the stage and through the crowd. The lighting is frozen at the moment you tap it, and tapping again gets a fresh copy. "Save AR file…" saves the same file (.usdz) on the laptop.
+  - **Live look** streams the running previz to the phone. Drag, or turn the phone, to look around. Buttons jump between spots (front, middle, back, left, right, behind the DJ), and arrows step you 0.5 m. Turning the phone needs the secure link, so Safari warns once about the certificate.
+
 ## 0.4.2
 - Every DJ table now has a plain black board across the back, so the DJ's legs never show through gaps, under the floating steel front or between the fins.
 

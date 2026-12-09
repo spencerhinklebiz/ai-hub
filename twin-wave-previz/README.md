@@ -96,6 +96,15 @@ Open the **Record** tab, or press **● Record** in the top bar.
 
 You get three video files in the chosen folder (default: Movies/Twin Wave Previz). All three start on the same frame with the same audio, so they line up in an editor. The Record tab shows the file format and the frame rate actually reached.
 
+## Phone (AR and live look)
+
+Phone tab → **Turn on**, then scan the QR code with the iPhone camera. The phone and the laptop must be on the same Wi-Fi. The first time, macOS asks whether to allow incoming connections; choose Allow.
+
+- **Walk it in AR:** tap the AR button. The stage opens full size in Apple's AR viewer, centred on the crowd. Put it on an open floor and walk round it. It's a snapshot: lights and video are frozen as they were when you tapped. Tap again for a new one. On the Mac it takes a while to build (about 30 s in testing on Linux).
+- **Live look:** the running previz, streamed to the phone. Drag to look around, or tap **Turn to look** and move the phone. **Face stage** resets which way is forward. The spot buttons jump between places, and the arrows step 0.5 m.
+- Turning the phone needs the secure link (https, port 8643). Safari warns once because the certificate is made by the app: tap Show Details → visit this website.
+- Turn on House lights if the stage looks too dark in AR.
+
 ## Updates
 
 Use **Check for Updates** in the app menu, the Help menu, or the View tab. The app also checks quietly at start-up and shows a pill in the top bar when there's an update.
@@ -125,4 +134,9 @@ To make a release:
 - **Three-view recording on the M1:**
   - The speed hasn't been measured: it draws three views every frame.
   - It hasn't been confirmed that macOS gives H.264 + AAC files. This Linux build only offers H.264 + Opus, which QuickTime may not play.
+- **Phone link:** tested only with a desktop browser and a phone emulator on Linux, not on an iPhone.
+  - It hasn't been confirmed that the AR viewer opens the file over plain http on the local network.
+  - It hasn't been confirmed that Safari allows turning the phone to look after you accept the app's own certificate.
+  - Frame rate of the live look and the time to build the AR file on the M1 haven't been measured.
+  - How the AR viewer places a 30 m stage (it may offer to shrink it to fit) hasn't been seen.
 - **Release build:** the release job hasn't run yet, so the first tag will show whether the Mac installer builds (node-syphon is a native module).

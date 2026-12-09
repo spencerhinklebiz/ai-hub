@@ -14,6 +14,7 @@ import { CameraRig } from './camera.js';
 import { buildPanels } from './ui.js';
 import { MultiViewRecorder } from './recorder.js';
 import { FixtureEditor } from './fixtureEditor.js';
+import { PhoneLink } from './phone.js';
 import { Background } from './backgrounds.js';
 import { LightkeyLink } from './lkLink.js';
 import { KIND_FOR_FAMILY, FAMILY_LABEL } from './lightkey.js';
@@ -57,6 +58,7 @@ class App {
     this.updateInfo = null; // the newest version found by the update check
     this.bg = new Background(this.scene, this.shared);
     this.editor = new FixtureEditor(this); // moving and aiming fixtures by hand
+    this.phone = new PhoneLink(this);      // the QR-code link to a phone (AR snapshot and live look)
   }
 
   async init() {
@@ -92,6 +94,8 @@ class App {
     window.addEventListener('resize', () => this.resize());
     this._bindPlacing();
     this.editor.bind();
+    this.phone.bind();
+    if (this.settings.phoneOn) this.phone.start();
     this.resize();
     this.last = performance.now();
     this.renderer.setAnimationLoop(() => this.frame());
@@ -138,6 +142,7 @@ class App {
     this.joinUniverses();
     this.save();
     if (note) this.toast(note);
+    this.phone.sendInfo();
     this.emit('stage');
   }
 
@@ -473,6 +478,7 @@ class App {
     this.rig.update(this.view, this.shared, this.cam.camera);
     this.projection.update(this.view);
     this.shared.uTime.value = this.time;
+    this.phone.render();  // the phone's own view, when a phone is watching (drawn before the screen's)
     if (this.recorder.active) this.recorder.renderViews();
     else this.renderer.render(this.scene, this.cam.camera);
     if ((this._labelTick = (this._labelTick || 0) + 1) % 10 === 0) this.emit('tick');

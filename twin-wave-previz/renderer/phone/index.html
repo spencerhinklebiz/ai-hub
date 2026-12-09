@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Twin Wave Previz · Phone</title>
+<style>
+  :root { color-scheme: dark; --accent: #5fe0c0; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; font: 16px/1.4 -apple-system, system-ui, sans-serif; background: #0c0c10; color: #e8e8ee; }
+  #home { padding: max(20px, env(safe-area-inset-top)) 18px 30px; max-width: 520px; margin: 0 auto; }
+  h1 { font-size: 20px; margin: 0 0 2px; }
+  #stage { color: var(--accent); margin: 0 0 18px; font-weight: 600; }
+  .card { background: #17171e; border: 1px solid #2a2a34; border-radius: 16px; padding: 16px; margin-bottom: 14px; }
+  .card h2 { font-size: 18px; margin: 0 0 6px; }
+  .card p { margin: 6px 0; color: #b4b4c0; font-size: 14px; }
+  .big { display: flex; align-items: center; gap: 14px; width: 100%; padding: 12px 14px; border-radius: 12px; border: 0;
+         background: var(--accent); color: #062a22; font: 600 17px -apple-system, system-ui; text-decoration: none; }
+  .big img { width: 44px; height: 44px; border-radius: 10px; }
+  button.big { justify-content: center; }
+  .note { font-size: 13px; color: #8c8c98; }
+  #live { position: fixed; inset: 0; background: #000; display: none; touch-action: none; }
+  #live.on { display: block; }
+  #view { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .bar { position: absolute; left: 0; right: 0; display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; padding: 8px; }
+  #top { top: max(6px, env(safe-area-inset-top)); }
+  #bottom { bottom: max(10px, env(safe-area-inset-bottom)); align-items: center; }
+  .bar button { background: rgba(20,20,28,.72); color: #fff; border: 1px solid rgba(255,255,255,.18); border-radius: 10px;
+                padding: 8px 11px; font: 600 14px -apple-system, system-ui; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+  .bar button.on { background: var(--accent); color: #062a22; }
+  #pad { display: grid; grid-template-columns: 46px 46px 46px; grid-template-rows: 46px 46px; gap: 4px; }
+  #pad button { padding: 0; font-size: 20px; }
+  #msg { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); text-align: center; color: #bbb; font-size: 15px; padding: 20px; max-width: 90%; }
+  #sheet { position: absolute; left: 12px; right: 12px; bottom: max(90px, env(safe-area-inset-bottom)); background: #17171e; border: 1px solid #333;
+           border-radius: 14px; padding: 14px; display: none; font-size: 14px; }
+  #sheet.on { display: block; }
+  #sheet a { color: var(--accent); font-weight: 600; }
+</style>
+</head>
+<body>
+<div id="home">
+  <h1>Twin Wave Previz</h1>
+  <div id="stage">Connecting…</div>
+
+  <div class="card">
+    <h2>Walk it in AR</h2>
+    <p>The stage at full size in your camera, as it looks on the laptop right now. Walk around it and through the crowd.</p>
+    <a id="arLink" class="big" rel="ar" href="/stage.usdz"><img src="/ar.svg" alt="">Open in AR</a>
+    <p class="note">It takes a few seconds to build. Pinch to shrink it to a model on the floor; tap 100% to go back to full size. Change something on the laptop, then open it again to see the change. Needs an iPhone or iPad (AR Quick Look).</p>
+  </div>
+
+  <div class="card">
+    <h2>Live look</h2>
+    <p>The live previz, moving with Lightkey and your video. Look around by dragging or by turning the phone; jump between spots in the crowd.</p>
+    <button id="goLive" class="big">Start live look</button>
+  </div>
+</div>
+
+<div id="live">
+  <canvas id="view"></canvas>
+  <div id="msg">Waiting for the previz…</div>
+  <div class="bar" id="top">
+    <button data-spot="front" class="on">Front</button>
+    <button data-spot="middle">Middle</button>
+    <button data-spot="back">Back</button>
+    <button data-spot="left">Left</button>
+    <button data-spot="right">Right</button>
+    <button data-spot="dj">DJ</button>
+  </div>
+  <div id="sheet"></div>
+  <div class="bar" id="bottom">
+    <button id="exit">✕</button>
+    <div id="pad">
+      <span></span><button data-move="1,0">▲</button><span></span>
+      <button data-move="0,-1">◀</button><button data-move="-1,0">▼</button><button data-move="0,1">▶</button>
+    </div>
+    <button id="motion">Turn to look</button>
+    <button id="face" hidden>Face stage</button>
+  </div>
+</div>
+
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const info = { secureUrl: null };
+const pose = { mode: 'drag', yaw: 0, pitch: 0 };
+let dirty = true;
+let liveOn = false;
+
+// ---- the stage name, and the secure address for motion
+async function refreshInfo() {
+  try {
+    const r = await fetch('/info', { cache: 'no-store' });
+    const j = await r.json();
+    Object.assign(info, j);
+    $('stage').textContent = j.title || 'Previz';
+  } catch { $('stage').textContent = 'Not connected: is the previz still open, with Phone on?'; }
+}
+refreshInfo();
+setInterval(refreshInfo, 4000);
+
+// a fresh address each time, so AR Quick Look never shows an old copy
+$('arLink').addEventListener('click', () => { $('arLink').href = `/stage.usdz?t=${Date.now()}`; });
+if (!/iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent)) {
+  $('arLink').insertAdjacentHTML('afterend', '<p class="note">This phone may not open .usdz files in AR: AR Quick Look is Apple only.</p>');
+}
+
+// ---- live look
+const canvas = $('view');
+const ctx = canvas.getContext('2d');
+function fit() {
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  canvas.width = innerWidth * dpr;
+  canvas.height = innerHeight * dpr;
+  pose.aspect = innerWidth / innerHeight;
+  dirty = true;
+}
+addEventListener('resize', fit);
+
+async function frames() {
+  let seq = 0;
+  while (liveOn) {
+    try {
+      const r = await fetch(`/frame.jpg?after=${seq}`, { cache: 'no-store' });
+      if (r.status === 200) {
+        seq = +r.headers.get('X-Seq') || seq + 1;
+        const bmp = await createImageBitmap(await r.blob());
+        // fill the screen, keeping the shape
+        const s = Math.max(canvas.width / bmp.width, canvas.height / bmp.height);
+        const w = bmp.width * s, h = bmp.height * s;
+        ctx.drawImage(bmp, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
+        bmp.close?.();
+        $('msg').style.display = 'none';
+      }
+    } catch {
+      $('msg').style.display = 'block';
+      $('msg').textContent = 'Lost the previz. Is the laptop on the same Wi-Fi, with Phone on?';
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+  }
+}
+
+let sending = false;
+async function sendPose(extra) {
+  const body = { ...pose, ...(extra || {}) };
+  if (extra) { await post(body); return; }
+  if (!dirty || sending) return;
+  dirty = false;
+  await post(body);
+}
+async function post(body) {
+  sending = true;
+  try { await fetch('/pose', { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } }); } catch {}
+  sending = false;
+}
+setInterval(() => { if (liveOn) sendPose(); }, 40);
+
+function startLive() {
+  liveOn = true;
+  $('live').classList.add('on');
+  fit();
+  frames();
+  sendPose({ spot: 'front' });
+  navigator.wakeLock?.request?.('screen').catch(() => {});
+}
+$('goLive').addEventListener('click', startLive);
+$('exit').addEventListener('click', () => { liveOn = false; $('live').classList.remove('on'); stopMotion(); });
+
+// spots and steps
+document.querySelectorAll('[data-spot]').forEach((b) => b.addEventListener('click', () => {
+  document.querySelectorAll('[data-spot]').forEach((x) => x.classList.toggle('on', x === b));
+  pose.yaw = 0; pose.pitch = 0;
+  sendPose({ spot: b.dataset.spot });
+}));
+document.querySelectorAll('[data-move]').forEach((b) => {
+  let t = null;
+  const [f, r] = b.dataset.move.split(',').map(Number);
+  const step = () => { sendPose({ move: [f * 0.5, r * 0.5] }); document.querySelectorAll('[data-spot]').forEach((x) => x.classList.remove('on')); };
+  const down = (e) => { e.preventDefault(); step(); t = setInterval(step, 160); };
+  const up = () => { clearInterval(t); t = null; };
+  b.addEventListener('pointerdown', down);
+  b.addEventListener('pointerup', up);
+  b.addEventListener('pointerleave', up);
+  b.addEventListener('pointercancel', up);
+});
+
+// drag to look
+let drag = null;
+canvas.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY, yaw: pose.yaw, pitch: pose.pitch }; });
+addEventListener('pointermove', (e) => {
+  if (!drag || pose.mode !== 'drag') return;
+  const k = 1.2 / Math.min(innerWidth, innerHeight);
+  pose.yaw = drag.yaw + (e.clientX - drag.x) * k;
+  pose.pitch = Math.max(-1.4, Math.min(1.4, drag.pitch + (e.clientY - drag.y) * k));
+  dirty = true;
+});
+addEventListener('pointerup', () => { drag = null; });
+
+// turn the phone to look (Safari only gives motion to secure pages)
+function onOrient(e) {
+  if (e.alpha == null) return;
+  pose.mode = 'motion';
+  pose.alpha = e.alpha; pose.beta = e.beta; pose.gamma = e.gamma;
+  pose.orient = (screen.orientation && screen.orientation.angle) || window.orientation || 0;
+  dirty = true;
+}
+function stopMotion() {
+  removeEventListener('deviceorientation', onOrient);
+  pose.mode = 'drag';
+  delete pose.alpha;
+  $('motion').classList.remove('on');
+  $('face').hidden = true;
+  dirty = true;
+}
+$('motion').addEventListener('click', async () => {
+  if (pose.mode === 'motion') { stopMotion(); return; }
+  if (!window.isSecureContext || typeof DeviceOrientationEvent === 'undefined') {
+    const sheet = $('sheet');
+    sheet.innerHTML = info.secureUrl
+      ? `Turning the phone to look needs the secure page. <a href="${info.secureUrl}">Open it</a>. Safari will warn once that the connection isn't private (the certificate is made by the previz itself): tap <b>Show Details</b>, then <b>visit this website</b>. <br><br><a href="#" id="closeSheet">Not now</a>`
+      : 'Turning the phone to look needs the secure page, and it isn\'t running. Drag to look instead. <a href="#" id="closeSheet">OK</a>';
+    sheet.classList.add('on');
+    $('closeSheet').onclick = (ev) => { ev.preventDefault(); sheet.classList.remove('on'); };
+    return;
+  }
+  try {
+    if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+      const r = await DeviceOrientationEvent.requestPermission();
+      if (r !== 'granted') { alert('Motion was not allowed. You can drag to look instead.'); return; }
+    }
+    addEventListener('deviceorientation', onOrient);
+    $('motion').classList.add('on');
+    $('face').hidden = false;
+  } catch (err) { alert(`Motion is not available: ${err.message}`); }
+});
+$('face').addEventListener('click', () => sendPose({ face: true }));
+
+// opened from the secure link: go straight to live look (motion still needs a tap)
+if (new URLSearchParams(location.search).get('live') === '1') startLive();
+</script>
+</body>
+</html>

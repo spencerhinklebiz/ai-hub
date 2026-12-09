@@ -1,7 +1,7 @@
 {
   "name": "twin-wave-previz",
   "productName": "Twin Wave Previz",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "description": "Real-time stage previz: 44 Twin Wave stages, live DMX (Art-Net/sACN) and Resolume video (Syphon), with three-view recording.",
   "main": "main/main.js",
   "private": true,
@@ -14,6 +14,8 @@
     "dist": "electron-builder --mac --arm64"
   },
   "dependencies": {
+    "qrcode": "1.5.4",
+    "selfsigned": "5.5.0",
     "three": "0.187.0"
   },
   "optionalDependencies": {

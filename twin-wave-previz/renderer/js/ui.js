@@ -54,7 +54,7 @@ export function buildPanels(app) {
   $('camMode').onchange = (e) => app.cam.setMode(e.target.value);
   for (const b of document.querySelectorAll('#camBar [data-preset]')) b.onclick = () => app.cam.preset(b.dataset.preset);
 
-  const renderers = { stage: renderStage, patch: renderPatch, fixtures: renderFixtures, dmx: renderDmx, video: renderVideo, view: renderView, record: renderRecord };
+  const renderers = { stage: renderStage, patch: renderPatch, fixtures: renderFixtures, dmx: renderDmx, video: renderVideo, view: renderView, record: renderRecord, phone: renderPhone };
   const current = () => document.querySelector('#tabs button.on')?.dataset.tab;
   function renderTab(name) { renderers[name]?.(); }
 
@@ -89,6 +89,7 @@ export function buildPanels(app) {
     }
     if (evt === 'recorded' && current() === 'record') renderRecord();
     if (evt === 'fixtures') renderTab(current());
+    if (evt === 'phone' && current() === 'phone') renderPhone();
     if (evt === 'update') {
       const u = app.updateInfo;
       const show = !!(u && u.available);
@@ -218,6 +219,34 @@ export function buildPanels(app) {
         app.editor.count(app.stage.key) ? el('button', { onclick: () => { if (confirm(`Put all ${app.editor.count(app.stage.key)} edited fixtures on ${app.stage.title} back as designed?`)) app.editor.resetStage(); } }, `Reset ${app.editor.count(app.stage.key)} edited`) : null),
       el('table', {}, el('thead', {}, el('tr', {}, el('th', {}, 'Fixture'), lkFx.length ? el('th', {}, 'Lightkey') : null, el('th', {}, 'Type'), el('th', {}, 'Univ'), el('th', {}, 'Addr'), el('th', {}, ''), el('th', {}, 'Invert'), el('th', {}, ''))), el('tbody', {}, ...rows)),
     );
+  }
+
+  function renderPhone() {
+    const t = $('tab-phone');
+    const ph = app.phone;
+    if (!ph.available) { fill(t, el('h3', {}, 'Phone'), el('p', {}, 'The phone link needs the desktop app.')); return; }
+    const s = ph.status || {};
+    const intro = el('p', {}, 'Look at this stage on your phone: scan the code with the phone\'s camera (same Wi-Fi as this computer). ',
+      el('b', {}, 'Walk it in AR'), ' opens the stage full size in the camera with Apple\'s AR Quick Look, frozen as it looks here when you open it. ',
+      el('b', {}, 'Live look'), ' streams this previz live; drag or turn the phone to look around, and jump between spots in the crowd.');
+    if (!s.on) {
+      fill(t, el('h3', {}, 'Phone'), intro,
+        s.error ? el('p', { class: 'note' }, s.error) : null,
+        el('div', { class: 'row' }, el('button', { onclick: () => ph.start() }, 'Turn on the phone link')),
+        el('p', { class: 'small' }, 'This starts a small web server on your local network only. The first time, macOS may ask whether to accept incoming connections: choose Allow.'));
+      return;
+    }
+    const last = s.lastExport;
+    fill(t, el('h3', {}, 'Phone'), intro,
+      ph.qr ? el('img', { src: ph.qr, alt: 'QR code', style: 'width:220px;height:220px;display:block;margin:8px 0;border-radius:8px;background:#fff' }) : null,
+      el('p', {}, 'Or type: ', el('b', {}, s.url || '(no network address: is Wi-Fi on?)')),
+      el('p', {}, s.live ? `A phone is watching live (${ph.fps} pictures a second).` : 'No phone is watching live.'),
+      el('p', {}, ph.exporting ? 'Making the AR file…' : last ? `Last AR file: ${(last.bytes / 1e6).toFixed(1)} MB at ${new Date(last.at).toLocaleTimeString()}.` : 'No AR file sent yet.'),
+      el('div', { class: 'row' },
+        el('button', { onclick: async () => { try { const r = await ph.saveFile(); if (r) app.toast(`Saved ${r}`); } catch (e) { app.toast(`AR file: ${e.message}`, true); } } }, 'Save AR file…'),
+        el('button', { onclick: () => ph.stop() }, 'Turn off')),
+      el('p', { class: 'small' }, 'The AR file is the look at the moment the phone opens it: lights, colours and the projected picture, but no moving beams or video. Turn on House lights (View tab) first to see unlit structure. Turning the phone to look needs the secure page: Safari warns once about its certificate, which this computer made itself.'),
+      s.secureUrl ? null : el('p', { class: 'small' }, 'The secure page isn\'t running, so phones can only drag to look.'));
   }
 
   function lightkeyBox() {

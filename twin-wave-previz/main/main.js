@@ -5,6 +5,7 @@ const path = require('path');
 const fs = require('fs');
 const { SyphonInput } = require('./syphon');
 const { Updater } = require('./updater');
+const { PhoneServer } = require('./phone');
 
 const ROOT = path.join(__dirname, '..');
 const SETTINGS_FILE = () => path.join(app.getPath('userData'), 'settings.json');
@@ -12,6 +13,8 @@ const SETTINGS_FILE = () => path.join(app.getPath('userData'), 'settings.json');
 let win = null;
 const syphon = new SyphonInput(() => win, (s) => send('syphon-status', s));
 const updater = new Updater(() => win, (s) => send('update-status', s));
+let phone = null; // the phone link (made when first started, since it needs the app's folder)
+const phoneServer = () => (phone ||= new PhoneServer({ userData: app.getPath('userData'), getWindow: () => win }));
 const checkForUpdates = () => updater.check({ interactive: true });
 
 function send(channel, payload) {
@@ -224,6 +227,14 @@ ipcMain.handle('syphon-status', () => { syphon.listen(); return syphon.status();
 ipcMain.handle('syphon-refresh', () => syphon.refresh());
 ipcMain.handle('syphon-connect', (_e, uuid) => syphon.connect(uuid));
 ipcMain.handle('syphon-disconnect', () => { syphon.disconnect(); return true; });
+// ---- the phone link (QR code → AR snapshot and live look on a phone)
+ipcMain.handle('phone-start', () => phoneServer().start());
+ipcMain.handle('phone-stop', () => phoneServer().stop());
+ipcMain.handle('phone-status', () => phoneServer().status());
+ipcMain.handle('phone-qr', (_e, text) => require('qrcode').toDataURL(text, { margin: 1, width: 360, errorCorrectionLevel: 'M' }));
+ipcMain.on('phone-frame', (_e, data) => phone && phone.pushFrame(data));
+ipcMain.on('phone-export-result', (_e, r) => phone && phone.exportDone(r));
+ipcMain.on('phone-info', (_e, info) => phoneServer().setInfo(info));
 ipcMain.handle('app-info', () => ({ version: app.getVersion(), packaged: app.isPackaged, platform: process.platform, electron: process.versions.electron }));
 
 // ---------- updates ----------
@@ -281,6 +292,7 @@ app.whenReady().then(async () => {
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
 
+app.on('will-quit', () => { if (phone) phone.stop(); });
 app.on('window-all-closed', () => {
   for (const r of recFiles.values()) r.fh.close().catch(() => {});
   syphon.disconnect();
