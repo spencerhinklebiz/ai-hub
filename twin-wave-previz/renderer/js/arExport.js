@@ -13,6 +13,7 @@
 import * as THREE from 'three';
 import { USDZExporter } from 'three/addons/exporters/USDZExporter.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { toV3 } from './util.js';
 
 const BAKE_VS = /* glsl */ `
   attribute float edge;
@@ -172,28 +173,61 @@ export class ARExporter {
     }
     if (rods.length) add(mergeGeometries(rods), new THREE.MeshStandardMaterial({ color: 0x9a9aa6, emissive: 0x18181c, roughness: 0.6, metalness: 0.4 }));
 
-    // ---- fixture bodies (plain dark) and beams (soft glowing cones, as aimed right now)
+    // ---- fixtures: dark bodies; when lit, a glowing lens, a soft beam fading from the source,
+    // and LED tubes as glowing rods
     const bodies = [];
+    // the see-through amount is in the texture itself, not in material.opacity, so every viewer agrees
+    const fades = new Map();
+    const glow = (col, peak) => {
+      if (!fades.has(peak)) { const t = this._fadeTexture(peak); fades.set(peak, t); dispose.push(t); }
+      const t = fades.get(peak);
+      return new THREE.MeshStandardMaterial({ color: 0x000000, emissive: col, emissiveMap: t, map: t, transparent: true, side: THREE.DoubleSide });
+    };
     for (const it of app.rig.items) {
+      const lit = it.lit && it.litLevel > 0.02;
+      const level = Math.min(1, it.litLevel || 0);
+      const col = it.color.clone().multiplyScalar(level);
+      if (it.tube) {
+        const A = toV3(it.def.a), B = toV3(it.def.b);
+        const rod = new THREE.CylinderGeometry(0.028, 0.028, A.distanceTo(B), 10, 1, false);
+        rod.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, B.clone().sub(A).normalize()));
+        rod.translate((A.x + B.x) / 2, (A.y + B.y) / 2, (A.z + B.z) / 2);
+        add(rod, lit
+          ? new THREE.MeshStandardMaterial({ color: 0x000000, emissive: it.color.clone().lerp(new THREE.Color(1, 1, 1), 0.3).multiplyScalar(Math.max(0.35, level)) })
+          : new THREE.MeshStandardMaterial({ color: 0x222228, roughness: 0.6 }));
+        if (lit) stats.beams++;
+        continue;
+      }
       it.body?.group.updateMatrixWorld(true);
       const parts = [];
-      it.body?.group.traverse((o) => { if (o.isMesh && o.visible) parts.push(o.geometry.clone().applyMatrix4(o.matrixWorld)); });
+      it.body?.group.traverse((o) => { if (o.isMesh && o.visible && o !== it.body.lens) parts.push(o.geometry.clone().applyMatrix4(o.matrixWorld)); });
       // a fixture tilted on the floor would poke through it (and lift the whole stage in AR): sit it on the floor
       const low = Math.min(...parts.map((g) => { g.computeBoundingBox(); return g.boundingBox.min.y; }));
-      if (low < 0) parts.forEach((g) => g.translate(0, -low, 0));
+      const lift = low < 0 ? -low : 0;
+      if (lift) parts.forEach((g) => g.translate(0, lift, 0));
       bodies.push(...parts);
-      if (it.beam && it.beam.visible && it.intensity > 0.02) {
-        const u = it.beam.material.uniforms;
-        const L = Math.min(u.uLength.value, 40);
-        const r0 = u.uR0.value, r1 = r0 + u.uTan.value * L;
-        const cone = new THREE.CylinderGeometry(r1, r0, L, 16, 1, true);
-        cone.translate(0, L / 2, 0);
-        cone.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, u.uDir.value.clone().normalize()));
-        cone.translate(it.beam.position.x, it.beam.position.y, it.beam.position.z);
-        const col = u.uColor.value.clone().multiplyScalar(Math.min(1, u.uIntensity.value));
-        add(cone, new THREE.MeshStandardMaterial({ color: 0x000000, emissive: col, transparent: true, opacity: 0.22, side: THREE.DoubleSide }));
-        stats.beams++;
-      }
+      if (!lit || it.def.family === 'laser') continue;
+      const dir = it.dir.clone().normalize();
+      const aim = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
+      // the lens, glowing in the fixture's colour
+      const lens = it.body.lens;
+      const at = lens ? lens.getWorldPosition(new THREE.Vector3()) : it.head.clone();
+      at.y += lift;
+      const lr = lens ? (lens.geometry.parameters.radius || 0.08) : 0.08;
+      const disc = new THREE.CircleGeometry(lr * 1.05, 20).applyQuaternion(aim).translate(at.x, at.y, at.z);
+      add(disc, new THREE.MeshStandardMaterial({ color: 0x000000, emissive: it.color.clone().lerp(new THREE.Color(1, 1, 1), 0.35), side: THREE.DoubleSide }));
+      // the beam: thin for beams and spots (as in the app), a soft wide cone for washes and uplights
+      const cat = it.def.family === 'beam' ? 'beam' : 'wash';
+      const angle = cat === 'beam' ? Math.min(it.beamAngle, 0.6) : Math.min(it.beamAngle, 40) * 0.9;
+      const L = Math.max(0.5, Math.min(app.rig._beamLength(it.head, dir, cat === 'beam' ? 40 : 10), cat === 'beam' ? 40 : 10));
+      const r0 = cat === 'beam' ? 0.035 : lr;
+      const r1 = r0 + Math.tan(THREE.MathUtils.degToRad(angle / 2)) * L;
+      const cone = new THREE.CylinderGeometry(r1, r0, L, 20, 1, true);
+      cone.translate(0, L / 2, 0);
+      cone.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, dir));
+      cone.translate(at.x, at.y, at.z);
+      add(cone, glow(col, cat === 'beam' ? 0.7 : 0.06));
+      stats.beams++;
     }
     if (bodies.length) add(mergeGeometries(bodies.map((g) => (g.index ? g.toNonIndexed() : g)).map((g) => {
       for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
@@ -219,6 +253,21 @@ export class ARExporter {
     dispose.forEach((t) => t.dispose());
     this.lastStats = { ...stats, bytes: data.byteLength };
     return data;
+  }
+
+  // white, fading out along v (v = 0 at the source): makes beams soft at the far end
+  _fadeTexture(peak) {
+    const c = document.createElement('canvas');
+    c.width = 4; c.height = 128;
+    const g = c.getContext('2d');
+    const grd = g.createLinearGradient(0, 128, 0, 0);       // canvas bottom = v 0 = the source
+    grd.addColorStop(0, `rgba(255,255,255,${peak})`);
+    grd.addColorStop(0.35, `rgba(255,255,255,${peak * 0.55})`);
+    grd.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grd; g.fillRect(0, 0, 4, 128);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;                                                // flipY stays true: an ordinary image
   }
 
   _crowdCentre() {
