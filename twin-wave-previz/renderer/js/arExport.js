@@ -219,14 +219,9 @@ export class ARExporter {
       // the beam: thin for beams and spots (as in the app), a soft wide cone for washes and uplights
       const cat = it.def.family === 'beam' ? 'beam' : 'wash';
       const angle = cat === 'beam' ? Math.min(it.beamAngle, 0.6) : Math.min(it.beamAngle, 40) * 0.9;
-      let L = Math.max(0.5, Math.min(app.rig._beamLength(it.head, dir, cat === 'beam' ? 40 : 10), cat === 'beam' ? 40 : 10));
-      if (dir.y < -1e-3) L = Math.min(L, at.y / -dir.y);   // stop at the floor
+      const Lmax = cat === 'beam' ? 40 : 10;
       const r0 = cat === 'beam' ? 0.035 : lr;
-      const r1 = r0 + Math.tan(THREE.MathUtils.degToRad(angle / 2)) * L;
-      const cone = new THREE.CylinderGeometry(r1, r0, L, 20, 1, true);
-      cone.translate(0, L / 2, 0);
-      cone.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, dir));
-      cone.translate(at.x, at.y, at.z);
+      const cone = this._clippedCone(at, dir, r0, THREE.MathUtils.degToRad(angle / 2), Lmax, cat === 'beam' ? 8 : 28);
       add(cone, glow(col, cat === 'beam' ? 0.7 : 0.06));
       stats.beams++;
     }
@@ -254,6 +249,45 @@ export class ARExporter {
     dispose.forEach((t) => t.dispose());
     this.lastStats = { ...stats, bytes: data.byteLength };
     return data;
+  }
+
+  // a beam cone whose every edge ray stops at the first thing it meets (fabric, the floor, the DJ,
+  // the booth, stacks), so a wide flood never pokes through the scrim or a sail. v runs 0 at the
+  // source to 1 at Lmax, so the fade is the same whether or not the beam is cut short.
+  _clippedCone(at, dir, r0, half, Lmax, segs) {
+    const u = new THREE.Vector3(1, 0, 0);
+    if (Math.abs(dir.x) > 0.9) u.set(0, 1, 0);
+    u.cross(dir).normalize();
+    const w = new THREE.Vector3().crossVectors(dir, u).normalize();
+    const t = Math.tan(half);
+    const near = [], far = [], vs = [];
+    // a thin beam is cut at one length (its centre line), or its edges would end at slightly
+    // different places and the beam would look broken
+    const thin = r0 < 0.05 && half < 0.01;
+    const centre = thin ? this.app.rig._beamLength(at.clone().addScaledVector(dir, 0.05), dir, Lmax) + 0.05 : 0;
+    for (let k = 0; k <= segs; k++) {
+      const th = (k / segs) * Math.PI * 2;
+      const off = u.clone().multiplyScalar(Math.cos(th)).addScaledVector(w, Math.sin(th));
+      const n = at.clone().addScaledVector(off, r0);
+      const d = dir.clone().addScaledVector(off, t).normalize();
+      const start = n.clone().addScaledVector(d, 0.05);
+      let L = thin ? centre : this.app.rig._beamLength(start, d, Lmax) + 0.05;
+      if (d.y < -1e-3) L = Math.min(L, n.y / -d.y);            // the floor
+      L = Math.max(0.15, Math.min(L, Lmax));
+      near.push(n); far.push(n.clone().addScaledVector(d, L)); vs.push(L / Lmax);
+    }
+    const pos = [], uv = [];
+    for (let k = 0; k < segs; k++) {
+      const a = near[k], b = near[k + 1], c = far[k + 1], d = far[k];
+      const ua = k / segs, ub = (k + 1) / segs;
+      pos.push(...a.toArray(), ...b.toArray(), ...c.toArray(), ...a.toArray(), ...c.toArray(), ...d.toArray());
+      uv.push(ua, 0, ub, 0, ub, vs[k + 1], ua, 0, ub, vs[k + 1], ua, vs[k]);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.computeVertexNormals();
+    return g;
   }
 
   // white, fading out along v (v = 0 at the source): makes beams soft at the far end
