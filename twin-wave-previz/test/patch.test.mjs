@@ -7,13 +7,32 @@ import { normaliseStages, defaultProjectorTargets } from '../renderer/js/stageLo
 const lib = new FixtureLibrary(JSON.parse(fs.readFileSync(new URL('../data/fixture-library.json', import.meta.url))));
 const stagesJson = JSON.parse(fs.readFileSync(new URL('../data/previz_stages.json', import.meta.url)));
 
-test('loads all 44 stages with unique fixture ids per stage', () => {
+test('loads all 54 stages with unique fixture ids per stage', () => {
   const { stages } = normaliseStages(stagesJson);
-  assert.equal(stages.length, 44);
+  assert.equal(stages.length, 54);
   for (const s of stages) {
     const ids = s.fixtures.map((f) => f.id);
     assert.equal(new Set(ids).size, ids.length, `${s.key} has duplicate fixture ids`);
     for (const f of s.fixtures) assert.ok(Array.isArray(f.pos) && f.pos.length === 3, `${s.key} ${f.id} position`);
+  }
+});
+
+test('immersive stages: 6 for 60x40 and 4 for 100x60, nothing standing in the crowd, the full owned rig', () => {
+  const { stages } = normaliseStages(stagesJson);
+  const im = stages.filter((s) => s.group === 'Immersive (Dec 9)');
+  assert.equal(im.length, 10);
+  const ft = (m) => Math.round(m / 0.3048);
+  assert.equal(im.filter((s) => ft(s.crowd.w) === 60 && ft(s.crowd.d) === 40).length, 6);
+  assert.equal(im.filter((s) => ft(s.crowd.w) === 100 && ft(s.crowd.d) === 60).length, 4);
+  for (const s of im) {
+    const x1 = s.crowd.w / 2, y1 = -3.0480 - 1.4, y0 = y1 - s.crowd.d;
+    const inCrowd = ([x, y]) => Math.abs(x) < x1 && y > y0 && y < y1;
+    for (const p of s.posts) assert.ok(!inCrowd(p.base), `${s.key} post ${p.id} in the crowd`);
+    const beams = s.fixtures.filter((f) => f.family === 'beam').length;
+    assert.equal(beams, 8, `${s.key} beams`);
+    assert.equal(s.fixtures.filter((f) => f.kind === '3BAT').length, 12, `${s.key} uplights`);
+    assert.ok(s.parts && s.parts.own.length && s.parts.checks.length, `${s.key} parts`);
+    assert.equal(s.projectors.length, 3, `${s.key} projectors`);
   }
 });
 

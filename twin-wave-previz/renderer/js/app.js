@@ -13,6 +13,7 @@ import { Projection, DEFAULT_LAYOUT } from './projection.js';
 import { CameraRig } from './camera.js';
 import { buildPanels } from './ui.js';
 import { MultiViewRecorder } from './recorder.js';
+import { FixtureEditor } from './fixtureEditor.js';
 import { Background } from './backgrounds.js';
 import { LightkeyLink } from './lkLink.js';
 import { KIND_FOR_FAMILY, FAMILY_LABEL } from './lightkey.js';
@@ -22,6 +23,7 @@ const DEFAULT_VIEW = {
   haze: 0.6, fixtureLevel: 1, beamLevel: 1, projectorLevel: 1, exposure: 1,
   halos: true, washBeams: false, showBodies: true, crowd: true, houseLights: false, quality: 'medium',
   djGlow: 0.15,                       // the DJ figure's own glow (was always full white before 0.3.3)
+  booth: 'classic',                   // DJ table design (booths.js)
   background: 'none', bgLevel: 1,     // surroundings and their moonlight
   bgPhoto: null, bgPhotoLevel: 0.35,  // a 360° photo backdrop (file path) and its brightness
 };
@@ -54,6 +56,7 @@ class App {
     this.raycaster = new THREE.Raycaster();
     this.updateInfo = null; // the newest version found by the update check
     this.bg = new Background(this.scene, this.shared);
+    this.editor = new FixtureEditor(this); // moving and aiming fixtures by hand
   }
 
   async init() {
@@ -88,6 +91,7 @@ class App {
     this.projection.source.useGrid(this.projection.layout, this.projection.projectors.map((p) => p.name));
     window.addEventListener('resize', () => this.resize());
     this._bindPlacing();
+    this.editor.bind();
     this.resize();
     this.last = performance.now();
     this.renderer.setAnimationLoop(() => this.frame());
@@ -107,10 +111,11 @@ class App {
     const stage = this.stages.find((s) => s.key === key);
     if (!stage) return;
     this.cancelPlacing();
+    this.editor.stop();
     if (this.built) { this.scene.remove(this.built.root); disposeTree(this.built.root); }
     this.stage = stage;
     stage.baseFixtures ||= stage.fixtures.slice();
-    this.built = buildStage(stage, this.shared, { crowdCount: this.view.quality === 'low' ? 45 : 90 });
+    this.built = buildStage(stage, this.shared, { crowdCount: this.view.quality === 'low' ? 45 : 90, booth: this.view.booth });
     this.scene.add(this.built.root);
     this.bg.build(this.view.background, this.built, { low: this.view.quality === 'low' });
     this._mergePlaced();
@@ -136,10 +141,11 @@ class App {
     this.emit('stage');
   }
 
-  // the stage design's fixtures plus any Lightkey fixtures placed on this stage by hand
+  // the stage design's fixtures plus any Lightkey fixtures placed on this stage by hand,
+  // with the moves and aims made in the fixture editor laid over them
   _mergePlaced() {
     const placed = this.lk.placed(this.stage.key).map((p) => ({ ...p, group: 'placed', sail: null }));
-    this.stage.fixtures = [...this.stage.baseFixtures, ...placed];
+    this.stage.fixtures = this.editor.apply(this.stage.key, [...this.stage.baseFixtures, ...placed]);
   }
 
   _buildRig() {
@@ -188,6 +194,7 @@ class App {
   // ---- placing a Lightkey fixture on the stage: click where it goes, then where it points
   startPlacing(name) {
     this.stopSteering();
+    this.editor.stop();
     const f = this.lk.fixture(name);
     if (!f) return;
     this.placing = { name, family: f.family, step: 'pos', a: null };
@@ -210,6 +217,7 @@ class App {
     const p = this.projection.projectors[i];
     if (!p) return;
     this.cancelPlacing();
+    this.editor.stop();
     this.steering = { i };
     const b = document.getElementById('placeBanner');
     b.querySelector('button').textContent = 'Done';
@@ -362,6 +370,7 @@ class App {
     const name = this.placing.name;
     this.cancelPlacing();
     this.lk.addPlaced(this.stage.key, def);
+    delete (this.settings.fixtureEdits?.[this.stage.key] || {})[def.id]; // placed again: the new spot wins
     this.refreshFixtures();
     this.rig.select(def.id);
     this.toast(`Placed ${name} on ${this.stage.title}. It follows Lightkey's ${name}.`);
@@ -387,6 +396,13 @@ class App {
     const ratio = { low: 0.7, medium: 1, high: Math.min(2, window.devicePixelRatio || 1) }[v.quality] || 1;
     if (!this.recorder.active) this.renderer.setPixelRatio(ratio); // the recorder holds its own size
     this.resize();
+  }
+
+  // A different DJ table means rebuilding the stage (it blocks light, beams and projection).
+  setBooth(id) {
+    this.view.booth = id;
+    this.save();
+    this.setStage(this.stage.key);
   }
 
   // ---- backgrounds
@@ -488,6 +504,7 @@ class App {
       layout: this.projection.layout, projectors: { ...(this.settings.projectors || {}), [this.stage.key]: this.projection.overrides() },
       view: this.view, dmx: this.settings.dmx || null, camera: this.cam.state(),
       lightkey: this.settings.lightkey || null, placed: this.settings.placed || {},
+      fixtureEdits: this.settings.fixtureEdits || {},
     }, null, 2);
   }
 
@@ -502,6 +519,7 @@ class App {
     if (s.dmx) { this.settings.dmx = s.dmx; this.bridge.dmxConfig(s.dmx); }
     this.settings.lightkey = s.lightkey || null;
     this.settings.placed = s.placed || {};
+    this.settings.fixtureEdits = s.fixtureEdits || {};
     this.setStage(s.stage && this.stages.some((x) => x.key === s.stage) ? s.stage : this.stage.key);
     this._restorePhoto();
   }

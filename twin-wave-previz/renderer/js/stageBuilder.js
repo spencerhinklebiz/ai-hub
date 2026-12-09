@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { toV3, FT } from './util.js';
 import { surfaceMaterial, ensureEdge } from './surfaces.js';
+import { buildBooth } from './booths.js';
 
 const POST_R = 0.024; // 48 mm OD boom pole
 
@@ -19,6 +20,7 @@ export function buildStage(stage, shared, opts = {}) {
     people: new THREE.Group(),
     crowd: null,
     dj: null,
+    membranes: [],
     beamBlockers: [],  // solid things a beam stops at (besides fabric and the floor)
     bgBlockers: [],    // the same, from the background (set by backgrounds.js)
     scrim: null,
@@ -112,6 +114,24 @@ export function buildStage(stage, shared, opts = {}) {
     out.fabricMeshes.push(mesh);
   });
 
+  // ---- membranes: big curved fabric surfaces (grid of points like the scrim)
+  for (const mb of stage.membranes) {
+    const geom = gridSurface(mb.points, 3);
+    const gauze = mb.kind === 'gauze';
+    const mesh = new THREE.Mesh(geom, surfaceMaterial(shared, gauze
+      ? { albedo: 0xd0d4dc, twoSided: true, gauze: true, opacity: 0.08 }
+      : { albedo: 0xe4e4ea, twoSided: true, edgeGlow: 0.2 }));
+    mesh.name = `membrane:${mb.id}`;
+    mesh.renderOrder = gauze ? 1 : 0;
+    root.add(mesh);
+    const centre = new THREE.Vector3();
+    geom.computeBoundingBox(); geom.boundingBox.getCenter(centre);
+    out.receivers.push({ mesh, kind: 'fabric', id: mb.id, centre, membrane: true });
+    out.occluders.push(mesh);
+    out.fabricMeshes.push(mesh);
+    out.membranes.push({ id: mb.id, mesh, points: mb.points });
+  }
+
   if (lines.length) root.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(lines), lineMat));
 
   // ---- riser, booth, DJ
@@ -124,10 +144,28 @@ export function buildStage(stage, shared, opts = {}) {
     out.occluders.push(riser);
   }
   const boothY = stage.djY - 1.6 * FT;
-  const booth = new THREE.Mesh(ensureEdge(new THREE.BoxGeometry(1.83, 1.0, 0.6)), surfaceMaterial(shared, { albedo: 0x060607 }));
-  booth.position.copy(toV3([0, boothY, riserH + 0.5]));
-  root.add(booth);
-  out.occluders.push(booth);
+  const booth = buildBooth(opts.booth || 'classic', shared, sailGeometry);
+  booth.group.position.copy(toV3([0, boothY, riserH]));
+  root.add(booth.group);
+  booth.group.updateMatrixWorld(true);
+  out.booth = booth.group;
+  out.occluders.push(...booth.solids);
+  out.boothSolids = booth.solids;
+  // every part of the table can take projection (Video tab → projector → DJ table)
+  const boothCentre = new THREE.Box3().setFromObject(booth.group).getCenter(new THREE.Vector3());
+  const seenMat = new Set();
+  for (const m of booth.solids) {
+    if (seenMat.has(m.material)) continue; // parts share materials; one receiver entry per material
+    seenMat.add(m.material);
+    out.receivers.push({ mesh: m, kind: 'booth', id: 'DJ table', centre: boothCentre });
+  }
+  for (const bs of booth.sails) {
+    const centre = bs.centre.clone().applyMatrix4(booth.group.matrixWorld);
+    out.sails.push({ id: bs.id, mesh: bs.mesh, centre, size: 'booth' });
+    out.receivers.push({ mesh: bs.mesh, kind: 'sail', id: bs.id, centre, booth: true });
+    out.occluders.push(bs.mesh);
+    out.fabricMeshes.push(bs.mesh);
+  }
   out.dj = djFigure(shared);
   out.djWhite = out.dj.userData.white;
   out.dj.position.copy(toV3([0, stage.djY, riserH]));
@@ -291,8 +329,12 @@ function djFigure(shared) {
 }
 
 // Crowd silhouettes in front of the stage (some with a hand up).
+// The crowd area defaults to 52′ wide × 52′ deep; a stage can set crowd: { w, d } in metres.
 function crowd(stage, count, riserH) {
   const rng = mulberry32(7);
+  const halfW = stage.crowd ? stage.crowd.w / 2 : 8;
+  const depth = stage.crowd ? stage.crowd.d : 16;
+  count = Math.round(Math.min(count * Math.max(1, (halfW * 2 * depth) / 256), count * 2.4));
   const front = -(stage.riser.cy - stage.riser.d / 2); // three z of the riser front
   const camZ = -(stage.djY - 24 * FT);
   const body = mergeGeometries([
@@ -306,8 +348,8 @@ function crowd(stage, count, riserH) {
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
   let n = 0, na = 0, guard = 0;
   while (n < count && guard++ < count * 20) {
-    const x = (rng() * 2 - 1) * 8;
-    const z = front + 1.4 + rng() * 16;
+    const x = (rng() * 2 - 1) * halfW;
+    const z = front + 1.4 + rng() * depth;
     if (Math.hypot(x, z - camZ) < 2.6) continue; // leave the viewer some room
     const h = 0.9 + rng() * 0.22;
     m.compose(p.set(x, 0, z), q.identity(), s.set(1, h, 1));

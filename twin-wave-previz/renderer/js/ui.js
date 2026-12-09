@@ -5,6 +5,7 @@ import { CHANNEL_TYPES, CATEGORIES, sanitiseProfile } from './patch.js';
 import { VIEW_CHOICES, pickVideoType } from './recorder.js';
 import { FAMILY_LABEL } from './lightkey.js';
 import { BACKGROUNDS } from './backgrounds.js';
+import { BOOTHS } from './booths.js';
 
 function fill(node, ...kids) {
   node.replaceChildren(...kids.flat().filter((k) => k !== null && k !== undefined && k !== false));
@@ -111,6 +112,14 @@ export function buildPanels(app) {
       el('h3', {}, 'In this stage'),
       el('p', {}, `${s.sails.length} sails · ${s.scrim ? (s.scrim.vertical ? 'scrim as a backdrop' : 'scrim overhead') : 'no scrim'} · ${s.posts.length} posts · ${s.stands.length} stands · ${s.projectors.length} projectors`),
       el('p', {}, `${s.fixtures.length} fixtures: ${famTxt}`),
+      s.crowd ? el('p', {}, `Crowd area ${Math.round(s.crowd.w / 0.3048)}′ × ${Math.round(s.crowd.d / 0.3048)}′`) : null,
+      s.membranes.length ? el('p', {}, `${s.membranes.length} canopy fabric piece${s.membranes.length > 1 ? 's' : ''}`) : null,
+      ...(s.parts ? [
+        el('h3', {}, 'Parts'),
+        s.parts.own?.length ? el('p', { class: 'small' }, 'From the kit: ' + s.parts.own.join(' · ')) : null,
+        s.parts.buy?.length ? el('p', {}, 'To buy or rent: ' + s.parts.buy.join(' · ')) : null,
+        s.parts.checks?.length ? el('p', { class: 'note' }, 'Check before building: ' + s.parts.checks.join(' ')) : null,
+      ] : []),
       s.group.includes('Sept') || s.group.includes('Oct') ? el('p', { class: 'note' }, 'Earlier rig: its depth (upstage/downstage) was assumed, because the source drawings were flat elevations.') : null,
       s.warnings.length ? el('p', { class: 'note' }, s.warnings.join(' ')) : null,
       el('h3', {}, 'Files'),
@@ -170,8 +179,11 @@ export function buildPanels(app) {
         ...profiles.map((p) => el('option', { value: p.id, selected: p.id === e.profile }, `${p.name}${p.verified ? '' : ' (unverified)'}`)));
       const mover = prof && prof.channels.some((c) => c.type === 'pan');
       const tr = el('tr', { class: `${conflicts.has(f.id) ? 'conflict' : ''} ${app.rig.selected === f.id ? 'sel' : ''} ${e.off ? 'dark' : ''}` },
-        el('td', { style: 'cursor:pointer', title: 'Show this fixture in the view', onclick: () => { app.rig.select(app.rig.selected === f.id ? null : f.id); renderPatch(); } },
-          f.id, placedIds.has(f.id) ? el('span', { class: 'badge' }, 'placed') : null),
+        el('td', { style: 'cursor:pointer', title: 'Show this fixture in the view', onclick: () => {
+          if (app.editor.on) { app.editor.start(f.id); renderPatch(); return; }
+          app.rig.select(app.rig.selected === f.id ? null : f.id); renderPatch();
+        } },
+          f.id, placedIds.has(f.id) ? el('span', { class: 'badge' }, 'placed') : null, f.edited ? el('span', { class: 'badge', title: 'Moved or re-aimed in the fixture editor' }, 'edited') : null),
         lkFx.length ? el('td', {}, lkSelect(f, e)) : null,
         el('td', {}, sel),
         el('td', {}, el('input', { type: 'number', min: 1, max: 63999, value: e.universe ?? 1, disabled: !!e.off, onchange: (ev) => update('universe', +ev.target.value) })),
@@ -180,9 +192,9 @@ export function buildPanels(app) {
         el('td', {}, mover && !e.off ? el('span', {},
           el('label', { title: 'Invert pan' }, el('input', { type: 'checkbox', checked: !!e.panInvert, onchange: (ev) => { app.patch.set(f.id, { panInvert: ev.target.checked }); changed(); } }), 'P'),
           el('label', { title: 'Invert tilt' }, el('input', { type: 'checkbox', checked: !!e.tiltInvert, onchange: (ev) => { app.patch.set(f.id, { tiltInvert: ev.target.checked }); changed(); } }), 'T')) : ''),
-        el('td', {}, placedIds.has(f.id) ? el('span', {},
-          el('button', { title: 'Place it again', onclick: () => app.startPlacing(f.id) }, 'Move'),
-          el('button', { title: 'Take it off this stage', onclick: () => app.removePlaced(f.id) }, '×')) : ''),
+        el('td', {}, el('span', {},
+          el('button', { title: 'Move or aim it in the view', onclick: () => app.editor.start(f.id) }, 'Edit'),
+          placedIds.has(f.id) ? el('button', { title: 'Take it off this stage', onclick: () => app.removePlaced(f.id) }, '×') : null)),
       );
       return tr;
     });
@@ -199,6 +211,11 @@ export function buildPanels(app) {
         lkFx.length ? null : el('button', { onclick: () => { const n = app.patch.autoPatch(app.stage.fixtures, app.library).length; changed(); app.toast(n ? `Patched ${n}.` : 'Everything here is already patched.'); } }, 'Patch the unpatched'),
         lkFx.length ? null : el('button', { onclick: () => { if (!confirm('Clear the addresses of every fixture in this stage and patch them again from universe 1, channel 1?')) return; ids.forEach((id) => app.patch.remove(id)); app.patch.autoPatch(app.stage.fixtures, app.library); changed(); } }, 'Re-patch this stage'),
         el('button', { onclick: exportPatchCsv }, 'Export CSV…')),
+      el('h3', {}, 'Fixture positions'),
+      el('p', {}, 'Move and aim fixtures by hand: click one in the view, then Move (click where it goes) or Aim (click what it points at). Arrows nudge the aim, ⌥ arrows and , . nudge the position. Edits are saved per stage and in show files; the stage design itself is not changed.'),
+      el('div', { class: 'row' },
+        app.editor.on ? el('button', { onclick: () => app.editor.stop() }, 'Done editing') : el('button', { onclick: () => app.editor.start() }, 'Edit fixtures in the view'),
+        app.editor.count(app.stage.key) ? el('button', { onclick: () => { if (confirm(`Put all ${app.editor.count(app.stage.key)} edited fixtures on ${app.stage.title} back as designed?`)) app.editor.resetStage(); } }, `Reset ${app.editor.count(app.stage.key)} edited`) : null),
       el('table', {}, el('thead', {}, el('tr', {}, el('th', {}, 'Fixture'), lkFx.length ? el('th', {}, 'Lightkey') : null, el('th', {}, 'Type'), el('th', {}, 'Univ'), el('th', {}, 'Addr'), el('th', {}, ''), el('th', {}, 'Invert'), el('th', {}, ''))), el('tbody', {}, ...rows)),
     );
   }
@@ -488,6 +505,11 @@ export function buildPanels(app) {
         el('div', { class: 'row' }, el('label', {}, 'Sails'),
           el('select', { onchange: (e) => { p.target.sails = e.target.value; refit(); } },
             ...[['all', 'all sails'], ['left', 'left sails'], ['right', 'right sails'], ['none', 'none']].map(([v, l]) => el('option', { value: v, selected: p.target.sails === v }, l)))),
+        el('div', { class: 'row' }, el('label', {}, 'DJ table'),
+          el('input', { type: 'checkbox', checked: !!p.target.booth, onchange: (e) => { p.target.booth = e.target.checked; refit(); } }),
+          el('span', { class: 'small' }, 'map the table\'s front and sides')),
+        app.built.membranes?.length ? el('div', { class: 'row' }, el('label', {}, 'Canopy fabric'),
+          el('input', { type: 'checkbox', checked: !!p.target.membranes, onchange: (e) => { p.target.membranes = e.target.checked; refit(); } })) : null,
         el('div', { class: 'row' }, el('label', {}, 'Throw ratio'),
           el('input', { type: 'number', step: 0.01, placeholder: fitted, value: p.throwRatio ?? '', onchange: (e) => { p.throwRatio = +e.target.value || null; refit(); } }),
           el('span', { class: 'small' }, p.throwRatio ? 'from you' : `fitted: ${fitted} (blank = fit to the surfaces)`)),
@@ -540,6 +562,9 @@ export function buildPanels(app) {
       check('Crowd', 'crowd'),
       check('House lights', 'houseLights'),
       slider('DJ glow', 'djGlow', 0, 1, 0.01),
+      el('div', { class: 'row' }, el('label', {}, 'DJ table'),
+        el('select', { onchange: (e) => app.setBooth(e.target.value) },
+          ...BOOTHS.map((b) => el('option', { value: b.id, selected: (v.booth || 'classic') === b.id }, b.label)))),
       el('h3', {}, 'Background'),
       el('div', { class: 'row' }, el('label', {}, 'Surroundings'),
         el('select', { onchange: (e) => app.setBackground(e.target.value) },

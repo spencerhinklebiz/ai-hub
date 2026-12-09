@@ -1,5 +1,12 @@
 # Twin Wave Previz changes
 
+## 0.4.0
+- Ten immersive stages (group "Immersive (Dec 9)") that go over and around the crowd, each with something behind the DJ. Six are for a 60′ × 40′ crowd and four for a 100′ × 60′ crowd: Ribcage, Twisted sky, Halo, Vortex, Cloud ceiling, Breaking wave, Cathedral nave, Manta, Constellation and Dunes. They use your kit and lighting rig plus extras. The Stage tab lists, for each one, what comes from the kit, what to buy or rent, and what to check before building. Masts and guy stakes stay outside the crowd, and fabric over the crowd stays at least 12′ up. Loads, sag and wind are not calculated.
+- New stage parts: canopy fabric (stretch membranes and gauze) that fixtures and projectors light, and the crowd area drawn to size.
+- Six DJ table designs plus the plain one (View tab → DJ table): Wood slats, Rustic, Brutalist concrete, Thin frame, Fins and Three sails.
+- DJ tables can be projected on: Video tab → each projector → DJ table. Canopy fabric has its own checkbox there too.
+- Fixture editor (Patch tab → Edit fixtures in the view, or Edit on any row): click a fixture, then Move (click where it goes) or Aim (click what it points at). Arrows nudge the aim, Option + arrows and `,` `.` nudge the position. Edits are saved per stage and in show files, are marked "edited", and Reset puts them back.
+
 ## 0.3.5
 - Steer projectors (Video tab → each projector → Steer): correct where a projector really hangs (right, up, upstage, in inches) and how it's aimed (pan, tilt, roll, in degrees, on top of the automatic aim). "Steer with keys" lets you nudge it while watching the image move. "Look through" puts your view at the projector. Saved per stage and in show files; masks export with the corrections.
 

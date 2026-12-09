@@ -61,6 +61,22 @@ The stage file gives each projector's position, and the app aims it at its surfa
 
 Corrections are saved for each stage, go into show files, and are used when you export masks.
 
+## Editing fixtures
+
+In the **Patch** tab, click **Edit fixtures in the view** (or **Edit** on a fixture's row). Then click any fixture in the 3D view to pick it.
+
+- **Move**, then click where it goes: a bar, post, fabric, the riser or the floor. It keeps pointing the same way.
+- **Aim**, then click what it points at. For tubes, click where the far end points. Moving heads only move, because Lightkey's pan and tilt aim them.
+- **Keys:** arrows turn the aim (0.5° a press, Shift 5°). Option + arrows move it right/left and up/down (1″, Shift 6″). `,` and `.` move it downstage and upstage. Delete puts this fixture back as designed. Esc when done.
+
+Edits are saved for each stage and go into show files; the stage file itself isn't changed. **Reset … edited** in the Patch tab puts a whole stage back.
+
+## Immersive stages
+
+The group **Immersive (Dec 9)** holds ten designs that go over and around the crowd. They're made by `tools/immersive_stages.py`. Run `python3 tools/immersive_stages.py` from this folder to rebuild them. It checks every design and refuses to write if a mast or guy stake lands in the crowd, if fabric over the crowd is below 12′, if the scrim stands in front of the DJ, or if nothing is behind the DJ.
+
+The **Stage** tab lists the parts for each design: what comes from the kit, what to buy or rent, and what to check. Masts, cables and anchors are **not engineered**: loads, sag and wind need a rigger. Spandex triangles are drawn at their nominal size. Custom sails and canopies are drawn to the shape the design needs.
+
 ## Backgrounds
 
 In the **View** tab, under **Background**:
@@ -104,6 +120,7 @@ To make a release:
 - M1 frame rate has not been measured.
 - Brightness is relative, not calibrated to lux.
 - Fixture light is not shadowed by the sails.
+- **Immersive stages:** none of the structure is engineered (mast and cable loads, sag, anchors, wind). Fabric sizes for custom canopies are estimates from the 3D shape.
 - The laser is not drawn.
 - **Three-view recording on the M1:**
   - The speed hasn't been measured: it draws three views every frame.

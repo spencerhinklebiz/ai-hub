@@ -80,13 +80,15 @@ export class Projection {
     const p = this.projectors[i];
     if (!p || !p.enabled) return false;
     if (receiver.kind === 'scrim') return !!p.target.scrim;
+    if (receiver.kind === 'booth') return !!p.target.booth;
+    if (receiver.booth && p.target.booth) return true;
     if (receiver.kind === 'sail') {
       if (p.target.sails === 'all') return true;
       if (p.target.sails === 'left') return receiver.centre.x < 0;
       if (p.target.sails === 'right') return receiver.centre.x >= 0;
       return false;
     }
-    if (receiver.kind === 'fabric') return p.target.sails === 'all';
+    if (receiver.kind === 'fabric') return receiver.membrane ? !!p.target.membranes : p.target.sails === 'all';
     return false;
   }
 
@@ -102,7 +104,14 @@ export class Projection {
         for (const q of sc.points[i]) pts.push(toV3(q));
       }
     }
-    if (!pts.length) {
+    if (p.target.booth && this.built.booth) {
+      const b = new THREE.Box3().setFromObject(this.built.booth);
+      for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) pts.push(new THREE.Vector3(x, y, z));
+    }
+    if (p.target.membranes) {
+      for (const m of this.built.membranes || []) for (const row of m.points) for (const q of row) pts.push(toV3(q));
+    }
+    if (!pts.length || (p.target.sails && p.target.sails !== 'none')) {
       for (const s of this.built.sails) {
         const r = { kind: 'sail', centre: s.centre };
         const i = this.projectors.indexOf(p);
