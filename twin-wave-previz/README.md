@@ -49,6 +49,13 @@ Output one 3840×2160 canvas, split as a 2×2 video wall: P1 top-left, P2 top-ri
 
 **File › Export Masks** writes a 1920×1080 mask for each projector plus a canvas template you can use in Resolume's Advanced Output.
 
+## Backgrounds
+
+In the **View** tab, under **Background**:
+
+- **Surroundings:** Forest, Desert, Warehouse or Beach. These are simple 3D scenery at night, kept clear of the stage, the crowd and the camera paths. Your fixtures and projectors light them. **Background level** is the moonlight on them.
+- **360° photo:** load an equirectangular panorama (a JPG or PNG twice as wide as it is tall; free ones are on sites such as Poly Haven). It replaces the sky and is a flat backdrop, so fixtures don't light it. **Photo level** sets its brightness. You can use a photo with any surroundings.
+
 ## Recording three views
 
 Open the **Record** tab, or press **● Record** in the top bar.

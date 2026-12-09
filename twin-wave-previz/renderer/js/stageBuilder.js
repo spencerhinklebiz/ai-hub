@@ -127,6 +127,7 @@ export function buildStage(stage, shared, opts = {}) {
   root.add(booth);
   out.occluders.push(booth);
   out.dj = djFigure(shared);
+  out.djWhite = out.dj.userData.white;
   out.dj.position.copy(toV3([0, stage.djY, riserH]));
   out.people.add(out.dj);
 
@@ -262,10 +263,12 @@ function fanGeometry(pts) {
 }
 
 // The DJ: a distinct white figure, arms down, headphones on (Spencer's rule).
+// How much the figure glows on its own is the View tab's "DJ glow" (app.applyView).
 function djFigure(shared) {
   const g = new THREE.Group();
   g.name = 'dj';
-  const white = surfaceMaterial(shared, { albedo: 0xffffff, emissive: 0xf2f2f2 });
+  const white = surfaceMaterial(shared, { albedo: 0xdedede, emissive: 0x262626 });
+  g.userData.white = white;
   const dark = surfaceMaterial(shared, { albedo: 0x111118, emissive: 0x050508 });
   const add = (geom, mat, x, y, z) => { const m = new THREE.Mesh(ensureEdge(geom), mat); m.position.set(x, y, z); g.add(m); return m; };
   add(new THREE.CapsuleGeometry(0.17, 0.5, 4, 12), white, 0, 1.22, 0);           // torso

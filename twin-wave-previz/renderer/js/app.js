@@ -13,6 +13,7 @@ import { Projection, DEFAULT_LAYOUT } from './projection.js';
 import { CameraRig } from './camera.js';
 import { buildPanels } from './ui.js';
 import { MultiViewRecorder } from './recorder.js';
+import { Background } from './backgrounds.js';
 import { LightkeyLink } from './lkLink.js';
 import { KIND_FOR_FAMILY, FAMILY_LABEL } from './lightkey.js';
 import { toStage } from './util.js';
@@ -20,6 +21,9 @@ import { toStage } from './util.js';
 const DEFAULT_VIEW = {
   haze: 0.6, fixtureLevel: 1, beamLevel: 1, projectorLevel: 1, exposure: 1,
   halos: true, washBeams: false, showBodies: true, crowd: true, houseLights: false, quality: 'medium',
+  djGlow: 0.15,                       // the DJ figure's own glow (was always full white before 0.3.3)
+  background: 'none', bgLevel: 1,     // surroundings and their moonlight
+  bgPhoto: null, bgPhotoLevel: 0.35,  // a 360° photo backdrop (file path) and its brightness
 };
 
 class App {
@@ -49,6 +53,7 @@ class App {
     this.placing = null; // { name, family, step, def } while a Lightkey fixture is being placed
     this.raycaster = new THREE.Raycaster();
     this.updateInfo = null; // the newest version found by the update check
+    this.bg = new Background(this.scene, this.shared);
   }
 
   async init() {
@@ -86,6 +91,7 @@ class App {
     this.resize();
     this.last = performance.now();
     this.renderer.setAnimationLoop(() => this.frame());
+    if (this.view.bgPhoto) this._restorePhoto();
   }
 
   loadStagesText(text, path) {
@@ -106,6 +112,7 @@ class App {
     stage.baseFixtures ||= stage.fixtures.slice();
     this.built = buildStage(stage, this.shared, { crowdCount: this.view.quality === 'low' ? 45 : 90 });
     this.scene.add(this.built.root);
+    this.bg.build(this.view.background, this.built, { low: this.view.quality === 'low' });
     this._mergePlaced();
     // with a Lightkey show, each stage keeps its own pairings
     this.patch.scope = this.lk.fixtures.length ? key : null;
@@ -292,9 +299,58 @@ class App {
     this.renderer.toneMappingExposure = v.exposure;
     this.shared.uAmbient.value.setScalar(v.houseLights ? 0.35 : 0.012);
     if (this.built) this.built.crowd.visible = v.crowd;
+    if (this.built?.djWhite) this.built.djWhite.uniforms.uEmissive.value.setScalar(0.95 * v.djGlow);
+    this.bg.setLevels(v.bgLevel, v.bgPhotoLevel);
     const ratio = { low: 0.7, medium: 1, high: Math.min(2, window.devicePixelRatio || 1) }[v.quality] || 1;
     if (!this.recorder.active) this.renderer.setPixelRatio(ratio); // the recorder holds its own size
     this.resize();
+  }
+
+  // ---- backgrounds
+  setBackground(id) {
+    this.view.background = id;
+    this.bg.build(id, this.built, { low: this.view.quality === 'low' });
+    this.applyView();
+    this.save();
+    this.emit('background');
+  }
+
+  async chooseBackgroundPhoto() {
+    const f = await this.bridge.openFile('Choose a 360° photo (2:1 panorama)', ['jpg', 'jpeg', 'png', 'webp'], { kind: 'Images', maxMB: 80 });
+    if (!f) return;
+    if (!(await this._usePhoto(f))) return;
+    this.view.bgPhoto = f.path;
+    this.applyView();
+    this.save();
+    this.emit('background');
+  }
+
+  clearBackgroundPhoto() {
+    this.bg.setPhoto(null);
+    this.view.bgPhoto = null;
+    this.applyView();
+    this.save();
+    this.emit('background');
+  }
+
+  async _usePhoto(f) {
+    try {
+      const ext = (f.name.split('.').pop() || 'jpg').toLowerCase();
+      const blob = new Blob([f.data], { type: ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg' });
+      const img = await createImageBitmap(blob, { imageOrientation: 'flipY' });
+      const tex = new THREE.Texture(img);
+      tex.mapping = THREE.EquirectangularReflectionMapping;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.flipY = false;
+      tex.needsUpdate = true;
+      this.bg.setPhoto(tex);
+      this.bgPhotoName = f.name;
+      if (Math.abs(img.width / img.height - 2) > 0.1) this.toast(`${f.name} is ${img.width}×${img.height}. A 360° photo should be twice as wide as it is tall, so this one will look stretched.`);
+      return true;
+    } catch (e) {
+      this.toast(`Could not open that photo: ${e.message}`);
+      return false;
+    }
   }
 
   resize() {
@@ -364,6 +420,16 @@ class App {
     this.settings.lightkey = s.lightkey || null;
     this.settings.placed = s.placed || {};
     this.setStage(s.stage && this.stages.some((x) => x.key === s.stage) ? s.stage : this.stage.key);
+    this._restorePhoto();
+  }
+
+  async _restorePhoto() {
+    if (!this.view.bgPhoto) { this.bg.setPhoto(null); this.emit('background'); return; }
+    const f = await this.bridge.readBinary(this.view.bgPhoto);
+    if (!f || f.error || !f.data) { this.bg.setPhoto(null); this.toast(`Background photo not found: ${this.view.bgPhoto}`); }
+    else await this._usePhoto(f);
+    this.applyView();
+    this.emit('background');
   }
 
   async menu(cmd) {

@@ -36,6 +36,7 @@ export function getBridge() {
       i.onchange = async () => resolve(i.files[0] ? { path: i.files[0].name, name: i.files[0].name, data: new Uint8Array(await i.files[0].arrayBuffer()) } : null);
       i.click();
     }),
+    readBinary: async () => ({ error: 'Not available in a browser.' }),
     saveText: async (_t, name, text) => download(name, new Blob([text], { type: 'application/json' })),
     saveBinary: async (_t, name, data) => download(name, new Blob([data])),
     saveFilesToFolder: async (_t, files) => { files.forEach((f) => download(f.name, new Blob([f.data]))); return 'Downloads'; },

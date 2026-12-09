@@ -1,5 +1,10 @@
 # Twin Wave Previz changes
 
+## 0.3.3
+- The DJ figure no longer glows bright white: it's a soft grey that your lights still show up on. "DJ glow" in the View tab sets how much it glows on its own.
+- Backgrounds (View tab → Background): Forest, Desert, Warehouse and Beach, as simple 3D surroundings at night that your fixtures and projectors light. "Background level" sets the moonlight on them.
+- 360° photo backdrop: load any equirectangular panorama (twice as wide as tall) as the sky. It's remembered between sessions. Fixtures don't light it.
+
 ## 0.3.2
 - Switching stages keeps your view: same spot relative to the DJ, looking the same way. A moving view keeps moving.
 - New views: Walk up left and Walk up right (30° off centre, toward the DJ and back). Also in the Record tab.

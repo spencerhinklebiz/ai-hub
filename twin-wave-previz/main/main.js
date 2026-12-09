@@ -181,13 +181,21 @@ ipcMain.handle('open-json', async (_e, title) => {
   return { path: r.filePaths[0], text: fs.readFileSync(r.filePaths[0], 'utf8') };
 });
 
-ipcMain.handle('open-file', async (_e, { title, extensions }) => {
-  const r = await dialog.showOpenDialog(win, { title, properties: ['openFile'], filters: [{ name: 'Lightkey', extensions }, { name: 'All files', extensions: ['*'] }] });
+ipcMain.handle('open-file', async (_e, { title, extensions, kind = 'Lightkey', maxMB = 50 }) => {
+  const r = await dialog.showOpenDialog(win, { title, properties: ['openFile'], filters: [{ name: kind, extensions }, { name: 'All files', extensions: ['*'] }] });
   if (r.canceled || !r.filePaths[0]) return null;
-  const file = r.filePaths[0];
-  if (fs.statSync(file).size > 50 * 1024 * 1024) throw new Error('That file is over 50 MB, which is too big for a Lightkey show.');
-  return { path: file, name: path.basename(file), data: new Uint8Array(fs.readFileSync(file)) };
+  return readBinary(r.filePaths[0], maxMB);
 });
+
+// A file the user picked before (a background photo), read again at start-up.
+ipcMain.handle('read-binary', (_e, { file, maxMB = 80 }) => {
+  try { return readBinary(file, maxMB); } catch (e) { return { error: e.message }; }
+});
+
+function readBinary(file, maxMB) {
+  if (fs.statSync(file).size > maxMB * 1024 * 1024) throw new Error(`That file is over ${maxMB} MB.`);
+  return { path: file, name: path.basename(file), data: new Uint8Array(fs.readFileSync(file)) };
+}
 
 ipcMain.handle('save-text', async (_e, { title, defaultName, text }) => {
   const r = await dialog.showSaveDialog(win, { title, defaultPath: defaultName });

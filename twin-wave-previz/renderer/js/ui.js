@@ -4,6 +4,7 @@ import { el } from './util.js';
 import { CHANNEL_TYPES, CATEGORIES, sanitiseProfile } from './patch.js';
 import { VIEW_CHOICES, pickVideoType } from './recorder.js';
 import { FAMILY_LABEL } from './lightkey.js';
+import { BACKGROUNDS } from './backgrounds.js';
 
 function fill(node, ...kids) {
   node.replaceChildren(...kids.flat().filter((k) => k !== null && k !== undefined && k !== false));
@@ -58,6 +59,7 @@ export function buildPanels(app) {
 
   app.on((evt) => {
     if (evt === 'stage') { fillStages(); renderTab(current()); }
+    if (evt === 'background' && current() === 'view') renderTab('view');
     if (evt === 'tick') {
       $('label').innerHTML = app.cam.label().join('<br>');
       const live = app.dmxLive();
@@ -513,6 +515,19 @@ export function buildPanels(app) {
       check('Fixture bodies', 'showBodies'),
       check('Crowd', 'crowd'),
       check('House lights', 'houseLights'),
+      slider('DJ glow', 'djGlow', 0, 1, 0.01),
+      el('h3', {}, 'Background'),
+      el('div', { class: 'row' }, el('label', {}, 'Surroundings'),
+        el('select', { onchange: (e) => app.setBackground(e.target.value) },
+          ...BACKGROUNDS.map((b) => el('option', { value: b.id, selected: v.background === b.id }, b.label)))),
+      slider('Background level', 'bgLevel', 0, 2, 0.01),
+      el('p', { class: 'small' }, 'Forest, desert, warehouse and beach are simple 3D surroundings at night: your fixtures and projectors light them. Background level is the moonlight on them.'),
+      el('div', { class: 'row' }, el('label', {}, '360° photo'),
+        el('button', { onclick: () => app.chooseBackgroundPhoto() }, v.bgPhoto ? 'Change…' : 'Load…'),
+        v.bgPhoto ? el('button', { onclick: () => app.clearBackgroundPhoto() }, 'Remove') : null),
+      v.bgPhoto ? el('p', { class: 'small' }, app.bgPhotoName || v.bgPhoto.split(/[\\/]/).pop()) : null,
+      v.bgPhoto ? slider('Photo level', 'bgPhotoLevel', 0, 1, 0.01) : null,
+      el('p', { class: 'small' }, 'A 360° photo replaces the sky. Use an equirectangular panorama (twice as wide as it is tall). It is a flat backdrop: fixtures do not light it.'),
       el('h3', {}, 'Quality'),
       el('div', { class: 'row' }, el('label', {}, 'Render'),
         el('select', { onchange: (e) => { v.quality = e.target.value; app.applyView(); app.save(); } },
