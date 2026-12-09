@@ -1,20 +1,22 @@
 // DJ tables. Every design keeps the same working size: a deck at about 1 m (39″)
 // above the riser, about 6′ wide and 2′ deep, centred where the booth always stood.
-// Built with the stage's surface material, so your fixtures light them.
+// Each one has a solid front a projector can map, and a recessed plinth so it reads as
+// one object sitting on the riser. Built with the stage's surface material, so your
+// fixtures and projectors light them.
 //
 // Local axes (three.js): x across, y up from the riser top, z toward the crowd.
-// The front face is at z = +D/2.
+// The front is around z = +D/2; nothing goes further back than z = -D/2 (the DJ stands there).
 
 import * as THREE from 'three';
 import { surfaceMaterial, ensureEdge } from './surfaces.js';
 
 export const BOOTHS = [
-  { id: 'classic', label: 'Classic black box' },
-  { id: 'wood', label: 'Simple wood' },
-  { id: 'rustic', label: 'Rustic plank trestle' },
+  { id: 'classic', label: 'Plain black' },
+  { id: 'wood', label: 'Oak, raked front' },
+  { id: 'rustic', label: 'Rustic barn wood' },
   { id: 'concrete', label: 'Brutalist concrete' },
-  { id: 'thin', label: 'Ultra-thin steel and glass' },
-  { id: 'fins', label: 'Sculpted fin wall' },
+  { id: 'thin', label: 'Thin folded steel' },
+  { id: 'fins', label: 'Wave of fins' },
   { id: 'sails', label: 'Three shade sails' },
 ];
 
@@ -27,99 +29,134 @@ export function buildBooth(id, shared, sailGeometry) {
   const out = { group: g, solids: [], sails: [] };
   const mats = {};
   const mat = (hex, opts = {}) => (mats[hex + JSON.stringify(opts)] ||= surfaceMaterial(shared, { albedo: hex, ...opts }));
-  const box = (w, h, d, x, y, z, hex, opts) => {
-    const m = new THREE.Mesh(ensureEdge(new THREE.BoxGeometry(w, h, d)), mat(hex, opts));
-    m.position.set(x, y, z);
+  const add = (geom, hex, opts) => {
+    const m = new THREE.Mesh(ensureEdge(geom), mat(hex, opts));
     g.add(m);
     out.solids.push(m);
     return m;
+  };
+  const box = (w, h, d, x, y, z, hex, opts) => {
+    const m = add(new THREE.BoxGeometry(w, h, d), hex, opts);
+    m.position.set(x, y, z);
+    return m;
+  };
+  // a solid with the side profile [[z, y], ...] (counter-clockwise seen from +x), running from x0 to x1
+  const prism = (profile, x0, x1, hex, opts) => {
+    const shape = new THREE.Shape(profile.map(([z, y]) => new THREE.Vector2(-z, y)));
+    const geom = new THREE.ExtrudeGeometry(shape, { depth: x1 - x0, bevelEnabled: false });
+    geom.rotateY(Math.PI / 2);   // shape (-z, y), extruded along x
+    geom.translate(x0, 0, 0);
+    geom.computeVertexNormals();
+    return add(geom, hex, opts);
   };
   const rod = (a, b, r, hex) => {
     const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b);
-    const m = new THREE.Mesh(ensureEdge(new THREE.CylinderGeometry(r, r, A.distanceTo(B), 8)), mat(hex));
+    const m = add(new THREE.CylinderGeometry(r, r, A.distanceTo(B), 10), hex);
     m.position.copy(A).add(B).multiplyScalar(0.5);
     m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), B.clone().sub(A).normalize());
-    g.add(m);
-    out.solids.push(m);
     return m;
   };
+  const shadowGap = (w, d, z = 0) => box(w, 0.07, d, 0, 0.035, z, 0x0b0b0c); // a dark recessed plinth
 
   switch (id) {
     case 'wood': {
-      // birch slab on four square legs, a slatted front and a low shelf for the bags
-      const oak = 0xb48a58;
-      box(W + 0.1, 0.045, D + 0.1, 0, H - 0.022, 0, oak);
-      for (const sx of [-1, 1]) for (const sz of [-1, 1]) box(0.06, H - 0.045, 0.06, sx * (W / 2 - 0.05), (H - 0.045) / 2, sz * (D / 2 - 0.05), oak);
-      box(W - 0.1, 0.025, D - 0.1, 0, 0.18, 0, oak);
-      for (let k = 0; k < 9; k++) box(0.12, H - 0.2, 0.02, -W / 2 + 0.14 + k * ((W - 0.28) / 8), 0.55, D / 2 - 0.01, k % 2 ? 0x9c7648 : oak);
+      // a pale oak carcass whose front leans out toward the crowd, clad in tight vertical
+      // battens, under a dark walnut top that overhangs a little all round
+      const oak = 0xc9a36f, batten = 0xb58d5a, walnut = 0x4a3222;
+      shadowGap(W - 0.12, D - 0.22, -0.04);
+      const zb = -0.27, zf0 = 0.17, zf1 = 0.29, y0 = 0.07, y1 = H - 0.04;
+      prism([[zb, y0], [zf0, y0], [zf1, y1], [zb, y1]], -W / 2, W / 2, oak);
+      const n = 26, bw = (W - 0.02) / n;
+      for (let k = 0; k < n; k++) {
+        const x = -W / 2 + 0.01 + k * bw;
+        prism([[zf0 - 0.01, y0 + 0.01], [zf0 + 0.014, y0 + 0.01], [zf1 + 0.014, y1], [zf1 - 0.01, y1]], x + 0.004, x + bw - 0.004, k % 3 ? batten : oak);
+      }
+      box(W + 0.1, 0.045, D + 0.04, 0, H - 0.0225, 0.02, walnut);
       break;
     }
     case 'rustic': {
-      // reclaimed planks with gaps, A-frame trestles, a front of uneven boards
-      const tones = [0x6b4a2e, 0x7a5434, 0x5c3f27, 0x80593a, 0x674528];
-      for (let k = 0; k < 5; k++) box(W + 0.25, 0.05, D / 5 - 0.012, (k % 2 ? 0.03 : -0.03), H - 0.025, -D / 2 + (k + 0.5) * (D / 5), tones[k]);
-      for (const sx of [-1, 1]) {
-        const x = sx * (W / 2 - 0.15);
-        for (const s of [-1, 1]) rod([x, 0, s * 0.32], [x, H - 0.05, s * 0.04], 0.04, 0x4d3420);
-        box(0.06, 0.06, 0.55, x, 0.35, 0, 0x4d3420);
+      // weathered barn boards laid flat across the front and ends, black steel corners,
+      // and a thick two-board top with a gap down the middle
+      const tones = [0x6b4a2e, 0x7d5839, 0x5a3e27, 0x86603f, 0x654429, 0x73512f];
+      const steel = 0x18181a;
+      box(W, 0.08, D - 0.02, 0, 0.04, 0, steel);                       // a steel kick plate
+      box(W - 0.09, H - 0.12, D - 0.09, 0, 0.08 + (H - 0.12) / 2, 0, 0x22170e); // the carcass behind the boards
+      const rows = 6, bh = (H - 0.15) / rows;
+      for (let r = 0; r < rows; r++) {
+        const y = 0.08 + (r + 0.5) * bh;
+        const proud = (r % 2) * 0.006;
+        box(W - 0.06, bh - 0.008, 0.028, 0, y, D / 2 - 0.014 + proud, tones[r]);          // front
+        for (const sx of [-1, 1]) box(0.028, bh - 0.008, D - 0.06, sx * (W / 2 - 0.014 - proud), y, 0, tones[(r + 3) % 6]); // ends
       }
-      for (let k = 0; k < 11; k++) {
-        const h = H - 0.08 - ((k * 37) % 7) * 0.025;
-        box(0.155, h, 0.03, -W / 2 + 0.09 + k * 0.165, h / 2, D / 2 + 0.03, tones[(k * 3) % 5]);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        box(0.05, H - 0.07, 0.006, sx * (W / 2 - 0.025), 0.04 + (H - 0.07) / 2, sz * (D / 2 + 0.003), steel);
+        box(0.006, H - 0.07, 0.05, sx * (W / 2 + 0.003), 0.04 + (H - 0.07) / 2, sz * (D / 2 - 0.025), steel);
       }
-      box(0.42, 0.32, 0.32, W / 2 + 0.35, 0.16, 0.1, 0x5c3f27); // a crate beside it
+      for (const sz of [-1, 1]) box(W + 0.16, 0.07, D / 2 + 0.01, 0, H - 0.035, sz * (D / 4 + 0.012), sz > 0 ? 0x5e4129 : 0x6f4d31);
       break;
     }
     case 'concrete': {
-      // a heavy monolith with a slab cantilevered past one end
-      const conc = 0x7f7c76, dark = 0x5e5c58;
-      // (kept forward of the DJ: the back face stays 19 cm in front of them)
-      box(1.15, H - 0.12, D, -0.34, (H - 0.12) / 2, 0.05, conc);
-      box(W + 0.55, 0.12, D + 0.1, 0.2, H - 0.06, 0.05, conc);
-      box(0.24, 0.55, D - 0.1, 0.98, 0.275, 0.05, dark);  // a short block under the free end
-      box(1.15, 0.02, 0.02, -0.34, 0.42, 0.05 + D / 2 + 0.005, 0x45433f); // a formwork seam
+      // one cast mass: narrow at the floor, widening to a thick slab that juts out over the
+      // front, with the lines of the board formwork across its face
+      const conc = 0x8b8882, line = 0x5f5c57;
+      shadowGap(W - 0.1, 0.3, -0.09);
+      const zb = -0.27, zf0 = 0.08, zf1 = 0.4, y0 = 0.07, yk = H - 0.16;
+      prism([[zb, y0], [zf0, y0], [zf1, yk], [zf1, H], [zb, H]], -W / 2 - 0.1, W / 2 + 0.1, conc);
+      const rake = Math.atan2(zf1 - zf0, yk - y0);
+      for (let k = 1; k <= 5; k++) {
+        const y = y0 + (k / 6) * (yk - y0);
+        const z = zf0 + (y - y0) * Math.tan(rake);
+        const m = box(W + 0.2, 0.008, 0.006, 0, y, z + 0.003, line);
+        m.rotation.x = -rake;
+      }
+      box(W + 0.2, 0.008, 0.006, 0, yk + 0.002, zf1 + 0.003, line); // the slab's lower edge
       break;
     }
     case 'thin': {
-      // hairline steel legs, a thin glass top and one cross wire: almost nothing there
-      const steel = 0x9aa0a8;
-      for (const sx of [-1, 1]) for (const sz of [-1, 1]) rod([sx * (W / 2 - 0.03), 0, sz * (D / 2 - 0.03)], [sx * (W / 2 - 0.03), H - 0.012, sz * (D / 2 - 0.03)], 0.009, steel);
-      for (const sz of [-1, 1]) rod([-(W / 2 - 0.03), H - 0.02, sz * (D / 2 - 0.03)], [W / 2 - 0.03, H - 0.02, sz * (D / 2 - 0.03)], 0.007, steel);
-      rod([-(W / 2 - 0.03), 0.12, D / 2 - 0.03], [W / 2 - 0.03, H - 0.05, D / 2 - 0.03], 0.004, steel);
-      const glass = new THREE.Mesh(ensureEdge(new THREE.BoxGeometry(W, 0.012, D)), mat(0xa8c4cc, { opacity: 0.22 }));
-      glass.position.set(0, H - 0.006, 0);
-      g.add(glass);
+      // a single sheet of white steel, 10 mm thick, folded into a top and a leaning front,
+      // standing on two wedge-shaped end plates. The front floats 5″ off the riser.
+      const white = 0xe8e8ea, t = 0.01;
+      for (const sx of [-1, 1]) {
+        const x = sx * (W / 2 - t / 2);
+        prism([[-0.27, 0], [-0.02, 0], [0.3, H], [-0.29, H]], x - t / 2, x + t / 2, white);
+      }
+      const y0 = 0.13, zf0 = -0.02 + 0.32 * y0, zf1 = 0.3;   // flush with the end plates' front edges
+      prism([[zf0 - t, y0], [zf0, y0], [zf1, H - t], [zf1 - t, H - t]], -W / 2 + t, W / 2 - t, white);
+      box(W, t, D, 0, H - t / 2, 0.005, white);
       break;
     }
     case 'fins': {
-      // 17 plywood fins whose depth swells and narrows across the front, under a thin top
-      const ply = 0xc9a777;
-      const n = 17;
+      // 31 white fins whose front edges trace a slow wave across the table, under a white top.
+      // Projected on, the fins break the picture into slices that shift as you walk past.
+      const white = 0xdedede, n = 31, t = 0.016;
+      shadowGap(W - 0.1, D - 0.26, -0.06);
+      const zb = -0.27, y0 = 0.07, y1 = H - 0.03;
       for (let k = 0; k < n; k++) {
         const u = k / (n - 1);
-        const depth = 0.3 + 0.35 * (0.5 + 0.5 * Math.cos((u - 0.5) * Math.PI * 2.2));
-        box(0.018, H - 0.04, depth, -W / 2 + u * W, (H - 0.04) / 2, D / 2 - depth / 2 + 0.12, ply);
+        const zf = 0.0 + 0.34 * (0.5 + 0.5 * Math.sin(u * Math.PI * 3 - Math.PI / 2));
+        const x = -W / 2 + t / 2 + u * (W - t);
+        prism([[zb, y0], [zf - 0.07, y0], [zf, y1], [zb, y1]], x - t / 2, x + t / 2, white);
       }
-      box(W + 0.06, 0.03, D, 0, H - 0.015, 0, 0x2a2622);
+      box(W + 0.04, 0.03, D + 0.02, 0, H - 0.015, 0.01, white);
       break;
     }
     case 'sails': {
-      // a thin black frame whose front is three white spandex triangles, apex down, up, down,
-      // each pulled to the frame's corners; your uplights and projectors light them
-      const black = 0x111114;
-      for (const sx of [-1, 1]) for (const sz of [-1, 1]) rod([sx * W / 2, 0, sz * (D / 2 - 0.02)], [sx * W / 2, H, sz * (D / 2 - 0.02)], 0.014, black);
-      for (const sz of [-1, 1]) rod([-W / 2, H, sz * (D / 2 - 0.02)], [W / 2, H, sz * (D / 2 - 0.02)], 0.014, black);
-      rod([-W / 2, 0.04, D / 2 - 0.02], [W / 2, 0.04, D / 2 - 0.02], 0.014, black);
-      box(W, 0.025, D, 0, H - 0.012, 0, 0x1a1a1e);
-      const z = D / 2 + 0.03, t = W / 3;
+      // a black box wrapped by three white spandex triangles: one across the
+      // front with its point pulled down to the riser in front, one down each end with its point
+      // pulled out sideways. It reads as a white tent-shaped skirt; light and video land on it.
+      const black = 0x121214;
+      shadowGap(W - 0.1, D - 0.1);
+      box(W - 0.06, H - 0.1, D - 0.06, 0, 0.07 + (H - 0.1) / 2, 0, black);  // a black inner box, so nothing shows through
+      box(W, 0.03, D, 0, H - 0.015, 0, black);
+      const top = H - 0.035;
       const tris = [
-        [[-W / 2, H - 0.04, z], [-W / 2 + t, H - 0.04, z], [-W / 2 + t / 2, 0.06, z]],
-        [[-W / 2 + t / 2, 0.06, z + 0.04], [W / 2 - t / 2, 0.06, z + 0.04], [0, H - 0.06, z + 0.04]],
-        [[W / 2 - t, H - 0.04, z], [W / 2, H - 0.04, z], [W / 2 - t / 2, 0.06, z]],
+        [[-W / 2, top, D / 2], [W / 2, top, D / 2], [0, 0.015, D / 2 + 0.3]],
+        [[-W / 2, top, -D / 2 + 0.02], [-W / 2, top, D / 2], [-W / 2 - 0.32, 0.015, 0.05]],
+        [[W / 2, top, D / 2], [W / 2, top, -D / 2 + 0.02], [W / 2 + 0.32, 0.015, 0.05]],
       ];
       tris.forEach((c, k) => {
         const corners = c.map((p) => new THREE.Vector3(...p));
-        const m = new THREE.Mesh(sailGeometry(corners), surfaceMaterial(shared, { albedo: 0xe9e9ee, twoSided: true, edgeGlow: 0.55 }));
+        const m = new THREE.Mesh(sailGeometry(corners), surfaceMaterial(shared, { albedo: 0xe9e9ee, twoSided: true, edgeGlow: 0.35 }));
         m.name = `booth sail ${k + 1}`;
         g.add(m);
         const centre = corners[0].clone().add(corners[1]).add(corners[2]).divideScalar(3);
@@ -127,8 +164,11 @@ export function buildBooth(id, shared, sailGeometry) {
       });
       break;
     }
-    default: // classic
-      box(W, H, D, 0, H / 2, 0, 0x060607);
+    default: { // classic: a plain black box with a slightly wider top
+      shadowGap(W - 0.1, D - 0.1);
+      box(W, H - 0.105, D, 0, 0.07 + (H - 0.105) / 2, 0, 0x141416);
+      box(W + 0.04, 0.035, D + 0.04, 0, H - 0.0175, 0, 0x1e1e22);
+    }
   }
   return out;
 }
