@@ -1,5 +1,8 @@
 # Twin Wave Previz changes
 
+## 0.3.1
+- DMX now runs in its own process and goes straight to the 3D view, so connecting Syphon (or anything else that keeps the app busy) can no longer stop it. If that process ever stops, it restarts by itself.
+
 ## 0.3.0
 - Import from Lightkey (⌘I): reads a `.lightkeyproj` (names, addresses, full fixture types) or Lightkey's exported address list (`.tsv`). Lightkey's 2D layout is ignored.
 - Each stage pairs its own fixtures with your Lightkey fixtures by family; spare stage fixtures go dark.

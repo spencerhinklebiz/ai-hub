@@ -8,7 +8,21 @@ const { ipcRenderer } = require('electron');
 let sharedTexture = null;
 try { ({ sharedTexture } = require('electron')); } catch {}
 
-const listeners = { syphonFrame: null };
+const listeners = { syphonFrame: null, dmx: [], dmxStatus: [] };
+
+// DMX arrives straight from the DMX process over a MessagePort (not through the main
+// process), so a busy main process cannot hold it up. A new port replaces the old one
+// if the DMX process restarts.
+let dmxPort = null;
+ipcRenderer.on('dmx-port', (e) => {
+  if (dmxPort) try { dmxPort.close(); } catch {}
+  dmxPort = e.ports[0];
+  dmxPort.onmessage = ({ data }) => {
+    if (data.type === 'frame') for (const fn of listeners.dmx) fn(data.dirty);
+    else if (data.type === 'status') for (const fn of listeners.dmxStatus) fn(data.status);
+  };
+  dmxPort.start();
+});
 
 // The receiver must be registered before the main process sends anything.
 if (sharedTexture && typeof sharedTexture.setSharedTextureReceiver === 'function') {
@@ -35,8 +49,8 @@ window.previz = {
   saveFilesToFolder: (title, files) => ipcRenderer.invoke('save-files-to-folder', { title, files }),
   dmxConfig: (cfg) => ipcRenderer.invoke('dmx-config', cfg),
   dmxJoin: (universes) => ipcRenderer.invoke('dmx-join', universes),
-  onDmx: (fn) => ipcRenderer.on('dmx-frame', (_e, d) => fn(d)),
-  onDmxStatus: (fn) => ipcRenderer.on('dmx-status', (_e, s) => fn(s)),
+  onDmx: (fn) => listeners.dmx.push(fn),
+  onDmxStatus: (fn) => listeners.dmxStatus.push(fn),
   onMenu: (fn) => ipcRenderer.on('menu', (_e, cmd) => fn(cmd)),
   askMicrophone: () => ipcRenderer.invoke('ask-microphone'),
   defaultRecordFolder: () => ipcRenderer.invoke('default-record-folder'),

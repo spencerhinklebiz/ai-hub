@@ -1,9 +1,8 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, dialog, Menu, shell, systemPreferences } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, Menu, shell, systemPreferences, utilityProcess, MessageChannelMain } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const { DmxReceiver } = require('./dmx');
 const { SyphonInput } = require('./syphon');
 const { Updater } = require('./updater');
 
@@ -11,7 +10,6 @@ const ROOT = path.join(__dirname, '..');
 const SETTINGS_FILE = () => path.join(app.getPath('userData'), 'settings.json');
 
 let win = null;
-const dmx = new DmxReceiver();
 const syphon = new SyphonInput(() => win, (s) => send('syphon-status', s));
 const updater = new Updater(() => win, (s) => send('update-status', s));
 const checkForUpdates = () => updater.check({ interactive: true });
@@ -19,6 +17,57 @@ const checkForUpdates = () => updater.check({ interactive: true });
 function send(channel, payload) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
 }
+
+// ---------- DMX (own process: see dmxWorker.js) ----------
+
+const dmx = {
+  proc: null,
+  cfg: undefined,
+  universes: null,
+  pending: new Map(),
+  nextId: 1,
+  lastStatus: { artnet: false, sacn: false, universes: [], errors: ['DMX is starting.'], addresses: [] },
+
+  spawn() {
+    this.proc = utilityProcess.fork(path.join(__dirname, 'dmxWorker.js'), [], { serviceName: 'Twin Wave Previz DMX' });
+    this.proc.on('message', (m) => {
+      if (m && m.status) this.lastStatus = m.status;
+      const done = m && this.pending.get(m.id);
+      if (done) { this.pending.delete(m.id); done(m.status); }
+    });
+    this.proc.on('exit', () => {
+      this.proc = null;
+      for (const done of this.pending.values()) done(this.lastStatus);
+      this.pending.clear();
+      // restart unless the app is quitting
+      if (!this.quitting) setTimeout(() => { this.spawn(); this.restore(); }, 500);
+    });
+  },
+
+  call(msg) {
+    if (!this.proc) return Promise.resolve(this.lastStatus);
+    const id = this.nextId++;
+    return new Promise((resolve) => {
+      this.pending.set(id, resolve);
+      this.proc.postMessage({ ...msg, id });
+      setTimeout(() => { if (this.pending.delete(id)) resolve(this.lastStatus); }, 5000);
+    });
+  },
+
+  start(cfg) { if (cfg) this.cfg = cfg; return this.call({ cmd: 'start', cfg: this.cfg }); },
+  join(universes) { this.universes = universes; return this.call({ cmd: 'join', universes }); },
+  async restore() { await this.start(); if (this.universes) await this.join(this.universes); this.connectWindow(); },
+
+  // Give the window and the DMX process the two ends of a fresh channel.
+  connectWindow() {
+    if (!this.proc || !win || win.isDestroyed()) return;
+    const { port1, port2 } = new MessageChannelMain();
+    this.proc.postMessage({ cmd: 'port' }, [port1]);
+    win.webContents.postMessage('dmx-port', null, [port2]);
+  },
+
+  stop() { this.quitting = true; if (this.proc) this.proc.kill(); },
+};
 
 function readJSON(file, fallback) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; }
@@ -48,6 +97,7 @@ function createWindow() {
     if (/^https:\/\//.test(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
+  win.webContents.on('did-finish-load', () => dmx.connectWindow());
   win.loadFile(path.join(ROOT, 'renderer', 'index.html'));
   win.on('closed', () => (win = null));
 }
@@ -160,8 +210,8 @@ ipcMain.handle('save-files-to-folder', async (_e, { title, files }) => {
   return r.filePaths[0];
 });
 
-ipcMain.handle('dmx-config', async (_e, cfg) => { await dmx.start(cfg); return dmx.status(); });
-ipcMain.handle('dmx-join', (_e, universes) => { dmx.joinSacnUniverses(universes); return dmx.status(); });
+ipcMain.handle('dmx-config', (_e, cfg) => dmx.start(cfg));
+ipcMain.handle('dmx-join', (_e, universes) => dmx.join(universes));
 ipcMain.handle('syphon-status', () => { syphon.listen(); return syphon.status(); });
 ipcMain.handle('syphon-refresh', () => syphon.refresh());
 ipcMain.handle('syphon-connect', (_e, uuid) => syphon.connect(uuid));
@@ -214,15 +264,10 @@ ipcMain.handle('rec-close', async (_e, id) => {
 
 app.whenReady().then(async () => {
   buildMenu();
-  createWindow();
   const saved = readJSON(SETTINGS_FILE(), {});
-  await dmx.start(saved.dmx || undefined);
-  // ~44 Hz: DMX's own maximum refresh rate.
-  setInterval(() => {
-    const dirty = dmx.takeDirty();
-    if (Object.keys(dirty).length) send('dmx-frame', dirty);
-  }, 23);
-  setInterval(() => send('dmx-status', dmx.status()), 1000);
+  dmx.spawn();
+  dmx.start(saved.dmx || undefined);
+  createWindow();
   // quiet update check a little after start-up (shows a pill in the top bar if there is one)
   if (saved.autoUpdateCheck !== false) setTimeout(() => updater.check({ interactive: false }), 8000);
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
