@@ -1,5 +1,8 @@
 # Twin Wave Previz changes
 
+## 0.3.5
+- Steer projectors (Video tab → each projector → Steer): correct where a projector really hangs (right, up, upstage, in inches) and how it's aimed (pan, tilt, roll, in degrees, on top of the automatic aim). "Steer with keys" lets you nudge it while watching the image move. "Look through" puts your view at the projector. Saved per stage and in show files; masks export with the corrections.
+
 ## 0.3.4
 - Beams now stop at the DJ, the booth, the riser and the speaker stacks instead of passing through them. In the Warehouse background they also stop at the walls and roof. (They still pass through trees and dunes.)
 

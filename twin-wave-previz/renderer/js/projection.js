@@ -16,6 +16,9 @@ export const DEFAULT_LAYOUT = {
 const ASPECT = 16 / 9;
 const DIST_W = 1024, DIST_H = 576;
 
+export const NO_STEER = { x: 0, y: 0, z: 0, pan: 0, tilt: 0, roll: 0 };
+const WORLD_UP = new THREE.Vector3(0, 1, 0);
+
 export class Projection {
   constructor(renderer, shared) {
     this.renderer = renderer;
@@ -30,7 +33,9 @@ export class Projection {
     this.level = 1;
   }
 
-  // overrides: per projector { target: {scrim, sails, span}, throwRatio, lumens, enabled }
+  // overrides: per projector { target: {scrim, sails, span}, throwRatio, lumens, enabled, steer }
+  // steer corrects the stage file: x right, y up, z upstage (metres, from the crowd's view);
+  // pan right, tilt up, roll clockwise (degrees, added to the automatic aim).
   setStage(stage, built, overrides = []) {
     this.stage = stage;
     this.built = built;
@@ -39,7 +44,9 @@ export class Projection {
       const o = overrides[i] || {};
       return {
         name: p.name,
+        base: toV3(p.pos),
         pos: toV3(p.pos),
+        steer: { ...NO_STEER, ...(o.steer || {}) },
         target: { ...defaults[i], ...(o.target || {}) },
         throwRatio: o.throwRatio || null,
         lumens: o.lumens || (i === 0 ? 7000 : 3500),
@@ -53,7 +60,7 @@ export class Projection {
   }
 
   overrides() {
-    return this.projectors.map((p) => ({ target: p.target, throwRatio: p.throwRatio, lumens: p.lumens, enabled: p.enabled }));
+    return this.projectors.map((p) => ({ target: p.target, throwRatio: p.throwRatio, lumens: p.lumens, enabled: p.enabled, steer: { ...p.steer } }));
   }
 
   _buildOccScene() {
@@ -110,10 +117,12 @@ export class Projection {
 
   refit() {
     for (const p of this.projectors) {
+      const st = p.steer;
+      p.pos.copy(p.base).add(new THREE.Vector3(st.x, st.y, -st.z));
       const pts = this._targetPoints(p);
       const cam = p.cam;
       cam.position.copy(p.pos);
-      if (!pts.length) { cam.lookAt(p.pos.clone().add(new THREE.Vector3(0, 0, -1))); continue; }
+      if (!pts.length) { cam.lookAt(p.pos.clone().add(new THREE.Vector3(0, 0, -1))); this._steerAim(p); cam.updateMatrixWorld(true); continue; }
       let tanH = 0.1, tanV = 0.1;
       const extent = () => {
         cam.updateMatrixWorld(true);
@@ -140,6 +149,8 @@ export class Projection {
         tanV = tanH / ASPECT;
       }
       if (p.throwRatio) { tanH = 0.5 / p.throwRatio; tanV = tanH / ASPECT; }
+      // the steer's aim goes on after the fit, so it moves the picture instead of being fitted away
+      this._steerAim(p);
       p.tan.set(tanH, tanV);
       cam.fov = THREE.MathUtils.radToDeg(2 * Math.atan(tanV));
       cam.aspect = ASPECT;
@@ -149,6 +160,21 @@ export class Projection {
     this._applyReceive();
     this.renderDistanceMaps();
     this._buildCones();
+  }
+
+  _steerAim(p) {
+    const { pan, tilt, roll } = p.steer;
+    const d = THREE.MathUtils.degToRad;
+    if (pan) p.cam.rotateOnWorldAxis(WORLD_UP, -d(pan));
+    if (tilt) p.cam.rotateX(d(tilt));
+    if (roll) p.cam.rotateZ(-d(roll));
+  }
+
+  steer(i, change) {
+    const p = this.projectors[i];
+    if (!p) return;
+    Object.assign(p.steer, change);
+    this.refit();
   }
 
   _applyReceive() {

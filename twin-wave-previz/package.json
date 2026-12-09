@@ -1,7 +1,7 @@
 {
   "name": "twin-wave-previz",
   "productName": "Twin Wave Previz",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "description": "Real-time stage previz: 44 Twin Wave stages, live DMX (Art-Net/sACN) and Resolume video (Syphon), with three-view recording.",
   "main": "main/main.js",
   "private": true,

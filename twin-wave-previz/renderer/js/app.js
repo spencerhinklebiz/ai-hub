@@ -187,6 +187,7 @@ class App {
 
   // ---- placing a Lightkey fixture on the stage: click where it goes, then where it points
   startPlacing(name) {
+    this.stopSteering();
     const f = this.lk.fixture(name);
     if (!f) return;
     this.placing = { name, family: f.family, step: 'pos', a: null };
@@ -200,6 +201,87 @@ class App {
     document.body.classList.remove('placing');
     const b = document.getElementById('placeBanner');
     if (b) b.hidden = true;
+  }
+
+  // ---- steering a projector with the keyboard
+  // Arrows aim (pan, tilt). Option + arrows move it (right/left, up/down). , and . move it
+  // downstage/upstage. [ and ] roll. Shift makes every step bigger. Esc or Enter: done.
+  startSteering(i) {
+    const p = this.projection.projectors[i];
+    if (!p) return;
+    this.cancelPlacing();
+    this.steering = { i };
+    const b = document.getElementById('placeBanner');
+    b.querySelector('button').textContent = 'Done';
+    b.hidden = false;
+    this._steerHint();
+  }
+
+  stopSteering() {
+    if (!this.steering) return;
+    this.steering = null;
+    const b = document.getElementById('placeBanner');
+    b.hidden = true;
+    b.querySelector('button').textContent = 'Cancel';
+    this.save();
+    this.emit('projectors');
+  }
+
+  _steerHint() {
+    const s = this.steering;
+    const p = s && this.projection.projectors[s.i];
+    if (!p) return;
+    const st = p.steer;
+    const inch = (m) => `${m >= 0 ? '+' : '−'}${Math.abs(m / 0.0254).toFixed(0)}″`;
+    const deg = (v) => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(2)}°`;
+    document.querySelector('#placeBanner span').textContent =
+      `Steering ${p.name.split(' · ')[0]}: right ${inch(st.x)} · up ${inch(st.y)} · upstage ${inch(st.z)} · pan ${deg(st.pan)} · tilt ${deg(st.tilt)} · roll ${deg(st.roll)}. ` +
+      'Arrows aim · ⌥ arrows move · , . down/upstage · [ ] roll · Shift = bigger steps';
+  }
+
+  _bindSteering() {
+    // capture phase, so the camera doesn't walk while the arrows steer
+    window.addEventListener('keydown', (e) => {
+      if (!this.steering || e.target.closest?.('input, select, textarea')) return;
+      const i = this.steering.i;
+      const st = this.projection.projectors[i]?.steer;
+      if (!st) return;
+      const big = e.shiftKey;
+      const a = big ? 1 : 0.1;              // degrees
+      const m = (big ? 6 : 1) * 0.0254;     // 1″ or 6″
+      const move = e.altKey;
+      const ch = {};
+      switch (e.key) {
+        case 'ArrowLeft': if (move) ch.x = st.x - m; else ch.pan = st.pan - a; break;
+        case 'ArrowRight': if (move) ch.x = st.x + m; else ch.pan = st.pan + a; break;
+        case 'ArrowUp': if (move) ch.y = st.y + m; else ch.tilt = st.tilt + a; break;
+        case 'ArrowDown': if (move) ch.y = st.y - m; else ch.tilt = st.tilt - a; break;
+        case ',': case '<': ch.z = st.z - m; break;
+        case '.': case '>': ch.z = st.z + m; break;
+        case '[': case '{': ch.roll = st.roll - a; break;
+        case ']': case '}': ch.roll = st.roll + a; break;
+        case 'Escape': case 'Enter': e.preventDefault(); e.stopImmediatePropagation(); this.stopSteering(); return;
+        default: return;
+      }
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      for (const k of Object.keys(ch)) ch[k] = Math.round(ch[k] * 10000) / 10000;
+      this.projection.steer(i, ch);
+      this._steerHint();
+      clearTimeout(this._steerSave);
+      this._steerSave = setTimeout(() => this.save(), 500);
+    }, true);
+  }
+
+  // Put the viewer's camera where the projector is, looking where it looks.
+  lookThroughProjector(i) {
+    const p = this.projection.projectors[i];
+    if (!p) return;
+    const d = new THREE.Vector3();
+    p.cam.getWorldDirection(d);
+    this.cam.setMode('fly');
+    this.cam._jump(p.pos.clone(), p.pos.clone().add(d));
+    this.emit('camera');
   }
 
   _placeHint() {
@@ -225,7 +307,8 @@ class App {
       if (hit) this._placeClick(hit);
     });
     window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && this.placing) { this.cancelPlacing(); this.toast('Placing cancelled.'); } });
-    document.getElementById('placeCancel')?.addEventListener('click', () => this.cancelPlacing());
+    document.getElementById('placeCancel')?.addEventListener('click', () => (this.steering ? this.stopSteering() : this.cancelPlacing()));
+    this._bindSteering();
   }
 
   // first surface under the pointer (structure, fabric, riser, floor); the crowd and fixtures are ignored

@@ -49,6 +49,18 @@ Output one 3840×2160 canvas, split as a 2×2 video wall: P1 top-left, P2 top-ri
 
 **File › Export Masks** writes a 1920×1080 mask for each projector plus a canvas template you can use in Resolume's Advanced Output.
 
+## Steering projectors
+
+The stage file gives each projector's position, and the app aims it at its surfaces automatically. To match the real rig, open the **Video** tab and use **Steer** under each projector:
+
+- **right / up / upstage** (inches): move it to where it really hangs. Upstage is away from the crowd.
+- **pan right / tilt up / roll** (degrees): turn it from the automatic aim.
+- **Steer with keys**: arrows aim it (0.1° a press), Option + arrows move it (1″), `,` and `.` move it downstage and upstage, `[` and `]` roll it. Hold Shift for bigger steps (1° or 6″). Esc or Enter when done.
+- **Look through**: your view jumps to the projector, looking where it looks.
+- **Reset** puts it back as the stage file has it.
+
+Corrections are saved for each stage, go into show files, and are used when you export masks.
+
 ## Backgrounds
 
 In the **View** tab, under **Background**:

@@ -77,3 +77,7 @@ button.pill { cursor: pointer; font: inherit; }
 body.placing #view { cursor: crosshair; }
 tr.dark td { color: var(--dim); }
 .lkbox { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 8px 0; }
+
+.row.wrap { flex-wrap: wrap; }
+.steer { display: inline-flex; align-items: center; gap: 4px; margin-right: 8px; }
+.steer input { width: 64px; }

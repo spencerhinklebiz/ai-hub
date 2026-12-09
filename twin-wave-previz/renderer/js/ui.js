@@ -59,6 +59,8 @@ export function buildPanels(app) {
 
   app.on((evt) => {
     if (evt === 'stage') { fillStages(); renderTab(current()); }
+    if (evt === 'camera') $('camMode').value = app.cam.mode;
+    if (evt === 'projectors' && current() === 'video') renderTab('video');
     if (evt === 'background' && current() === 'view') renderTab('view');
     if (evt === 'tick') {
       $('label').innerHTML = app.cam.label().join('<br>');
@@ -450,6 +452,27 @@ export function buildPanels(app) {
         el('span', { class: 'small' }, 'row'), el('input', { type: 'number', min: 1, max: L.rows, value: tl.row + 1, onchange: (e) => { tl.row = Math.max(0, Math.min(L.rows - 1, +e.target.value - 1)); regrid(); app.save(); } }));
     });
 
+    // Steer: correct where a projector really is and how it's really aimed.
+    const steerBlock = (p, i) => {
+      const st = p.steer;
+      const set = (k, v) => { pj.steer(i, { [k]: v }); app.save(); };
+      const field = (label, k, unit, toUser, fromUser, step) => el('span', { class: 'steer' }, el('span', { class: 'small' }, label),
+        el('input', { type: 'number', step, value: +toUser(st[k]).toFixed(2), onchange: (e) => set(k, fromUser(+e.target.value || 0)) }), el('span', { class: 'small' }, unit));
+      const IN = 0.0254;
+      const inch = (label, k) => field(label, k, '″', (m) => m / IN, (v) => v * IN, 1);
+      const deg = (label, k) => field(label, k, '°', (v) => v, (v) => v, 0.1);
+      const moved = Object.values(st).some((v) => v);
+      return el('div', { class: 'lkbox' },
+        el('div', { class: 'row' }, el('b', {}, 'Steer'), el('span', { class: 'small' }, moved ? 'corrected from the stage file' : 'as in the stage file')),
+        el('div', { class: 'row wrap' }, inch('right', 'x'), inch('up', 'y'), inch('upstage', 'z')),
+        el('div', { class: 'row wrap' }, deg('pan right', 'pan'), deg('tilt up', 'tilt'), deg('roll', 'roll')),
+        el('div', { class: 'row' },
+          el('button', { class: 'primary', onclick: () => app.startSteering(i) }, 'Steer with keys'),
+          el('button', { onclick: () => app.lookThroughProjector(i) }, 'Look through'),
+          moved ? el('button', { onclick: () => { pj.steer(i, { x: 0, y: 0, z: 0, pan: 0, tilt: 0, roll: 0 }); app.save(); renderVideo(); } }, 'Reset') : null),
+        el('p', { class: 'small' }, 'Move it to where it really hangs, then aim it. Aim adds to the automatic aim at its surfaces. Distances are from the crowd\'s view; upstage is away from the crowd.'));
+    };
+
     const projBlocks = pj.projectors.map((p, i) => {
       const refit = () => { pj.refit(); app.save(); renderVideo(); };
       const fitted = (0.5 / p.tan.x).toFixed(2);
@@ -469,6 +492,7 @@ export function buildPanels(app) {
           el('input', { type: 'number', step: 0.01, placeholder: fitted, value: p.throwRatio ?? '', onchange: (e) => { p.throwRatio = +e.target.value || null; refit(); } }),
           el('span', { class: 'small' }, p.throwRatio ? 'from you' : `fitted: ${fitted} (blank = fit to the surfaces)`)),
         num('Lumens', p.lumens, (v) => { p.lumens = v || 1; app.save(); }, { step: 100 }),
+        steerBlock(p, i),
       );
     });
 
