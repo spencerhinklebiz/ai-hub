@@ -219,7 +219,8 @@ export class ARExporter {
       // the beam: thin for beams and spots (as in the app), a soft wide cone for washes and uplights
       const cat = it.def.family === 'beam' ? 'beam' : 'wash';
       const angle = cat === 'beam' ? Math.min(it.beamAngle, 0.6) : Math.min(it.beamAngle, 40) * 0.9;
-      const L = Math.max(0.5, Math.min(app.rig._beamLength(it.head, dir, cat === 'beam' ? 40 : 10), cat === 'beam' ? 40 : 10));
+      let L = Math.max(0.5, Math.min(app.rig._beamLength(it.head, dir, cat === 'beam' ? 40 : 10), cat === 'beam' ? 40 : 10));
+      if (dir.y < -1e-3) L = Math.min(L, at.y / -dir.y);   // stop at the floor
       const r0 = cat === 'beam' ? 0.035 : lr;
       const r1 = r0 + Math.tan(THREE.MathUtils.degToRad(angle / 2)) * L;
       const cone = new THREE.CylinderGeometry(r1, r0, L, 20, 1, true);
@@ -354,7 +355,7 @@ export class ARExporter {
         const [r, g, b] = aces(px[i], px[i + 1], px[i + 2], exposure);
         const R = srgb(r), G = srgb(g), B = srgb(b);
         d[o * 4] = R * 255; d[o * 4 + 1] = G * 255; d[o * 4 + 2] = B * 255;
-        d[o * 4 + 3] = floor ? Math.min(255, Math.max(R, G, B) * 255 * 1.6) : Math.min(255, a * 255);
+        d[o * 4 + 3] = floor ? Math.min(255, (0.3 * R + 0.59 * G + 0.11 * B) * 255 * 2.2) : Math.min(255, a * 255);
         cover[o] = 1;
       }
     }
@@ -412,7 +413,7 @@ export class ARExporter {
     this.app.shared.uAmbient.value.copy(ambient);
     bakeMat.dispose();
     const tex = this._toTexture(px, size, exposure, true);
-    tex.flipY = false; // the floor's own uv already runs the other way (checked: the pools land under the beams)
+    tex.flipY = true;  // like the other bakes (checked from above: the tube pools sit under the tubes)
     g.deleteAttribute('bakeUV');
     g.deleteAttribute('edge');
     g.translate(-centre.x, 0, -centre.z);
