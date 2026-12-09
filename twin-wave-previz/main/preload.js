@@ -29,6 +29,7 @@ window.previz = {
   readBundled: (name) => ipcRenderer.invoke('read-bundled', name),
   readFile: (file) => ipcRenderer.invoke('read-file', file),
   openJSON: (title) => ipcRenderer.invoke('open-json', title),
+  openFile: (title, extensions) => ipcRenderer.invoke('open-file', { title, extensions }),
   saveText: (title, defaultName, text) => ipcRenderer.invoke('save-text', { title, defaultName, text }),
   saveBinary: (title, defaultName, data) => ipcRenderer.invoke('save-binary', { title, defaultName, data }),
   saveFilesToFolder: (title, files) => ipcRenderer.invoke('save-files-to-folder', { title, files }),

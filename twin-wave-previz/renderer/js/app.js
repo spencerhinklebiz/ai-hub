@@ -13,6 +13,9 @@ import { Projection, DEFAULT_LAYOUT } from './projection.js';
 import { CameraRig } from './camera.js';
 import { buildPanels } from './ui.js';
 import { MultiViewRecorder } from './recorder.js';
+import { LightkeyLink } from './lkLink.js';
+import { KIND_FOR_FAMILY, FAMILY_LABEL } from './lightkey.js';
+import { toStage } from './util.js';
 
 const DEFAULT_VIEW = {
   haze: 0.6, fixtureLevel: 1, beamLevel: 1, projectorLevel: 1, exposure: 1,
@@ -42,6 +45,9 @@ class App {
     this.fps = 0;
     this.listeners = new Set();
     this.recorder = new MultiViewRecorder(this);
+    this.lk = new LightkeyLink(this);
+    this.placing = null; // { name, family, step, def } while a Lightkey fixture is being placed
+    this.raycaster = new THREE.Raycaster();
     this.updateInfo = null; // the newest version found by the update check
   }
 
@@ -51,7 +57,7 @@ class App {
     this.view = { ...DEFAULT_VIEW, ...(this.settings.view || {}) };
     this.library = new FixtureLibrary(JSON.parse(await this.bridge.readBundled('fixture-library.json')));
     this.library.loadUser(this.settings.userProfiles || []);
-    this.patch.load(this.settings.patch || {});
+    this.patch.load(this.settings.patch || {}, this.settings.patchByStage || {});
     this.projection.layout = { ...structuredClone(DEFAULT_LAYOUT), ...(this.settings.layout || {}) };
 
     // stages: the last file opened, else the copy bundled with the app
@@ -76,6 +82,7 @@ class App {
     buildPanels(this);
     this.projection.source.useGrid(this.projection.layout, this.projection.projectors.map((p) => p.name));
     window.addEventListener('resize', () => this.resize());
+    this._bindPlacing();
     this.resize();
     this.last = performance.now();
     this.renderer.setAnimationLoop(() => this.frame());
@@ -93,14 +100,24 @@ class App {
   setStage(key) {
     const stage = this.stages.find((s) => s.key === key);
     if (!stage) return;
+    this.cancelPlacing();
     if (this.built) { this.scene.remove(this.built.root); disposeTree(this.built.root); }
-    if (this.rig) { this.scene.remove(this.rig.root); this.rig.dispose(); }
     this.stage = stage;
+    stage.baseFixtures ||= stage.fixtures.slice();
     this.built = buildStage(stage, this.shared, { crowdCount: this.view.quality === 'low' ? 45 : 90 });
     this.scene.add(this.built.root);
-    const added = this.patch.autoPatch(stage.fixtures, this.library);
-    this.rig = new FixtureRig(stage, this.built, this.library, this.patch);
-    this.scene.add(this.rig.root);
+    this._mergePlaced();
+    // with a Lightkey show, each stage keeps its own pairings
+    this.patch.scope = this.lk.fixtures.length ? key : null;
+    let note = '';
+    if (this.lk.fixtures.length) {
+      const n = this.lk.fillNew(stage);
+      if (n) note = `Linked ${n} fixture${n > 1 ? 's' : ''} on this stage to your Lightkey patch (check the Patch tab).`;
+    } else {
+      const added = this.patch.autoPatch(stage.fixtures, this.library);
+      if (added.length) note = `Patched ${added.length} new fixture${added.length > 1 ? 's' : ''} at the next free addresses (check the Patch tab).`;
+    }
+    this._buildRig();
     this.projection.setStage(stage, this.built, (this.settings.projectors || {})[key] || []);
     if (this.projection.source.kind === 'grid') this.projection.source.useGrid(this.projection.layout, this.projection.projectors.map((p) => p.name));
     this.cam.setStage(stage, this.built);
@@ -109,8 +126,161 @@ class App {
     this.settings.lastStage = key;
     this.joinUniverses();
     this.save();
-    if (added.length) this.toast(`Patched ${added.length} new fixture${added.length > 1 ? 's' : ''} at the next free addresses (check the Patch tab).`);
+    if (note) this.toast(note);
     this.emit('stage');
+  }
+
+  // the stage design's fixtures plus any Lightkey fixtures placed on this stage by hand
+  _mergePlaced() {
+    const placed = this.lk.placed(this.stage.key).map((p) => ({ ...p, group: 'placed', sail: null }));
+    this.stage.fixtures = [...this.stage.baseFixtures, ...placed];
+  }
+
+  _buildRig() {
+    const sel = this.rig?.selected;
+    if (this.rig) { this.scene.remove(this.rig.root); this.rig.dispose(); }
+    this.rig = new FixtureRig(this.stage, this.built, this.library, this.patch);
+    this.scene.add(this.rig.root);
+    if (sel && this.stage.fixtures.some((f) => f.id === sel)) this.rig.select(sel);
+  }
+
+  // after the patch or the placed fixtures change
+  refreshFixtures() {
+    this._mergePlaced();
+    this._buildRig();
+    this.joinUniverses();
+    this.save();
+    this.emit('fixtures');
+  }
+
+  // ---- Lightkey
+  async importLightkey() {
+    const file = await this.bridge.openFile('Import from Lightkey (.lightkeyproj show, or the fixture export .tsv/.csv)', ['lightkeyproj', 'tsv', 'csv', 'txt']);
+    if (!file) return;
+    const first = !this.lk.fixtures.length;
+    if (first && !confirm('Use your Lightkey addresses on every stage? This replaces the draft patch. Stage fixtures with no Lightkey fixture to follow stay dark; you can change any pairing in the Patch tab.')) return;
+    try {
+      const r = this.lk.importFile(file.name, file.data);
+      this.patch.scope = this.stage.key;
+      let msg;
+      if (first) {
+        const a = this.lk.applyToAll(this.stages, { keep: false });
+        msg = `Imported ${r.count} fixtures and ${r.types} fixture types from ${file.name}. Paired ${a.linked} stage fixtures across ${this.stages.length} stages.`;
+      } else {
+        const f = this.lk.refreshLinks();
+        this.lk.applyToAll(this.stages, { keep: true });
+        msg = `Imported ${file.name} again: ${f.followed} fixtures follow their Lightkey address${f.gone ? `, ${f.gone} went dark (no longer in Lightkey)` : ''}.`;
+      }
+      if (r.draftTypes) msg += ` ${r.draftTypes} fixture type${r.draftTypes > 1 ? 's use' : ' uses'} a draft channel layout (the export has none): import the .lightkeyproj show for the real one.`;
+      this.refreshFixtures();
+      this.toast(msg);
+    } catch (e) {
+      this.toast(`Lightkey import: ${e.message}`, true);
+    }
+  }
+
+  // ---- placing a Lightkey fixture on the stage: click where it goes, then where it points
+  startPlacing(name) {
+    const f = this.lk.fixture(name);
+    if (!f) return;
+    this.placing = { name, family: f.family, step: 'pos', a: null };
+    document.body.classList.add('placing');
+    this._placeHint();
+  }
+
+  cancelPlacing() {
+    if (!this.placing) return;
+    this.placing = null;
+    document.body.classList.remove('placing');
+    const b = document.getElementById('placeBanner');
+    if (b) b.hidden = true;
+  }
+
+  _placeHint() {
+    const p = this.placing;
+    const b = document.getElementById('placeBanner');
+    if (!b || !p) return;
+    const what = `${p.name} (${FAMILY_LABEL[p.family] || p.family})`;
+    const tube = p.family === 'tube4' || p.family === 'tube8';
+    const text = p.step === 'pos'
+      ? `Click where ${what} goes: on a bar, post, the riser or the floor.${tube ? ' This is one end of the tube.' : ''}`
+      : tube ? `Click toward where the other end of ${p.name} goes.` : `Click the point ${p.name} aims at.`;
+    b.querySelector('span').textContent = text;
+    b.hidden = false;
+  }
+
+  _bindPlacing() {
+    let down = null;
+    this.canvas.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY }; });
+    this.canvas.addEventListener('pointerup', (e) => {
+      if (!this.placing || !down) return;
+      if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5) return; // a drag looks around
+      const hit = this._pick(e);
+      if (hit) this._placeClick(hit);
+    });
+    window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && this.placing) { this.cancelPlacing(); this.toast('Placing cancelled.'); } });
+    document.getElementById('placeCancel')?.addEventListener('click', () => this.cancelPlacing());
+  }
+
+  // first surface under the pointer (structure, fabric, riser, floor); the crowd and fixtures are ignored
+  _pick(e) {
+    const r = this.canvas.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    this.raycaster.setFromCamera(ndc, this.cam.camera);
+    const skip = new Set();
+    for (const o of [this.built.crowd, this.built.people].filter(Boolean)) o.traverse((x) => skip.add(x));
+    const hits = this.raycaster.intersectObject(this.built.root, true).filter((h) => h.object.isMesh && !skip.has(h.object) && h.object.visible);
+    if (hits.length) {
+      const h = hits[0];
+      const n = h.face ? h.face.normal.clone().transformDirection(h.object.matrixWorld) : new THREE.Vector3(0, 1, 0);
+      if (n.dot(this.raycaster.ray.direction) > 0) n.negate(); // the side facing the camera
+      return { point: h.point.clone(), normal: n };
+    }
+    const floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    const pt = new THREE.Vector3();
+    return this.raycaster.ray.intersectPlane(floor, pt) ? { point: pt, normal: new THREE.Vector3(0, 1, 0) } : null;
+  }
+
+  _placeClick(hit) {
+    const p = this.placing;
+    const tube = p.family === 'tube4' || p.family === 'tube8';
+    const kind = KIND_FOR_FAMILY[p.family] || 'Other';
+    if (p.step === 'pos') {
+      // sit on the surface: a little out along its normal
+      p.pos = hit.point.clone().addScaledVector(hit.normal, p.family === 'beam' ? 0.01 : 0.06);
+      if (p.family === 'beam') {
+        // moving heads stand upright; Lightkey's pan and tilt aim them
+        this._finishPlacing({ id: p.name, lk: p.name, kind, family: p.family, pos: toStage(p.pos), aim: null, a: null, b: null });
+        return;
+      }
+      p.step = 'aim';
+      this._placeHint();
+      return;
+    }
+    if (tube) {
+      const len = p.family === 'tube8' ? 2.4384 : 1.2192;
+      const dir = hit.point.clone().sub(p.pos);
+      if (dir.lengthSq() < 1e-6) return;
+      const b = p.pos.clone().addScaledVector(dir.normalize(), len);
+      const mid = p.pos.clone().add(b).multiplyScalar(0.5);
+      this._finishPlacing({ id: p.name, lk: p.name, kind, family: p.family, pos: toStage(mid), a: toStage(p.pos), b: toStage(b), aim: null });
+    } else {
+      this._finishPlacing({ id: p.name, lk: p.name, kind, family: p.family, pos: toStage(p.pos), aim: toStage(hit.point), a: null, b: null });
+    }
+  }
+
+  _finishPlacing(def) {
+    const name = this.placing.name;
+    this.cancelPlacing();
+    this.lk.addPlaced(this.stage.key, def);
+    this.refreshFixtures();
+    this.rig.select(def.id);
+    this.toast(`Placed ${name} on ${this.stage.title}. It follows Lightkey's ${name}.`);
+  }
+
+  removePlaced(id) {
+    this.lk.removePlaced(this.stage.key, id);
+    this.refreshFixtures();
   }
 
   joinUniverses() {
@@ -164,6 +334,7 @@ class App {
     clearTimeout(this._saveT);
     this._saveT = setTimeout(() => {
       this.settings.patch = this.patch.toJSON();
+      this.settings.patchByStage = this.patch.stagedJSON();
       this.settings.userProfiles = this.library.userProfiles();
       this.settings.layout = this.projection.layout;
       this.settings.projectors = { ...(this.settings.projectors || {}), [this.stage.key]: this.projection.overrides() };
@@ -175,21 +346,24 @@ class App {
   showJSON() {
     return JSON.stringify({
       format: 'twin-wave-previz-show', version: 1, saved: new Date().toISOString(),
-      stage: this.stage.key, patch: this.patch.toJSON(), userProfiles: this.library.userProfiles(),
+      stage: this.stage.key, patch: this.patch.toJSON(), patchByStage: this.patch.stagedJSON(), userProfiles: this.library.userProfiles(),
       layout: this.projection.layout, projectors: { ...(this.settings.projectors || {}), [this.stage.key]: this.projection.overrides() },
       view: this.view, dmx: this.settings.dmx || null, camera: this.cam.state(),
+      lightkey: this.settings.lightkey || null, placed: this.settings.placed || {},
     }, null, 2);
   }
 
   loadShow(text) {
     const s = JSON.parse(text);
     if (s.format !== 'twin-wave-previz-show') throw new Error('Not a Twin Wave Previz show file.');
-    this.patch.load(s.patch);
+    this.patch.load(s.patch, s.patchByStage || {});
     this.library.loadUser(s.userProfiles || []);
     if (s.layout) this.projection.layout = s.layout;
     this.settings.projectors = s.projectors || {};
     this.view = { ...DEFAULT_VIEW, ...(s.view || {}) };
     if (s.dmx) { this.settings.dmx = s.dmx; this.bridge.dmxConfig(s.dmx); }
+    this.settings.lightkey = s.lightkey || null;
+    this.settings.placed = s.placed || {};
     this.setStage(s.stage && this.stages.some((x) => x.key === s.stage) ? s.stage : this.stage.key);
   }
 
@@ -208,6 +382,8 @@ class App {
       } else if (cmd === 'save-show') {
         const p = await this.bridge.saveText('Save show', `${this.stage.key}.twpshow.json`, this.showJSON());
         if (p) this.toast(`Saved ${p}`);
+      } else if (cmd === 'import-lightkey') {
+        await this.importLightkey();
       } else if (cmd === 'export-masks') {
         await this.exportMasks();
       } else if (cmd === 'screenshot') {

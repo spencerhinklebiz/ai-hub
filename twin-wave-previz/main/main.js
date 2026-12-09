@@ -73,6 +73,8 @@ function buildMenu() {
       submenu: [
         { label: 'Open Stages File…', accelerator: 'CmdOrCtrl+O', click: () => send('menu', 'open-stages') },
         { type: 'separator' },
+        { label: 'Import from Lightkey…', accelerator: 'CmdOrCtrl+I', click: () => send('menu', 'import-lightkey') },
+        { type: 'separator' },
         { label: 'Open Show…', accelerator: 'CmdOrCtrl+Shift+O', click: () => send('menu', 'open-show') },
         { label: 'Save Show…', accelerator: 'CmdOrCtrl+S', click: () => send('menu', 'save-show') },
         { type: 'separator' },
@@ -127,6 +129,14 @@ ipcMain.handle('open-json', async (_e, title) => {
   const r = await dialog.showOpenDialog(win, { title, properties: ['openFile'], filters: [{ name: 'JSON', extensions: ['json'] }] });
   if (r.canceled || !r.filePaths[0]) return null;
   return { path: r.filePaths[0], text: fs.readFileSync(r.filePaths[0], 'utf8') };
+});
+
+ipcMain.handle('open-file', async (_e, { title, extensions }) => {
+  const r = await dialog.showOpenDialog(win, { title, properties: ['openFile'], filters: [{ name: 'Lightkey', extensions }, { name: 'All files', extensions: ['*'] }] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const file = r.filePaths[0];
+  if (fs.statSync(file).size > 50 * 1024 * 1024) throw new Error('That file is over 50 MB, which is too big for a Lightkey show.');
+  return { path: file, name: path.basename(file), data: new Uint8Array(fs.readFileSync(file)) };
 });
 
 ipcMain.handle('save-text', async (_e, { title, defaultName, text }) => {

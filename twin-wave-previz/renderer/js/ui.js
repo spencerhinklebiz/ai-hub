@@ -3,6 +3,7 @@
 import { el } from './util.js';
 import { CHANNEL_TYPES, CATEGORIES, sanitiseProfile } from './patch.js';
 import { VIEW_CHOICES, pickVideoType } from './recorder.js';
+import { FAMILY_LABEL } from './lightkey.js';
 
 function fill(node, ...kids) {
   node.replaceChildren(...kids.flat().filter((k) => k !== null && k !== undefined && k !== false));
@@ -82,6 +83,7 @@ export function buildPanels(app) {
       if (current() === 'record') renderRecord();
     }
     if (evt === 'recorded' && current() === 'record') renderRecord();
+    if (evt === 'fixtures') renderTab(current());
     if (evt === 'update') {
       const u = app.updateInfo;
       const show = !!(u && u.available);
@@ -126,45 +128,117 @@ export function buildPanels(app) {
     const ids = app.stage.fixtures.map((f) => f.id);
     const conflicts = app.patch.conflicts(ids, app.library);
     const profiles = app.library.all();
+    const lk = app.lk;
+    const lkFx = lk.fixtures;
+    const placedIds = new Set(lk.placed(app.stage.key).map((p) => p.id));
+    const changed = () => { app.refreshFixtures(); };
+    const usedBy = new Map();
+    for (const f of app.stage.fixtures) { const e = app.patch.get(f.id); if (e?.lk && !e.off) usedBy.set(e.lk, f.id); }
+
+    const lkSelect = (f, e) => {
+      const opts = [el('option', { value: '', selected: !e.lk }, e.off ? 'dark: not in Lightkey' : '—')];
+      const same = lkFx.filter((x) => x.family === f.family || (f.family === 'airTube' && /^tube/.test(x.family)));
+      const other = lkFx.filter((x) => !same.includes(x));
+      const opt = (x) => el('option', { value: x.name, selected: e.lk === x.name }, `${x.name} · ${x.universe}/${x.address}${usedBy.has(x.name) && usedBy.get(x.name) !== f.id ? ` (now on ${usedBy.get(x.name)})` : ''}`);
+      if (same.length) opts.push(el('optgroup', { label: `Same kind (${FAMILY_LABEL[f.family] || f.family})` }, ...same.map(opt)));
+      if (other.length) opts.push(el('optgroup', { label: 'Other Lightkey fixtures' }, ...other.map(opt)));
+      return el('select', { disabled: placedIds.has(f.id), onchange: (ev) => {
+        const name = ev.target.value;
+        const k = app.stage.key;
+        if (!name) lk.setDark(k, f.id);
+        else {
+          // a Lightkey fixture drives one fixture per stage: the one it was on goes dark
+          const prev = usedBy.get(name);
+          if (prev && prev !== f.id) { lk.setDark(k, prev); app.toast(`${prev} is now dark (${name} moved to ${f.id}).`); }
+          lk.link(k, f.id, name);
+        }
+        changed();
+      } }, ...opts);
+    };
+
     const rows = app.stage.fixtures.map((f) => {
       const e = app.patch.get(f.id) || {};
       const prof = app.library.get(e.profile);
       const n = prof?.channels.length || 0;
-      const update = (k, v) => { app.patch.set(f.id, { [k]: v }); app.save(); app.joinUniverses(); renderPatch(); };
+      // a change by hand unlinks the fixture from Lightkey
+      const update = (k, v) => { app.patch.set(f.id, { [k]: v, lk: null, off: false, auto: false }); changed(); };
       const sel = el('select', { onchange: (ev) => update('profile', ev.target.value) },
-        ...profiles.map((p) => el('option', { value: p.id, selected: p.id === e.profile }, p.name)));
+        ...profiles.map((p) => el('option', { value: p.id, selected: p.id === e.profile }, `${p.name}${p.verified ? '' : ' (unverified)'}`)));
       const mover = prof && prof.channels.some((c) => c.type === 'pan');
-      const tr = el('tr', { class: `${conflicts.has(f.id) ? 'conflict' : ''} ${app.rig.selected === f.id ? 'sel' : ''}` },
-        el('td', { style: 'cursor:pointer', title: 'Show this fixture in the view', onclick: () => { app.rig.select(app.rig.selected === f.id ? null : f.id); renderPatch(); } }, f.id),
+      const tr = el('tr', { class: `${conflicts.has(f.id) ? 'conflict' : ''} ${app.rig.selected === f.id ? 'sel' : ''} ${e.off ? 'dark' : ''}` },
+        el('td', { style: 'cursor:pointer', title: 'Show this fixture in the view', onclick: () => { app.rig.select(app.rig.selected === f.id ? null : f.id); renderPatch(); } },
+          f.id, placedIds.has(f.id) ? el('span', { class: 'badge' }, 'placed') : null),
+        lkFx.length ? el('td', {}, lkSelect(f, e)) : null,
         el('td', {}, sel),
-        el('td', {}, el('input', { type: 'number', min: 1, max: 63999, value: e.universe ?? 1, onchange: (ev) => update('universe', +ev.target.value) })),
-        el('td', {}, el('input', { type: 'number', min: 1, max: 512, value: e.address ?? 1, onchange: (ev) => update('address', +ev.target.value) })),
-        el('td', { class: 'small' }, n ? `to ${(e.address ?? 1) + n - 1}` : ''),
-        el('td', {}, mover ? el('span', {},
-          el('label', { title: 'Invert pan' }, el('input', { type: 'checkbox', checked: !!e.panInvert, onchange: (ev) => update('panInvert', ev.target.checked) }), 'P'),
-          el('label', { title: 'Invert tilt' }, el('input', { type: 'checkbox', checked: !!e.tiltInvert, onchange: (ev) => update('tiltInvert', ev.target.checked) }), 'T')) : ''),
+        el('td', {}, el('input', { type: 'number', min: 1, max: 63999, value: e.universe ?? 1, disabled: !!e.off, onchange: (ev) => update('universe', +ev.target.value) })),
+        el('td', {}, el('input', { type: 'number', min: 1, max: 512, value: e.address ?? 1, disabled: !!e.off, onchange: (ev) => update('address', +ev.target.value) })),
+        el('td', { class: 'small' }, e.off ? 'dark' : n ? `to ${(e.address ?? 1) + n - 1}` : ''),
+        el('td', {}, mover && !e.off ? el('span', {},
+          el('label', { title: 'Invert pan' }, el('input', { type: 'checkbox', checked: !!e.panInvert, onchange: (ev) => { app.patch.set(f.id, { panInvert: ev.target.checked }); changed(); } }), 'P'),
+          el('label', { title: 'Invert tilt' }, el('input', { type: 'checkbox', checked: !!e.tiltInvert, onchange: (ev) => { app.patch.set(f.id, { tiltInvert: ev.target.checked }); changed(); } }), 'T')) : ''),
+        el('td', {}, placedIds.has(f.id) ? el('span', {},
+          el('button', { title: 'Place it again', onclick: () => app.startPlacing(f.id) }, 'Move'),
+          el('button', { title: 'Take it off this stage', onclick: () => app.removePlaced(f.id) }, '×')) : ''),
       );
       return tr;
     });
-    fill(t, 
+
+    fill(t,
+      el('h3', {}, 'Lightkey'),
+      lightkeyBox(),
       el('h3', {}, 'Patch'),
-      el('p', {}, 'Set each fixture\'s type and DMX address to match Lightkey. One patch serves every stage: a fixture with the same name (Beam A1, Flood wash 2…) keeps its address when you switch stages. Click a name to find it in the view.'),
+      el('p', {}, lkFx.length
+        ? `Each fixture follows the Lightkey fixture picked for it. Pairings are saved per stage (${app.stage.title} here). Fixtures set to dark get no DMX. Changing a type or address by hand unlinks that fixture from Lightkey. Click a name to find it in the view.`
+        : 'Set each fixture\'s type and DMX address to match Lightkey, or import your Lightkey show above. One patch serves every stage: a fixture with the same name (Beam A1, Flood wash 2…) keeps its address when you switch stages. Click a name to find it in the view.'),
       conflicts.size ? el('p', { class: 'note' }, `${conflicts.size} fixtures overlap or run past channel 512 (in red).`) : null,
       el('div', { class: 'row' },
-        el('button', { onclick: () => { const n = app.patch.autoPatch(app.stage.fixtures, app.library).length; app.save(); app.joinUniverses(); renderPatch(); app.toast(n ? `Patched ${n}.` : 'Everything here is already patched.'); } }, 'Patch the unpatched'),
-        el('button', { onclick: () => { if (!confirm('Clear the addresses of every fixture in this stage and patch them again from universe 1, channel 1?')) return; ids.forEach((id) => app.patch.remove(id)); app.patch.autoPatch(app.stage.fixtures, app.library); app.save(); app.joinUniverses(); renderPatch(); } }, 'Re-patch this stage'),
+        lkFx.length ? null : el('button', { onclick: () => { const n = app.patch.autoPatch(app.stage.fixtures, app.library).length; changed(); app.toast(n ? `Patched ${n}.` : 'Everything here is already patched.'); } }, 'Patch the unpatched'),
+        lkFx.length ? null : el('button', { onclick: () => { if (!confirm('Clear the addresses of every fixture in this stage and patch them again from universe 1, channel 1?')) return; ids.forEach((id) => app.patch.remove(id)); app.patch.autoPatch(app.stage.fixtures, app.library); changed(); } }, 'Re-patch this stage'),
         el('button', { onclick: exportPatchCsv }, 'Export CSV…')),
-      el('table', {}, el('thead', {}, el('tr', {}, el('th', {}, 'Fixture'), el('th', {}, 'Type'), el('th', {}, 'Univ'), el('th', {}, 'Addr'), el('th', {}, ''), el('th', {}, 'Invert'))), el('tbody', {}, ...rows)),
+      el('table', {}, el('thead', {}, el('tr', {}, el('th', {}, 'Fixture'), lkFx.length ? el('th', {}, 'Lightkey') : null, el('th', {}, 'Type'), el('th', {}, 'Univ'), el('th', {}, 'Addr'), el('th', {}, ''), el('th', {}, 'Invert'), el('th', {}, ''))), el('tbody', {}, ...rows)),
+    );
+  }
+
+  function lightkeyBox() {
+    const lk = app.lk;
+    const d = lk.data;
+    const importBtn = el('button', { class: 'primary', onclick: () => app.importLightkey() }, d ? 'Import again…' : 'Import from Lightkey…');
+    if (!d) {
+      return el('div', { class: 'lkbox' },
+        el('p', {}, 'Bring in your Lightkey patch: addresses, modes and fixture types. Use the show file (.lightkeyproj): it includes each fixture\'s channel layout. The fixture export (.tsv) has addresses only. Lightkey\'s 2D stage layout is not used.'),
+        importBtn);
+    }
+    const unused = lk.unused(app.stage);
+    const when = new Date(d.importedAt).toLocaleString();
+    const famSel = (f) => el('select', { title: 'What kind of fixture this is (used for pairing and for placing)', onchange: (e) => { lk.setFamily(f.name, e.target.value); app.save(); renderPatch(); } },
+      ...Object.entries(FAMILY_LABEL).filter(([k]) => k !== 'airTube').map(([k, l]) => el('option', { value: k, selected: f.family === k }, l)));
+    return el('div', { class: 'lkbox' },
+      el('p', {}, `${d.file} · ${d.fixtures.length} fixtures · imported ${when}${d.fromProject ? '' : ' · from the export: channel layouts are drafts'}`),
+      el('div', { class: 'row' }, importBtn,
+        el('button', { title: 'Pair this stage\'s fixtures with Lightkey again, from scratch', onclick: () => { lk.applyToStage(app.stage, { keep: false }); app.refreshFixtures(); app.toast('Paired this stage again.'); } }, 'Pair this stage again'),
+        el('button', { title: 'Pair every stage that is not paired yet; pairings you set are kept', onclick: () => { const r = lk.applyToAll(app.stages, { keep: true }); app.refreshFixtures(); app.toast(`Paired ${r.linked} fixtures across ${app.stages.length} stages.`); } }, 'Pair every stage')),
+      unused.length ? el('div', {},
+        el('p', { class: 'small' }, `Not on this stage (${unused.length}): pair them with a fixture below, or place them.`),
+        el('table', {}, el('tbody', {}, ...unused.map((f) => el('tr', {},
+          el('td', {}, f.name),
+          el('td', { class: 'small' }, `${f.universe}/${f.address} · ${f.manufacturer} ${f.model}`),
+          el('td', {}, famSel(f)),
+          el('td', {}, el('button', { onclick: () => app.startPlacing(f.name) }, 'Place…'))))))) :
+        el('p', { class: 'small' }, 'Every Lightkey fixture is on this stage.'),
+      el('details', {}, el('summary', { class: 'small' }, `All Lightkey fixtures (${d.fixtures.length})`),
+        el('table', {}, el('tbody', {}, ...d.fixtures.map((f) => el('tr', {},
+          el('td', {}, f.name), el('td', { class: 'small' }, `${f.universe}/${f.address} · ${f.channels} ch · ${f.manufacturer} ${f.model} ${f.mode}`), el('td', {}, famSel(f))))))),
     );
   }
 
   function exportPatchCsv() {
-    const lines = ['Fixture,Type,Universe,Address,Channels'];
+    const lines = ['Fixture,Lightkey,Type,Universe,Address,Channels'];
     for (const f of app.stage.fixtures) {
       const e = app.patch.get(f.id);
       if (!e) continue;
       const p = app.library.get(e.profile);
-      lines.push(`"${f.id}","${p?.name || e.profile}",${e.universe},${e.address},${p?.channels.length || ''}`);
+      if (e.off) { lines.push(`"${f.id}","","dark",,,`); continue; }
+      lines.push(`"${f.id}","${e.lk || ''}","${p?.name || e.profile}",${e.universe},${e.address},${p?.channels.length || ''}`);
     }
     app.bridge.saveText('Export patch', `patch_${app.stage.key}.csv`, lines.join('\n'));
   }

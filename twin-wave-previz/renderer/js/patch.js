@@ -3,7 +3,7 @@
 
 export const CHANNEL_TYPES = [
   'dimmer', 'red', 'green', 'blue', 'white', 'amber', 'uv',
-  'pan', 'panFine', 'tilt', 'tiltFine', 'colorWheel', 'shutter', 'strobe', 'zoom', 'ignore',
+  'pan', 'panFine', 'tilt', 'tiltFine', 'colorWheel', 'shutter', 'strobe', 'zoom', 'hue', 'saturation', 'ignore',
 ];
 export const CATEGORIES = ['beam', 'spot', 'wash', 'uplight', 'tube'];
 
@@ -56,19 +56,46 @@ export function sanitiseProfile(p) {
 
 export class Patch {
   constructor() {
-    this.entries = {}; // fixtureId -> { profile, universe, address, panInvert, tiltInvert, panOffset, tiltOffset }
+    // fixtureId -> { profile, universe, address, panInvert, tiltInvert, panOffset, tiltOffset,
+    //                lk (the Lightkey fixture it follows), off (in no Lightkey patch: stays dark) }
+    // `entries` is shared by every stage (a fixture keeps its address on every stage with that name).
+    // `staged[stageKey]` holds one stage's own entries: used once a Lightkey show is imported, because
+    // the same name (e.g. "Air tube 1") can be a different spot on different stages.
+    this.entries = {};
+    this.staged = {};
+    this.scope = null; // the stage whose own entries get() and set() use; null = shared only
   }
-  get(id) { return this.entries[id] || null; }
-  set(id, entry) { this.entries[id] = { panInvert: false, tiltInvert: false, panOffset: 0, tiltOffset: 0, ...this.entries[id], ...entry }; }
-  remove(id) { delete this.entries[id]; }
+  getFor(stageKey, id) { return (stageKey && this.staged[stageKey]?.[id]) || this.entries[id] || null; }
+  get(id) { return this.getFor(this.scope, id); }
+  // the entry only if it is live on DMX
+  live(id) { const e = this.get(id); return e && !e.off ? e : null; }
+  setFor(stageKey, id, entry) {
+    const bucket = stageKey ? (this.staged[stageKey] ||= {}) : this.entries;
+    bucket[id] = { panInvert: false, tiltInvert: false, panOffset: 0, tiltOffset: 0, ...this.getFor(stageKey, id), ...entry };
+  }
+  set(id, entry) { this.setFor(this.scope, id, entry); }
+  remove(id) {
+    if (this.scope && this.staged[this.scope]) delete this.staged[this.scope][id];
+    else delete this.entries[id];
+  }
   toJSON() { return this.entries; }
-  load(obj) { this.entries = {}; for (const [k, v] of Object.entries(obj || {})) this.set(k, v); }
+  stagedJSON() { return this.staged; }
+  load(obj, staged = {}) {
+    this.entries = {};
+    for (const [k, v] of Object.entries(obj || {})) this.setFor(null, k, v);
+    this.staged = structuredClone(staged || {});
+  }
+  // every entry, shared and per stage: [stageKey|null, id, entry]
+  *all() {
+    for (const [id, e] of Object.entries(this.entries)) yield [null, id, e];
+    for (const [k, b] of Object.entries(this.staged)) for (const [id, e] of Object.entries(b)) yield [k, id, e];
+  }
 
   // Give every unpatched fixture a profile and the next free address. Fixtures are taken in a
   // stable order (beams, floods, pars, tubes, uplights) so the same stage always patches the same way.
   autoPatch(fixtures, library, { universe = 1 } = {}) {
     const order = ['beam', 'flood', 'par', 'tube8', 'tube4', 'airTube', 'uplight', 'bigUplight', 'laser', 'other'];
-    const todo = fixtures.filter((f) => !this.entries[f.id])
+    const todo = fixtures.filter((f) => !this.get(f.id))
       .sort((a, b) => order.indexOf(a.family) - order.indexOf(b.family) || a.id.localeCompare(b.id, undefined, { numeric: true }));
     let u = universe, addr = this.nextFree(u, library);
     const done = [];
@@ -76,7 +103,7 @@ export class Patch {
       const profileId = library.defaultFor(f.kind);
       const n = library.get(profileId)?.channels.length || 1;
       if (addr + n - 1 > 512) { u++; addr = this.nextFree(u, library); }
-      this.set(f.id, { profile: profileId, universe: u, address: addr });
+      this.set(f.id, { profile: profileId, universe: u, address: addr, auto: true });
       done.push(f.id);
       addr += n;
     }
@@ -86,7 +113,7 @@ export class Patch {
   nextFree(universe, library) {
     let end = 0;
     for (const e of Object.values(this.entries)) {
-      if (e.universe !== universe) continue;
+      if (e.off || e.universe !== universe) continue;
       const n = library.get(e.profile)?.channels.length || 1;
       end = Math.max(end, e.address + n - 1);
     }
@@ -98,8 +125,8 @@ export class Patch {
     const used = new Map();
     const out = new Set();
     for (const id of fixtureIds) {
-      const e = this.entries[id];
-      if (!e) continue;
+      const e = this.get(id);
+      if (!e || e.off) continue;
       const n = library.get(e.profile)?.channels.length || 1;
       for (let c = e.address; c < e.address + n; c++) {
         const k = `${e.universe}:${c}`;
@@ -112,7 +139,7 @@ export class Patch {
 
   universes(fixtureIds) {
     const s = new Set();
-    for (const id of fixtureIds) if (this.entries[id]) s.add(this.entries[id].universe);
+    for (const id of fixtureIds) { const e = this.get(id); if (e && !e.off) s.add(e.universe); }
     return [...s].sort((a, b) => a - b);
   }
 }
@@ -129,7 +156,7 @@ export function readChannels(entry, profile, universes) {
 
 export function decode(profile, entry, vals) {
   const out = { dimmer: null, rgb: null, wheel: null, shutter: null, pan: null, tilt: null, zoom: null };
-  let r = 0, g = 0, b = 0, hasRGB = false, pan = null, panF = 0, tilt = null, tiltF = 0;
+  let r = 0, g = 0, b = 0, hasRGB = false, pan = null, panF = 0, tilt = null, tiltF = 0, hue = null, sat = 1;
   profile.channels.forEach((c, i) => {
     const v = vals[i];
     switch (c.type) {
@@ -147,9 +174,16 @@ export function decode(profile, entry, vals) {
       case 'colorWheel': out.wheel = v; break;
       case 'shutter': case 'strobe': out.shutter = v; break;
       case 'zoom': out.zoom = v / 255; break;
+      case 'hue': hue = v / 255; break;
+      case 'saturation': sat = v / 255; break;
       default: break;
     }
   });
+  if (hue !== null) {
+    // hue + saturation channels (e.g. the Laysion tubes): full-brightness colour, dimmer sets the level
+    const [hr, hg, hb] = hsvToRgb(hue, sat, 1);
+    r += hr; g += hg; b += hb; hasRGB = true;
+  }
   if (hasRGB) out.rgb = [r, g, b];
   if (pan !== null) {
     const p = (pan * 256 + panF) / 65535;
@@ -164,6 +198,12 @@ export function decode(profile, entry, vals) {
     out.tilt = deg + (entry.tiltOffset || 0);
   }
   return out;
+}
+
+export function hsvToRgb(h, s, v) {
+  const i = Math.floor(h * 6) % 6, f = h * 6 - Math.floor(h * 6);
+  const p = v * (1 - s), q = v * (1 - f * s), t = v * (1 - (1 - f) * s);
+  return [[v, t, p], [q, v, p], [p, v, t], [p, q, v], [t, p, v], [v, p, q]][i];
 }
 
 export function shutterState(profile, value, time) {

@@ -70,3 +70,9 @@ body.recording #label, body.recording #hint { display: none; }
 .meter > div { height: 100%; width: 0; background: linear-gradient(90deg, #2c9b6c 0%, #2c9b6c 70%, #d9a23a 85%, #d9404f 100%); background-size: 100% 100%; }
 .rec-time { font-variant-numeric: tabular-nums; font-size: 20px; margin: 8px 0; }
 button.pill { cursor: pointer; font: inherit; }
+
+/* placing a Lightkey fixture */
+#placeBanner { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); background: #1d3b34; border: 1px solid #2c6b5c; border-radius: 8px; padding: 8px 12px; display: flex; gap: 10px; align-items: center; max-width: 80%; }
+body.placing #view { cursor: crosshair; }
+tr.dark td { color: var(--dim); }
+.lkbox { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 8px 0; }

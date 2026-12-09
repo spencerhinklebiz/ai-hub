@@ -204,7 +204,7 @@ export class FixtureRig {
   }
 
   profileOf(item) {
-    const e = this.patch.get(item.def.id);
+    const e = this.patch.live(item.def.id);
     return { entry: e, profile: e ? this.library.get(e.profile) : this.library.get(this.library.defaultFor(item.def.kind)) };
   }
 

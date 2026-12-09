@@ -30,6 +30,12 @@ export function getBridge() {
     readBundled: async (name) => { const r = await fetch(`../data/${name}`); return r.ok ? r.text() : null; },
     readFile: async () => ({ ok: false, error: 'Not available in a browser.' }),
     openJSON: pick,
+    openFile: () => new Promise((resolve) => {
+      const i = document.createElement('input');
+      i.type = 'file';
+      i.onchange = async () => resolve(i.files[0] ? { path: i.files[0].name, name: i.files[0].name, data: new Uint8Array(await i.files[0].arrayBuffer()) } : null);
+      i.click();
+    }),
     saveText: async (_t, name, text) => download(name, new Blob([text], { type: 'application/json' })),
     saveBinary: async (_t, name, data) => download(name, new Blob([data])),
     saveFilesToFolder: async (_t, files) => { files.forEach((f) => download(f.name, new Blob([f.data]))); return 'Downloads'; },

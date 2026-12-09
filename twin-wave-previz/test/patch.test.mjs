@@ -38,7 +38,7 @@ test('auto-patch fills addresses without overlaps and rolls over to the next uni
   const s = stages.find((x) => x.key === 'n01_corridor');
   p.autoPatch(s.fixtures, lib);
   assert.equal(p.conflicts(s.fixtures.map((f) => f.id), lib).size, 0);
-  assert.deepEqual(p.get('Beam A1'), { panInvert: false, tiltInvert: false, panOffset: 0, tiltOffset: 0, profile: 'beam300-14ch-draft', universe: 1, address: 1 });
+  assert.deepEqual(p.get('Beam A1'), { panInvert: false, tiltInvert: false, panOffset: 0, tiltOffset: 0, profile: 'beam300-14ch-draft', universe: 1, address: 1, auto: true });
   const used = s.fixtures.reduce((n, f) => n + lib.get(p.get(f.id).profile).channels.length, 0);
   if (used > 512) assert.ok(p.universes(s.fixtures.map((f) => f.id)).length > 1);
   // patching another stage keeps the shared fixtures where they are

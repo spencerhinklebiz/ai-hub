@@ -23,6 +23,23 @@ Lightkey drives every light. The app has no faders or cues of its own.
 
 Addresses are in the **Patch** tab, and fixture types are in the **Fixture types** tab. All the built-in profiles are drafts marked unverified. Replace them with the real channel lists once you have them.
 
+### Import your Lightkey show
+
+**File → Import from Lightkey…** (⌘I) reads either file Lightkey gives you:
+
+- **The project file (`.lightkeyproj`)**: names, addresses and the full channel list of every fixture type. The types land in the Fixture types tab marked verified.
+- **The exported address list (`.tsv`)**: names and addresses only. Types are made as drafts sized to the channel count, so check their channels.
+
+Lightkey's 2D stage layout is never read. Your layout there can be in any order (for example, sorted for position-based chases); the previz does not compare it with its own stages.
+
+What happens on import:
+
+- **Pairing:** each Lightkey fixture is paired with a stage fixture of the same family (mover, flood, tube 4′, tube 8′, par, uplight), in order. Every stage is paired on its own, because the same name ("Air tube 1") is a different spot on different stages.
+- **Dark fixtures:** stage fixtures with no Lightkey fixture left over are shown dark.
+- **Not on this stage:** Lightkey fixtures with no spot on the current stage are listed in the Patch tab. Press **Place…** and click in the 3D view: movers need one click; other fixtures need the spot, then the aim point; tubes need one end, then the direction. Escape cancels. Placed fixtures are saved per stage and can be moved or removed.
+- **Changing a pairing:** use the Lightkey column in the Patch tab. Editing an address by hand unlinks that row.
+- **Importing again** keeps your hand-made pairings and pairs only what is new.
+
 ## Resolume
 
 Output one 3840×2160 canvas, split as a 2×2 video wall: P1 top-left, P2 top-right, P3 bottom-left. You can change the layout in the Video tab.
@@ -59,6 +76,10 @@ To make a release:
 ## Not verified yet
 
 - Fixture profiles, the patch, and Lightkey's Art-Net numbering.
+- **Lightkey import:** read from one real project file only.
+  - Shutter settings are read as 0 = closed, 1 = open, 2 and up = strobe. This is inferred.
+  - A custom channel named "Color" is treated as hue and "Saturation" as saturation. This is inferred.
+  - Other custom channels (such as "Mode") are ignored.
 - Projector lumens: assumed 7000 for the G6900 and 3500 for the short throws. Throw ratios are fitted, not measured.
 - Syphon has not been tested on a Mac yet.
 - M1 frame rate has not been measured.
