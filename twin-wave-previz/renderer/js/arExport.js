@@ -71,6 +71,31 @@ function triangleAtlas(geom, maxSize = 1024) {
   return size;
 }
 
+// the same triangles again, wound the other way with flipped normals, so the back can be seen
+export function withBackFaces(geom) {
+  const g = geom.index ? geom.toNonIndexed() : geom;
+  const n = g.getAttribute('position').count;
+  const merged = new THREE.BufferGeometry();
+  for (const [k, attr] of Object.entries(g.attributes)) {
+    const size = attr.itemSize, src = attr.array;
+    const arr = new src.constructor(src.length * 2);
+    arr.set(src);
+    for (let t = 0; t < n; t += 3) {
+      for (const [from, to] of [[0, 0], [2, 1], [1, 2]]) {
+        for (let c = 0; c < size; c++) {
+          let v = src[(t + from) * size + c];
+          if (k === 'normal') v = -v;
+          arr[(n + t + to) * size + c] = v;
+        }
+      }
+    }
+    merged.setAttribute(k, new THREE.BufferAttribute(arr, size, attr.normalized));
+  }
+  if (g !== geom) g.dispose();
+  geom.dispose();
+  return merged;
+}
+
 export class ARExporter {
   constructor(app) {
     this.app = app;
@@ -111,7 +136,7 @@ export class ARExporter {
           const gauze = mat.uniforms.uMode.value > 0.5 || mat.uniforms.uOpacity.value < 0.999;
           const sm = new THREE.MeshStandardMaterial({
             color: 0x000000, emissive: 0xffffff, emissiveMap: r.texture,
-            roughness: 1, metalness: 0, side: THREE.DoubleSide,
+            roughness: 1, metalness: 0, side: mat.side === THREE.DoubleSide || gauze ? THREE.DoubleSide : THREE.FrontSide,
           });
           if (gauze) { sm.map = r.texture; sm.transparent = true; }
           add(r.geometry, sm);
@@ -176,6 +201,14 @@ export class ARExporter {
       if (!g.getAttribute('normal')) g.computeVertexNormals();
       return g;
     })), new THREE.MeshStandardMaterial({ color: 0x1c1c20, roughness: 0.7 }));
+
+    // AR Quick Look draws one side of each face only, and USDZ from three can't flag a material as
+    // two-sided: give every two-sided surface (sails, scrims, gauze, beams) a back face of its own
+    out.traverse((o) => {
+      if (!o.isMesh || o.material.side !== THREE.DoubleSide) return;
+      o.geometry = withBackFaces(o.geometry);
+      o.material.side = THREE.FrontSide;
+    });
 
     const exporter = new USDZExporter();
     const data = await exporter.parseAsync(out, {
@@ -298,7 +331,7 @@ export class ARExporter {
     ctx.putImageData(img, 0, 0);
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
-    tex.flipY = false;
+    tex.flipY = true;  // canvas row 0 holds v = 1, like an ordinary image (the exporter flips it for USD)
     return tex;
   }
 
@@ -330,7 +363,7 @@ export class ARExporter {
     this.app.shared.uAmbient.value.copy(ambient);
     bakeMat.dispose();
     const tex = this._toTexture(px, size, exposure, true);
-    tex.flipY = false;
+    tex.flipY = false; // the floor's own uv already runs the other way (checked: the pools land under the beams)
     g.deleteAttribute('bakeUV');
     g.deleteAttribute('edge');
     g.translate(-centre.x, 0, -centre.z);
