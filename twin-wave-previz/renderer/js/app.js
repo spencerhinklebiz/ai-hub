@@ -120,8 +120,7 @@ class App {
     this._buildRig();
     this.projection.setStage(stage, this.built, (this.settings.projectors || {})[key] || []);
     if (this.projection.source.kind === 'grid') this.projection.source.useGrid(this.projection.layout, this.projection.projectors.map((p) => p.name));
-    this.cam.setStage(stage, this.built);
-    this.cam.preset('foh');
+    if (!this.cam.setStage(stage, this.built)) this.cam.preset('foh');
     this.applyView();
     this.settings.lastStage = key;
     this.joinUniverses();

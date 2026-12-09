@@ -48,14 +48,28 @@ export class CameraRig {
     window.addEventListener('blur', () => this.keys.clear());
   }
 
+  // Switching stages keeps the same viewpoint: the camera stays at the same place relative
+  // to the DJ, looking the same way, and a moving preset keeps moving. Returns false on
+  // the first stage (nothing to keep).
   setStage(stage, built) {
+    const oldDj = this.djHead ? this.djHead.clone() : null;
+    const oldFocus = this.focus ? this.focus.clone() : null;
     this.stage = stage;
     this.built = built;
     this.djHead = toV3([0, stage.djY, (stage.riser.h || 0) + 1.6]);
     // look-at height: the middle of the rig, or the DJ if there is no rig
     // the offline stills look up about 4° (floor rigs) to 13° (on the 4′ riser) from the front of house
     this.focus = new THREE.Vector3(0, (stage.riser.h || 0) + 2.15, this.djHead.z);
-    this.orbit.target.copy(this.focus);
+    if (!oldDj) { this.orbit.target.copy(this.focus); return false; }
+    const shift = new THREE.Vector3(this.djHead.x - oldDj.x, 0, this.djHead.z - oldDj.z);
+    this.camera.position.add(shift);
+    if (this.mode === 'orbit') {
+      // keep the orbit centred where it was relative to the stage
+      this.orbit.target.add(shift);
+      if (oldFocus && this.orbit.target.distanceTo(oldFocus.clone().add(shift)) < 0.01) this.orbit.target.copy(this.focus);
+      this.orbit.update();
+    }
+    return true;
   }
 
   resize(w, h) {
@@ -86,10 +100,6 @@ export class CameraRig {
     const djZ = this.djHead.z;
     const at = (x, dist, h = EYE_HEIGHT) => new THREE.Vector3(x, h, djZ + dist);
     const look = this.focus.clone();
-    const glide = (from, to, seconds, lookFn) => {
-      this.anim = { t: 0, seconds, from, to, lookFn };
-      if (this.mode === 'orbit') this.setMode('walk');
-    };
     const here = this.camera.position.clone();
     switch (name) {
       case 'foh': this._jump(at(0, 24 * FT), look); break;
@@ -97,14 +107,11 @@ export class CameraRig {
       case 'far': this._jump(at(0, 60 * FT), look); break;
       case 'left': this._jump(at(-8, 18 * FT), look); break;
       case 'right': this._jump(at(8, 18 * FT), look); break;
-      case 'drift': glide(at(-4, 26 * FT), at(4, 26 * FT), 20, () => look); break;
-      case 'walkup': glide(at(0, 70 * FT), at(0, 14 * FT), 24, () => look); break;
-      case 'arc': {
-        const r = 26 * FT;
-        this.anim = { t: 0, seconds: 24, arc: { r, from: -0.7, to: 0.7, centre: new THREE.Vector3(0, EYE_HEIGHT, djZ) }, lookFn: () => look };
+      case 'drift': case 'walkup': case 'walkupL': case 'walkupR': case 'arc':
+        // keeps going back and forth until you drag, walk or pick another view
         if (this.mode === 'orbit') this.setMode('walk');
+        this.anim = { name, t: 0 };
         break;
-      }
       case 'top': this._jump(new THREE.Vector3(0, 18, djZ + 14), new THREE.Vector3(0, 0, djZ - 2)); break;
       default: break;
     }
@@ -129,6 +136,12 @@ export class CameraRig {
       case 'right': return { pos: at(8, 18 * FT), look };
       case 'drift': return { pos: at(-4, 26 * FT).lerp(at(4, 26 * FT), pingPong(20)), look };
       case 'walkup': return { pos: at(0, 70 * FT).lerp(at(0, 14 * FT), pingPong(24)), look };
+      // walk up from 30° off centre, straight toward the DJ
+      case 'walkupL': case 'walkupR': {
+        const a = THREE.MathUtils.degToRad(name === 'walkupL' ? -30 : 30);
+        const d = (70 + (14 - 70) * pingPong(24)) * FT;
+        return { pos: new THREE.Vector3(d * Math.sin(a), EYE_HEIGHT, djZ + d * Math.cos(a)), look };
+      }
       case 'arc': {
         const r = 26 * FT, ang = -0.7 + 1.4 * pingPong(24);
         return { pos: new THREE.Vector3(r * Math.sin(ang), EYE_HEIGHT, djZ + r * Math.cos(ang)), look };
@@ -157,15 +170,13 @@ export class CameraRig {
     if (this.anim) {
       const a = this.anim;
       a.t += dt;
-      const u = easeInOut(a.t / a.seconds);
-      if (a.arc) {
-        const ang = a.arc.from + (a.arc.to - a.arc.from) * u;
-        cam.position.set(a.arc.centre.x + a.arc.r * Math.sin(ang), EYE_HEIGHT, a.arc.centre.z + a.arc.r * Math.cos(ang));
-      } else cam.position.lerpVectors(a.from, a.to, u);
-      const d = a.lookFn().clone().sub(cam.position).normalize();
-      this.yaw = Math.atan2(-d.x, -d.z);
-      this.pitch = Math.asin(d.y);
-      if (a.t >= a.seconds) this.anim = null;
+      const pose = this.shotPose(a.name, a.t);
+      if (pose) {
+        cam.position.copy(pose.pos);
+        const d = pose.look.clone().sub(cam.position).normalize();
+        this.yaw = Math.atan2(-d.x, -d.z);
+        this.pitch = Math.asin(d.y);
+      } else this.anim = null;
     }
     if (this.mode === 'orbit') {
       this.orbit.update();

@@ -15,6 +15,8 @@ export const VIEW_CHOICES = [
   { id: 'right', label: 'Right side' },
   { id: 'drift', label: 'Drift (slow side to side)' },
   { id: 'walkup', label: 'Walk-up (toward the stage and back)' },
+  { id: 'walkupL', label: 'Walk-up from the left (30°, toward the stage and back)' },
+  { id: 'walkupR', label: 'Walk-up from the right (30°, toward the stage and back)' },
   { id: 'arc', label: 'Arc (round the front)' },
   { id: 'top', label: 'Top' },
 ];

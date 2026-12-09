@@ -1,5 +1,11 @@
 # Twin Wave Previz changes
 
+## 0.3.2
+- Switching stages keeps your view: same spot relative to the DJ, looking the same way. A moving view keeps moving.
+- New views: Walk up left and Walk up right (30° off centre, toward the DJ and back). Also in the Record tab.
+- Walk up, Drift and Arc now go back and forth until you drag, walk or pick another view, instead of stopping at the end.
+- Fixed: the Cancel bar for placing fixtures showed when nothing was being placed.
+
 ## 0.3.1
 - DMX now runs in its own process and goes straight to the 3D view, so connecting Syphon (or anything else that keeps the app busy) can no longer stop it. If that process ever stops, it restarts by itself.
 
