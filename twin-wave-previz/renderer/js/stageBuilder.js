@@ -19,6 +19,8 @@ export function buildStage(stage, shared, opts = {}) {
     people: new THREE.Group(),
     crowd: null,
     dj: null,
+    beamBlockers: [],  // solid things a beam stops at (besides fabric and the floor)
+    bgBlockers: [],    // the same, from the background (set by backgrounds.js)
     scrim: null,
     sails: [],
     bounds: new THREE.Box3(),
@@ -151,6 +153,10 @@ export function buildStage(stage, shared, opts = {}) {
   out.people.add(out.crowd);
 
   out.occluders.push(...out.structure.children);
+  // Beams stop at the riser, booth, speaker stacks and the DJ. Not at the structure's
+  // posts: a fixture mounted on one would block its own beam.
+  out.beamBlockers.push(...out.occluders.filter((o) => !out.structure.children.includes(o) && !out.fabricMeshes.includes(o)));
+  out.dj.traverse((o) => { if (o.isMesh) out.beamBlockers.push(o); });
   return out;
 }
 

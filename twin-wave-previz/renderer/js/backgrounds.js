@@ -54,6 +54,10 @@ export class Background {
     if (out.groundColor && ground) ground.material.uniforms.uAlbedo.value.set(out.groundColor);
     this.groundColor = out.groundColor || null;
     if (out.sky) { this.sky = skyDome(out.sky); this.root.add(this.sky); }
+    // beams stop at the warehouse walls and roof (trees and dunes are too detailed to test
+    // every frame, so beams still pass through those)
+    built.bgBlockers.length = 0;
+    if (out.blocksBeams) built.bgBlockers.push(...this.root.children.filter((o) => o.isMesh && o !== this.sky));
     this.scene.add(this.root);
   }
 
@@ -96,6 +100,7 @@ export class Background {
     if (this.built) {
       const ground = this.built.root.getObjectByName('ground');
       if (ground) { ground.visible = true; ground.material.uniforms.uAlbedo.value.set(0x16161a); }
+      if (this.built.bgBlockers) this.built.bgBlockers.length = 0;
     }
     this.root = null;
     this.sky = null;
@@ -220,7 +225,7 @@ function warehouse(c) {
   // roller doors on the side walls
   const doors = [-1, 1].map((s) => new THREE.PlaneGeometry(6, 5).rotateY(s < 0 ? Math.PI / 2 : -Math.PI / 2).translate(s < 0 ? x0 + 0.03 : x1 - 0.03, 2.5, cz));
   this.add(doors, 0x4a4d52);
-  return { groundColor: 0x2b2b2d };
+  return { groundColor: 0x2b2b2d, blocksBeams: true };
 }
 
 // ---------- beach: sand sloping down to the sea behind the stage, palms ----------

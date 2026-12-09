@@ -1,5 +1,8 @@
 # Twin Wave Previz changes
 
+## 0.3.4
+- Beams now stop at the DJ, the booth, the riser and the speaker stacks instead of passing through them. In the Warehouse background they also stop at the walls and roof. (They still pass through trees and dunes.)
+
 ## 0.3.3
 - The DJ figure no longer glows bright white: it's a soft grey that your lights still show up on. "DJ glow" in the View tab sets how much it glows on its own.
 - Backgrounds (View tab → Background): Forest, Desert, Warehouse and Beach, as simple 3D surroundings at night that your fixtures and projectors light. "Background level" sets the moonlight on them.

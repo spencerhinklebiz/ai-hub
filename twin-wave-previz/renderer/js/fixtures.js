@@ -380,11 +380,13 @@ export class FixtureRig {
     return m;
   }
 
-  // A beam stops where it hits fabric or the floor.
+  // A beam stops where it hits fabric, the floor, or something solid (the DJ, booth,
+  // riser, speaker stacks, and warehouse walls when that background is on).
   _beamLength(origin, dir, max) {
     this.raycaster.set(origin, dir);
     this.raycaster.far = max;
-    const hits = this.raycaster.intersectObjects(this.built.fabricMeshes, false);
+    const b = this.built;
+    const hits = this.raycaster.intersectObjects([...b.fabricMeshes, ...(b.beamBlockers || []), ...(b.bgBlockers || [])], false);
     return hits.length ? Math.max(0.2, hits[0].distance) : max;
   }
 
