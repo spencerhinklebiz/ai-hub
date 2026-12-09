@@ -372,6 +372,61 @@ export class VideoSource {
     this.size = [layout.width, layout.height];
   }
 
+  // Round bloom (the "radial" look from the early renders): a glowing disc on each projector that
+  // hits the scrim, breathing and throwing rings outward. Colours: the stage's own radial colours
+  // when it has them, else deep amber at the core into magenta.
+  useBloom(layout, projectors, cols) {
+    this.stop();
+    this.kind = 'bloom';
+    this.label = 'Round bloom';
+    const c = document.createElement('canvas');
+    const scale = Math.min(1, 1280 / layout.width);
+    c.width = Math.round(layout.width * scale);
+    c.height = Math.round(layout.height * scale);
+    this.gridCanvas = c;
+    this.bloom = { layout, onScrim: projectors.map((p) => !!p.target?.scrim), cols: cols || ['#ff7a1a', '#ff3fb4'], last: -1 };
+    this.tex = new THREE.CanvasTexture(c);
+    this.tex.colorSpace = THREE.SRGBColorSpace;
+    this.size = [layout.width, layout.height];
+    this._drawBloom(0);
+  }
+
+  _drawBloom(t) {
+    const c = this.gridCanvas, g = c.getContext('2d'), { layout, onScrim, cols } = this.bloom;
+    g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height);
+    const tw = c.width / layout.cols, th = c.height / layout.rows;
+    const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    const [A, B] = cols.map(rgb);
+    const mix = (k, a) => `rgba(${A.map((v, i) => Math.round(v + (B[i] - v) * k)).join(',')},${a})`;
+    onScrim.forEach((on, i) => {
+      if (!on) return;
+      const tl = layout.tiles[i] || { col: 0, row: 0 };
+      const cx = (tl.col + 0.5) * tw, cy = (tl.row + 0.5) * th, R = Math.min(tw, th) * 0.49;
+      const breathe = 0.9 + 0.1 * Math.sin(t * 2 * Math.PI / 6);        // one slow breath every 6 s
+      // the body: hot core, colour shifting outward, soft edge
+      const body = g.createRadialGradient(cx, cy, 0, cx, cy, R * breathe);
+      body.addColorStop(0, 'rgba(255,240,220,1)');
+      body.addColorStop(0.18, mix(0, 1));
+      body.addColorStop(0.5, mix(0.55, 1));
+      body.addColorStop(0.8, mix(1, 0.95));
+      body.addColorStop(0.93, mix(1, 0.5));
+      body.addColorStop(1, mix(1, 0));
+      g.fillStyle = body;
+      g.beginPath(); g.arc(cx, cy, R * breathe, 0, Math.PI * 2); g.fill();
+      // rings opening outward, like petals unfolding, fading as they grow
+      g.globalCompositeOperation = 'lighter';
+      for (let k = 0; k < 4; k++) {
+        const f = ((t / 8 + k / 4) % 1);
+        const r = R * (0.15 + 0.85 * f);
+        g.strokeStyle = `rgba(255,235,215,${0.5 * (1 - f) * (1 - f)})`;
+        g.lineWidth = R * (0.05 + 0.08 * f);
+        g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.stroke();
+      }
+      g.globalCompositeOperation = 'source-over';
+    });
+    this.tex.needsUpdate = true;
+  }
+
   async useCamera(deviceId, label) {
     this.stop();
     this.stream = await navigator.mediaDevices.getUserMedia({
@@ -421,6 +476,10 @@ export class VideoSource {
 
   texture() {
     if (this.kind === 'none') return null;
+    if (this.kind === 'bloom') {
+      const t = performance.now() / 1000;
+      if (t - this.bloom.last > 1 / 30) { this.bloom.last = t; this._drawBloom(t); }
+    }
     if (this.kind === 'syphon' && !this.lastFrame) return null;
     return this.tex;
   }
@@ -430,7 +489,7 @@ export class VideoSource {
     if (++this._tick % 6 !== 1 && this.avgCache.length) return this.avgCache;
     this._tick = this._tick || 1;
     let src = null;
-    if (this.kind === 'grid') src = this.gridCanvas;
+    if (this.kind === 'grid' || this.kind === 'bloom') src = this.gridCanvas;
     else if ((this.kind === 'camera' || this.kind === 'file') && this.video?.readyState >= 2) src = this.video;
     else if (this.kind === 'syphon' && this.lastFrame) src = this.lastFrame;
     if (!src) return (this.avgCache = []);

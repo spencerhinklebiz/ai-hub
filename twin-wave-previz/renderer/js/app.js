@@ -18,7 +18,7 @@ import { PhoneLink } from './phone.js';
 import { Background } from './backgrounds.js';
 import { LightkeyLink } from './lkLink.js';
 import { KIND_FOR_FAMILY, FAMILY_LABEL } from './lightkey.js';
-import { toStage } from './util.js';
+import { toStage, NAMED } from './util.js';
 
 const DEFAULT_VIEW = {
   haze: 0.6, fixtureLevel: 1, beamLevel: 1, projectorLevel: 1, exposure: 1,
@@ -111,6 +111,14 @@ class App {
     this.setStage(key);
   }
 
+  // the round bloom on the scrim, in this stage's radial colours when it has them
+  useBloom() {
+    const pj = this.projection;
+    const cue = (this.stage.cue && this.stage.cue.proj) || {};
+    const cols = cue.pattern === 'radial' && cue.cols ? cue.cols.map((n) => NAMED[n] || n) : null;
+    pj.source.useBloom(pj.layout, pj.projectors, cols);
+  }
+
   setStage(key) {
     const stage = this.stages.find((s) => s.key === key);
     if (!stage) return;
@@ -136,6 +144,7 @@ class App {
     this._buildRig();
     this.projection.setStage(stage, this.built, (this.settings.projectors || {})[key] || []);
     if (this.projection.source.kind === 'grid') this.projection.source.useGrid(this.projection.layout, this.projection.projectors.map((p) => p.name));
+    else if (this.projection.source.kind === 'bloom') this.useBloom();
     if (!this.cam.setStage(stage, this.built)) this.cam.preset('foh');
     this.applyView();
     this.settings.lastStage = key;

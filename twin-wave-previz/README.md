@@ -49,6 +49,10 @@ Output one 3840×2160 canvas, split as a 2×2 video wall: P1 top-left, P2 top-ri
 
 **File › Export Masks** writes a 1920×1080 mask for each projector plus a canvas template you can use in Resolume's Advanced Output.
 
+## Round bloom
+
+Video tab → source → **Round bloom (on the scrim)**: a glowing round bloom that breathes and throws rings outward. It goes to every projector aimed at the scrim; the others stay dark. Use it to judge the scrim without Resolume running.
+
 ## Steering projectors
 
 The stage file gives each projector's position, and the app aims it at its surfaces automatically. To match the real rig, open the **Video** tab and use **Steer** under each projector:

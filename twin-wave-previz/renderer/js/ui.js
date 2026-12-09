@@ -459,24 +459,25 @@ export function buildPanels(app) {
     const L = pj.layout;
     const src = pj.source;
     const names = pj.projectors.map((p) => p.name);
-    const regrid = () => { if (src.kind === 'grid') src.useGrid(L, names); };
+    const regrid = () => { if (src.kind === 'grid') src.useGrid(L, names); else if (src.kind === 'bloom') app.useBloom(); };
     const num = (label, val, on, attrs = {}) => el('div', { class: 'row' }, el('label', {}, label), el('input', { type: 'number', value: val, ...attrs, onchange: (e) => on(+e.target.value) }));
 
     // sources
     let cams = [];
     try { cams = (await navigator.mediaDevices?.enumerateDevices?.() || []).filter((d) => d.kind === 'videoinput'); } catch {}
     const sy = await app.bridge.syphon.status();
-    const opts = [el('option', { value: 'grid' }, 'Test grid'), el('option', { value: 'none' }, 'No video')];
+    const opts = [el('option', { value: 'grid' }, 'Test grid'), el('option', { value: 'bloom' }, 'Round bloom (on the scrim)'), el('option', { value: 'none' }, 'No video')];
     for (const s of sy.servers || []) opts.push(el('option', { value: `syphon:${s.uuid}` }, `Syphon: ${s.app || ''} ${s.name || ''}`.trim()));
     for (const c of cams) opts.push(el('option', { value: `cam:${c.deviceId}` }, `Camera / NDI: ${c.label || 'video input'}`));
     opts.push(el('option', { value: 'file' }, 'Video file…'));
     const srcSel = el('select', { class: 'grow' }, ...opts);
-    srcSel.value = src.kind === 'grid' ? 'grid' : src.kind === 'none' ? 'none' : srcSel.value;
+    srcSel.value = ['grid', 'bloom', 'none'].includes(src.kind) ? src.kind : srcSel.value;
     srcSel.onchange = async () => {
       const v = srcSel.value;
       try {
         await app.bridge.syphon.disconnect();
         if (v === 'grid') src.useGrid(L, names);
+        else if (v === 'bloom') app.useBloom();
         else if (v === 'none') src.useNone();
         else if (v.startsWith('syphon:')) {
           src.useSyphon(srcSel.selectedOptions[0].textContent);
