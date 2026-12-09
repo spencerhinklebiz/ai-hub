@@ -138,5 +138,5 @@ To make a release:
   - It hasn't been confirmed that the AR viewer opens the file over plain http on the local network.
   - It hasn't been confirmed that Safari allows turning the phone to look after you accept the app's own certificate.
   - Frame rate of the live look and the time to build the AR file on the M1 haven't been measured.
-  - How the AR viewer places a 30 m stage (it may offer to shrink it to fit) hasn't been seen.
+  - It hasn't been seen whether the AR viewer keeps the 30 m stage at full size (the link asks it to turn off pinch-to-scale).
 - **Release build:** the release job hasn't run yet, so the first tag will show whether the Mac installer builds (node-syphon is a native module).
