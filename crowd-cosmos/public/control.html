@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crowd × Cosmos · Control</title>
+<style>
+  body { margin: 0; background: #07081a; color: #eef0ff; font: 15px/1.4 system-ui, -apple-system, sans-serif; padding: 18px; }
+  h1 { font-size: 20px; margin: 0 0 12px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  button { font: inherit; color: #fff; background: #151a3a; border: 1px solid #2a3170; border-radius: 12px; padding: 16px 12px; cursor: pointer; text-align: left; }
+  button.on { background: linear-gradient(135deg, #5b6cff, #b05bff); border-color: transparent; }
+  button small { display: block; opacity: 0.7; margin-top: 4px; }
+  .stats { display: flex; flex-wrap: wrap; gap: 18px; margin: 16px 0; font-size: 14px; color: #a7acd6; }
+  .stats b { color: #fff; font-size: 22px; display: block; }
+  fieldset { border: 1px solid #262c5a; border-radius: 12px; margin-top: 16px; }
+  input, select { font: inherit; background: #0f1330; color: #fff; border: 1px solid #2a3170; border-radius: 8px; padding: 8px; width: 110px; }
+  a { color: #8be9ff; }
+  #err { color: #ff8a7a; }
+</style>
+</head>
+<body>
+<h1>Crowd × Cosmos</h1>
+<div id="err"></div>
+<div class="stats">
+  <div><b id="sCount">0</b>phones</div>
+  <div><b id="sEnergy">0</b>energy</div>
+  <div><b id="sBpm">—</b>crowd pulse</div>
+  <div><b id="sChord">—</b>chord</div>
+  <div><b id="sConst">0</b>constellations</div>
+</div>
+<div class="grid" id="modes"></div>
+<fieldset>
+  <legend>Venue (for the real sky)</legend>
+  <label>Name <input id="vName" style="width:160px"></label>
+  <label>Latitude <input id="vLat" type="number" step="0.0001"></label>
+  <label>Longitude <input id="vLon" type="number" step="0.0001"></label>
+  <button id="vSave" style="padding:8px 14px">Save</button>
+</fieldset>
+<fieldset>
+  <legend>Chant key</legend>
+  <select id="key"></select>
+  <select id="scale"><option value="minorPent">minor pentatonic</option><option value="majorPent">major pentatonic</option><option value="dorian">dorian</option><option value="lydian">lydian</option><option value="minor">minor</option></select>
+</fieldset>
+<p><a href="/screen" target="_blank">Open the screen</a> · <a href="/replay" target="_blank">Replay a past night</a> · <a href="/earth/" target="_blank">Earth feeds</a></p>
+<script>
+const MODES = {
+  crowd: ['Move the room', 'tilt, shake, tap'],
+  sky: ["Tonight's sky", 'planets as voices'],
+  heart: ['Heartbeat room', 'crowd pulse'],
+  constellations: ['Constellations', 'tap together'],
+  moon: ['Under this moon', 'real sky mood'],
+  chant: ['Hum together', 'crowd choir'],
+  signs: ['Star signs', 'phones light up'],
+};
+const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+NOTES.forEach((n, i) => document.getElementById('key').add(new Option(n, i, i === 2, i === 2)));
+const key = new URLSearchParams(location.search).get('key') || '';
+const grid = document.getElementById('modes');
+let ws, mode = 'crowd';
+for (const [m, [t, sub]] of Object.entries(MODES)) {
+  const b = document.createElement('button');
+  b.dataset.mode = m;
+  b.innerHTML = `${t}<small>${sub}</small>`;
+  b.onclick = () => send({ type: 'mode', mode: m });
+  grid.appendChild(b);
+}
+function paint() { for (const b of grid.children) b.classList.toggle('on', b.dataset.mode === mode); }
+function send(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
+function connect() {
+  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?role=control&key=${encodeURIComponent(key)}`);
+  ws.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.type === 'hello' || m.type === 'mode') { mode = m.mode; paint(); }
+    if (m.venue) { vName.value = m.venue.name; vLat.value = m.venue.lat; vLon.value = m.venue.lon; }
+    if (m.type === 'state') {
+      const s = m.state;
+      sCount.textContent = s.count; sEnergy.textContent = Math.round(s.energy * 100) + '%';
+      sBpm.textContent = s.bpm ? Math.round(s.bpm) : '—'; sChord.textContent = (s.chord && s.chord.name) || '—'; sConst.textContent = s.constellations;
+    }
+    document.getElementById('err').textContent = '';
+  };
+  ws.onclose = (e) => {
+    if (e.code === 4001) { document.getElementById('err').textContent = 'This control link needs the key the server printed when it started (…/control?key=…).'; return; }
+    setTimeout(connect, 1000);
+  };
+}
+connect();
+vSave.onclick = () => send({ type: 'venue', name: vName.value, lat: +vLat.value, lon: +vLon.value });
+document.getElementById('key').onchange = (e) => send({ type: 'key', root: +e.target.value });
+document.getElementById('scale').onchange = (e) => send({ type: 'scale', scale: e.target.value });
+</script>
+</body>
+</html>

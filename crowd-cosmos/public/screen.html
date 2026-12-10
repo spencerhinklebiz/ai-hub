@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crowd × Cosmos · Screen</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; color: #eef0ff; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; cursor: none; }
+  body.cursor { cursor: default; }
+  canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+  #join { position: fixed; right: 2.2vw; bottom: 2.2vw; display: flex; align-items: center; gap: 1.2vw; background: rgba(5, 6, 14, 0.55); padding: 1vw 1.3vw; border-radius: 1vw; backdrop-filter: blur(6px); transition: opacity 0.6s; }
+  #join img { width: 8vw; height: 8vw; }
+  #join .t1 { font-size: 1.5vw; font-weight: 650; }
+  #join .t2 { font-size: 1.05vw; opacity: 0.7; margin-top: 0.3vw; }
+  #join .count { font-size: 2.4vw; font-weight: 750; margin-top: 0.4vw; }
+  #caption { position: fixed; left: 2.2vw; bottom: 2.2vw; font-size: 1.2vw; opacity: 0.75; letter-spacing: 0.04em; text-shadow: 0 0 1vw #000; max-width: 55vw; }
+  #caption b { display: block; font-size: 2.2vw; letter-spacing: 0.01em; opacity: 1; margin-bottom: 0.3vw; }
+  #sound { position: fixed; top: 2vw; right: 2vw; font: inherit; font-size: 1vw; padding: 0.6vw 1vw; border-radius: 0.6vw; border: 1px solid #ffffff44; background: #00000088; color: #fff; cursor: pointer; }
+  .noui #join, .noui #caption, .noui #sound { display: none; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="caption"></div>
+<div id="join"><img id="qr" alt=""><div><div class="t1">Join with your phone</div><div class="t2" id="joinUrl"></div><div class="count" id="count"></div></div></div>
+<button id="sound">Sound on</button>
+<script src="/shared/astro.js"></script>
+<script src="/shared/signal.js"></script>
+<script src="/shared/noise.js"></script>
+<script src="/shared/crowd.js"></script>
+<script src="/shared/simcrowd.js"></script>
+<script src="/modes/common.js"></script>
+<script src="/modes/crowd.js"></script>
+<script src="/modes/sky.js"></script>
+<script src="/modes/heart.js"></script>
+<script src="/modes/constellations.js"></script>
+<script src="/modes/moon.js"></script>
+<script src="/modes/chant.js"></script>
+<script src="/modes/signs.js"></script>
+<script src="/screen.js"></script>
+</body>
+</html>

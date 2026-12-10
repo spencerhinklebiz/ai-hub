@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crowd × Cosmos · The shape of the night</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #eef0ff; font: 15px/1.4 system-ui, -apple-system, sans-serif; overflow: hidden; }
+  canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; }
+  #bar { position: fixed; left: 0; right: 0; top: 0; display: flex; gap: 10px; align-items: center; padding: 12px 16px; background: linear-gradient(#000c, #0000); flex-wrap: wrap; }
+  #bar select, #bar button, #bar label { font: inherit; color: #fff; background: #151a3a; border: 1px solid #2a3170; border-radius: 10px; padding: 8px 12px; cursor: pointer; }
+  #bar button.on { background: linear-gradient(135deg, #5b6cff, #b05bff); border-color: transparent; }
+  #scrub { position: fixed; left: 4vw; right: 4vw; bottom: 3vh; height: 6px; background: #ffffff22; border-radius: 3px; cursor: pointer; display: none; }
+  #scrub div { height: 100%; width: 0; background: #b05bff; border-radius: 3px; }
+  .noui #bar, .noui #scrub { display: none !important; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="bar">
+  <select id="pick"><option value="">Choose a night…</option><option value="demo">Demo night (made up)</option></select>
+  <label>Open file <input type="file" id="file" accept=".jsonl" hidden></label>
+  <button id="vPoster" class="on">Poster</button>
+  <button id="vLapse">Time-lapse</button>
+  <button id="png">Save poster</button>
+  <button id="webm">Record time-lapse</button>
+  <span id="msg" style="opacity:.7"></span>
+</div>
+<div id="scrub"><div></div></div>
+<script src="/shared/astro.js"></script>
+<script src="/shared/signal.js"></script>
+<script src="/shared/noise.js"></script>
+<script src="/modes/common.js"></script>
+<script src="/modes/sky.js"></script>
+<script src="/replay.js"></script>
+</body>
+</html>

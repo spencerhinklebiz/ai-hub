@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#05060d">
+<title>Crowd × Cosmos</title>
+<style>
+  :root { --bg: #05060d; --fg: #eef0ff; --dim: #8a8fb3; --accent: #8be9ff; --warm: #ffb36b; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font: 16px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+  .screen { position: fixed; inset: 0; display: flex; flex-direction: column; padding: max(18px, env(safe-area-inset-top)) 20px max(18px, env(safe-area-inset-bottom)); }
+  .hidden { display: none !important; }
+  h1 { font-size: 28px; letter-spacing: 0.02em; margin: 8px 0 4px; font-weight: 650; }
+  p { margin: 6px 0; color: var(--dim); }
+  label { display: block; margin: 18px 0 6px; color: var(--dim); font-size: 14px; }
+  select, button { font: inherit; color: var(--fg); background: #141831; border: 1px solid #262c55; border-radius: 12px; padding: 12px 14px; }
+  .row { display: flex; gap: 10px; }
+  .row select { flex: 1; }
+  .big { width: 100%; padding: 18px; font-size: 19px; font-weight: 600; background: linear-gradient(135deg, #5b6cff, #b05bff); border: 0; margin-top: 22px; }
+  .ghost { background: transparent; border-color: #2c335f; color: var(--dim); }
+  #map { position: relative; height: 150px; border: 1px solid #262c55; border-radius: 12px; background: radial-gradient(circle at 50% 0%, #20264d, #0b0e20 70%); margin-top: 4px; }
+  #map .stage { position: absolute; top: 6px; left: 30%; width: 40%; text-align: center; font-size: 12px; color: var(--dim); border-bottom: 2px solid #4a55a8; padding-bottom: 2px; }
+  #map .dot { position: absolute; width: 18px; height: 18px; margin: -9px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 14px var(--accent); }
+  #pad { position: relative; flex: 1; margin-top: 12px; border-radius: 22px; background: radial-gradient(circle at var(--px, 50%) var(--py, 50%), rgba(139, 233, 255, var(--glow, 0.08)), rgba(20, 24, 49, 0.6) 60%); border: 1px solid #1d2246; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  #pad .hint { font-size: 15px; color: var(--dim); text-align: center; padding: 0 30px; pointer-events: none; }
+  #pad .readout { position: absolute; top: 14px; left: 0; right: 0; text-align: center; font-size: 44px; font-weight: 700; pointer-events: none; }
+  #modeTitle { font-size: 22px; font-weight: 650; margin: 4px 0 0; }
+  #modeText { min-height: 44px; }
+  .bar { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: var(--dim); }
+  .tools { display: flex; gap: 10px; margin-top: 10px; }
+  .tools button { flex: 1; }
+  #flash { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: radial-gradient(circle, #ffd88a, #ff7a59 55%, #9a2bff); color: #1a0c1f; text-align: center; z-index: 10; }
+  #flash .glyph { font-size: 140px; line-height: 1; }
+  #flash .name { font-size: 34px; font-weight: 800; margin-top: 10px; }
+  #toast { position: fixed; left: 20px; right: 20px; bottom: max(24px, env(safe-area-inset-bottom)); background: #1b2050; border: 1px solid #3a42a0; border-radius: 14px; padding: 14px; text-align: center; transition: opacity 0.4s; opacity: 0; pointer-events: none; z-index: 5; }
+  .ripple { position: absolute; width: 20px; height: 20px; margin: -10px; border-radius: 50%; border: 2px solid var(--accent); animation: rip 0.8s ease-out forwards; pointer-events: none; }
+  @keyframes rip { to { transform: scale(9); opacity: 0; } }
+</style>
+</head>
+<body>
+<section id="welcome" class="screen">
+  <h1>Crowd × Cosmos</h1>
+  <p>Your phone is part of the show tonight. Tilt it, tap it, hum into it, and watch the big screen answer.</p>
+  <label for="month">Your birthday, for the star-sign moment (optional)</label>
+  <div class="row">
+    <select id="month" aria-label="Birth month"><option value="">Month</option></select>
+    <select id="day" aria-label="Birth day"><option value="">Day</option></select>
+  </div>
+  <label>Where are you in the room? Tap the map (optional)</label>
+  <div id="map"><div class="stage">stage</div></div>
+  <button class="big" id="join">Join the show</button>
+  <p style="font-size:13px;margin-top:14px">Nothing is recorded but the crowd totals. Your mic and camera are only used when you switch them on, and only stay on this phone.</p>
+</section>
+
+<section id="live" class="screen hidden">
+  <div class="bar"><span id="status">Connecting…</span><span id="sign"></span></div>
+  <div id="modeTitle"></div>
+  <p id="modeText"></p>
+  <div id="pad"><div class="readout" id="readout"></div><div class="hint" id="hint">Tap anywhere</div></div>
+  <div class="tools">
+    <button id="humBtn" class="ghost hidden">Hum a note</button>
+    <button id="heartBtn" class="ghost hidden">Share my heartbeat</button>
+  </div>
+</section>
+
+<div id="flash" class="hidden"><div class="glyph" id="flashGlyph"></div><div class="name" id="flashName"></div><p style="color:#3a1430">That's you. Hold your phone up.</p></div>
+<div id="toast"></div>
+<video id="cam" playsinline muted style="display:none"></video>
+<canvas id="camCanvas" width="24" height="24" style="display:none"></canvas>
+
+<script src="/shared/astro.js"></script>
+<script src="/shared/signal.js"></script>
+<script src="/phone.js"></script>
+</body>
+</html>
