@@ -21,6 +21,9 @@ h1{font:700 clamp(30px,4.4vw,48px)/1.05 'Space Grotesk',system-ui,sans-serif;mar
 header p{margin:0;color:var(--dim);max-width:52ch}
 .monitor{position:relative;aspect-ratio:16/9;background:#000;border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:0 20px 60px #0008}
 .monitor iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.monitor.big{position:fixed;inset:0;z-index:50;aspect-ratio:auto;border:0;border-radius:0}
+.exitBig{display:none;position:fixed;top:14px;left:14px;z-index:51;padding:8px 14px;border-radius:10px;border:1px solid #fff4;background:#000a;color:#fff;font:inherit;cursor:pointer}
+.monitor.big ~ .exitBig{display:block}
 .monitor.phone{background:radial-gradient(circle at 50% 40%,#151735,#000 70%)}
 .monitor.phone iframe{left:50%;width:min(42%,260px);transform:translateX(-50%);border-left:1px solid var(--line);border-right:1px solid var(--line)}
 .now{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 20px;margin:14px 2px 22px}
@@ -46,7 +49,8 @@ h2{font:600 15px Inter,sans-serif;color:var(--dim);margin:20px 0 10px}
     <h1>Crowd × Cosmos</h1>
     <p>The audience's phones and the real sky drive the screen. Below, each mode runs with a simulated crowd of phones.</p>
   </header>
-  <div class="monitor"><iframe id="view" title="Show preview" allow="autoplay; fullscreen"></iframe></div>
+  <div class="monitor" id="monitor"><iframe id="view" title="Show preview" allow="autoplay; fullscreen"></iframe></div>
+  <button class="exitBig" id="exitBig" type="button">Exit full screen</button>
   <div class="now"><div><b id="nowTitle"></b><br><span id="nowText"></span></div><button id="full" type="button">Full screen</button></div>
 
   <h2>The show: phones and sky</h2>
@@ -106,7 +110,22 @@ h2{font:600 15px Inter,sans-serif;color:var(--dim);margin:20px 0 10px}
   }
   document.querySelectorAll('.presets button').forEach((b) => b.addEventListener('click', () => show(b.dataset.id)));
   addEventListener('hashchange', () => show(location.hash.slice(1)));
-  document.getElementById('full').addEventListener('click', () => { try { const r = view.requestFullscreen && view.requestFullscreen(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* not allowed here */ } });
+  // Real full screen where the browser allows it; otherwise the picture fills the whole page.
+  const monitor = document.getElementById('monitor');
+  const setBig = (on) => { monitor.classList.toggle('big', on); document.body.style.overflow = on ? 'hidden' : ''; };
+  document.getElementById('full').addEventListener('click', () => {
+    const el = monitor;
+    const fallback = () => setBig(true);
+    if (!document.fullscreenEnabled || !el.requestFullscreen) return fallback();
+    try {
+      const r = el.requestFullscreen();
+      if (r && r.then) r.then(() => setBig(true)).catch(fallback); else setBig(true);
+    } catch (e) { fallback(); }
+  });
+  const exitBig = () => { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); setBig(false); };
+  document.getElementById('exitBig').addEventListener('click', exitBig);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') exitBig(); });
+  document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) setBig(false); });
   show(location.hash.slice(1) || 'sky');
 }
 </script>
