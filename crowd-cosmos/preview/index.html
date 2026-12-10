@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crowd × Cosmos preview</title>
+<meta name="claude:search" content="A preview of an experimental live-show platform where an audience's phones and the real night sky drive the big screen, plus six art pieces made from live planet data. Pick a mode to watch it run with a simulated crowd: flow fields, a planet chart wheel, a heartbeat room, constellations, a moon clock, a crowd choir, star signs and a night replay poster. Generative visuals, VJ tools, data art.">
+<style>
+/* VOICE: a show-control desk at night: quiet, confident, the picture is the point.
+   IDEA: a monitor wall at front-of-house: one big program feed, a row of preset buttons under it.
+   PICTURE: the live mode itself, running in the big monitor.
+   COLOUR and TYPE: near-black desk, one electric violet accent; Space Grotesk headings, Inter body.
+   LAYOUT: title row, monitor at 16:9 full width, preset rows for the show and for Earth feeds, notes. */
+@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&display=swap');
+:root{color-scheme:dark;--bg:#07070c;--desk:#0f1018;--line:#23243a;--ink:#eceefa;--dim:#9a9dbb;--acc:#9b6bff}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:1240px;margin:0 auto;padding:clamp(18px,3vw,40px) max(4vw,14px) 56px}
+header{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 24px;margin-bottom:16px}
+h1{font:700 clamp(30px,4.4vw,48px)/1.05 'Space Grotesk',system-ui,sans-serif;margin:0;letter-spacing:-0.01em;text-wrap:balance}
+header p{margin:0;color:var(--dim);max-width:52ch}
+.monitor{position:relative;aspect-ratio:16/9;background:#000;border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:0 20px 60px #0008}
+.monitor iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.now{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 20px;margin:14px 2px 22px}
+.now b{font:600 20px/1.3 'Space Grotesk',sans-serif}
+.now span{color:var(--dim);max-width:70ch}
+.now button{font:600 15px Inter,sans-serif;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:10px;padding:10px 14px;min-height:44px;cursor:pointer}
+h2{font:600 15px Inter,sans-serif;color:var(--dim);margin:20px 0 10px}
+.presets{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.presets button{font:inherit;text-align:left;color:var(--ink);background:var(--desk);border:1px solid var(--line);border-radius:12px;padding:12px 14px;min-height:64px;cursor:pointer;transition:border-color .15s,background .15s}
+.presets button small{display:block;color:var(--dim);font-size:13px;line-height:1.35;margin-top:3px}
+.presets button:hover{border-color:#3a3c66}
+.presets button:focus-visible,.now button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.presets button[aria-pressed=true]{border-color:var(--acc);background:linear-gradient(160deg,#1c1536,#0f1018)}
+.notes{margin-top:30px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:18px;color:var(--dim);font-size:15px}
+.notes b{color:var(--ink);font-weight:600}
+@media (prefers-reduced-motion: reduce){.presets button{transition:none}}
+@media (max-width:600px){.now{flex-direction:column}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Crowd × Cosmos</h1>
+    <p>The audience's phones and the real sky drive the screen. Below, each mode runs with a simulated crowd of phones.</p>
+  </header>
+  <div class="monitor"><iframe id="view" title="Show preview" allow="autoplay; fullscreen"></iframe></div>
+  <div class="now"><div><b id="nowTitle"></b><br><span id="nowText"></span></div><button id="full" type="button">Full screen</button></div>
+
+  <h2>The show: phones and sky</h2>
+  <div class="presets" id="show"></div>
+  <h2>Earth feeds: live planet data as art (simulated here)</h2>
+  <div class="presets" id="earth"></div>
+
+  <div class="notes">
+    <div><b>In the room,</b> phones join by scanning a QR code on the big screen. Tilt, taps, hums, fingertip heartbeats and birthdays feed the show, and an operator switches modes from a control page. Crowd values also go out over OSC to Resolume or Lightkey.</div>
+    <div><b>Sound:</b> the sky, chant and heartbeat modes make music. Click "Sound on" inside the picture. In this preview the crowd is simulated, and the Earth pieces run on simulations because this page can't reach outside data. Run the server to use real phones and live feeds.</div>
+  </div>
+</div>
+<script>
+{
+  const SHOW = [
+    ['crowd', 'Move the room', 'tilt, shake, tap', 'screen.html?demo=80&mode=crowd', "Everyone's tilt steers the field; shaking speeds it up; taps send ripples."],
+    ['sky', "Tonight's sky", 'planets as voices', 'screen.html?demo=40&mode=sky', 'The planets where they are right now, as light and a drone choir. Lines are the angles between them.'],
+    ['sky-fast', 'Sky time-lapse', 'a day per second', 'screen.html?demo=40&mode=sky&speed=86400', 'The same sky running a day every second: watch the Moon lap the wheel and aspects ring as they go exact.'],
+    ['heart', 'Heartbeat room', 'crowd pulse', 'screen.html?demo=60&mode=heart', "The room beats at the median of everyone's fingertip pulse."],
+    ['constellations', 'Constellations', 'tap together', 'screen.html?demo=90&mode=constellations', 'Three or more neighbours tapping at once are joined into a named constellation.'],
+    ['moon', 'Under this moon', 'real sky mood', 'screen.html?demo=60&mode=moon', 'Moon phase, planetary hour and the planets above the venue set the palette; crowd energy stirs it.'],
+    ['chant', 'Hum together', 'crowd choir', 'screen.html?demo=70&mode=chant', 'Every hum is tuned into one scale and sung back as a choir; the room\'s chord is in the middle.'],
+    ['signs', 'Star signs', 'phones light up', 'screen.html?demo=120&mode=signs', 'The screen walks through the signs in the room. Phones of that sign light up at once.'],
+    ['replay', 'Shape of the night', 'replay poster', 'replay.html?demo=1&view=poster&ui=0', 'A recorded night as a poster: energy and crowd size around the clock, coloured by mode. This one is made up.'],
+    ['lapse', 'Night time-lapse', 'replay video', 'replay.html?demo=1&view=lapse&ui=0', 'The same night replayed fast, for the venue and the DJ.'],
+  ];
+  const EARTH = [
+    ['weather', 'Planet weather', 'global winds', 'earth/weather.html?sim=1', 'Wind across the planet as drifting light, coloured by temperature. Live data: Open-Meteo.'],
+    ['quakes', 'Quake drums', 'earthquakes', 'earth/quakes.html?sim=1', "The day's earthquakes as a drum loop: kicks for big ones, ticks for small. Live data: USGS."],
+    ['tides', 'Market tides', 'crypto trades', 'earth/tides.html?sim=1', 'Bitcoin, ether and solana as a sea: jumpy prices make waves. Live data: Coinbase or Kraken.'],
+    ['aurora', 'Solar wind aurora', 'space weather', 'earth/aurora.html?sim=1', 'An aurora driven by space weather: Kp, solar wind speed and Bz. Live data: NOAA.'],
+    ['flock', 'Flight flock', 'planes as birds', 'earth/flock.html?sim=1', 'Planes near the venue each lead a flock of birds, warm and low to cool and high. Live data: ADS-B.'],
+    ['wiki', 'Pulse of the wiki', 'every edit', 'earth/wiki.html?sim=1', 'Every Wikipedia edit as a firefly from its language hive. Live data: Wikimedia.'],
+  ];
+  const ALL = SHOW.concat(EARTH);
+  const view = document.getElementById('view');
+  const btn = ([id, t, sub]) => `<button type="button" data-id="${id}" aria-pressed="false">${t}<small>${sub}</small></button>`;
+  document.getElementById('show').innerHTML = SHOW.map(btn).join('');
+  document.getElementById('earth').innerHTML = EARTH.map(btn).join('');
+  function show(id) {
+    const p = ALL.find((x) => x[0] === id) || ALL[0];
+    view.src = p[3];
+    document.getElementById('nowTitle').textContent = p[1];
+    document.getElementById('nowText').textContent = p[4];
+    document.querySelectorAll('.presets button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.id === p[0])));
+    if (location.hash.slice(1) !== p[0]) history.replaceState(null, '', '#' + p[0]);
+  }
+  document.querySelectorAll('.presets button').forEach((b) => b.addEventListener('click', () => show(b.dataset.id)));
+  addEventListener('hashchange', () => show(location.hash.slice(1)));
+  document.getElementById('full').addEventListener('click', () => { try { const r = view.requestFullscreen && view.requestFullscreen(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* not allowed here */ } });
+  show(location.hash.slice(1) || 'sky');
+}
+</script>
+</body>
+</html>

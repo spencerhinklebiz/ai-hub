@@ -66,8 +66,7 @@
       state.mode = env.mode;
     }, 50);
     document.getElementById('joinUrl').textContent = 'Demo crowd';
-    document.getElementById('qr').src = 'qr.svg';
-    document.getElementById('qr').onerror = function () { this.style.display = 'none'; };
+    document.getElementById('qr').style.display = 'none';
     // Demo cycles through modes unless one is fixed.
     if (!fixedMode && q.get('cycle') !== '0') {
       const order = ['crowd', 'sky', 'heart', 'constellations', 'moon', 'chant', 'signs'];

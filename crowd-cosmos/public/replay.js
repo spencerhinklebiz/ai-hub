@@ -15,7 +15,7 @@
   let night = null, view = q.get('view') || 'poster', lapse = { i: 0, speed: 120, parts: [], playing: false };
 
   // ---------- loading ----------
-  fetch('api/recordings').then((r) => r.json()).then((list) => {
+  if (!q.has('demo')) fetch('api/recordings').then((r) => r.json()).then((list) => {
     for (const f of list) document.getElementById('pick').add(new Option(f.name.replace('.jsonl', '').replace('T', ' '), f.name));
   }).catch(() => {});
   document.getElementById('pick').onchange = (e) => load(e.target.value);
