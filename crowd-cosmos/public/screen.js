@@ -66,7 +66,7 @@
       state.mode = env.mode;
     }, 50);
     document.getElementById('joinUrl').textContent = 'Demo crowd';
-    document.getElementById('qr').src = '/qr.svg';
+    document.getElementById('qr').src = 'qr.svg';
     document.getElementById('qr').onerror = function () { this.style.display = 'none'; };
     // Demo cycles through modes unless one is fixed.
     if (!fixedMode && q.get('cycle') !== '0') {
@@ -88,9 +88,9 @@
       ws.onclose = () => setTimeout(connect, Math.min(5000, 300 * Math.pow(2, retry++)));
     };
     connect();
-    fetch('/api/info').then((r) => r.json()).then((info) => {
+    fetch('api/info').then((r) => r.json()).then((info) => {
       document.getElementById('joinUrl').textContent = info.joinUrl.replace(/^https?:\/\//, '');
-      document.getElementById('qr').src = '/qr.svg?u=' + encodeURIComponent(info.joinUrl + '/');
+      document.getElementById('qr').src = 'qr.svg?u=' + encodeURIComponent(info.joinUrl + '/');
     }).catch(() => {});
   }
   activate(fixedMode && CCModes[fixedMode] ? fixedMode : 'crowd');

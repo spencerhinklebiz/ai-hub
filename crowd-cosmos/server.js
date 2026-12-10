@@ -35,6 +35,7 @@ function createShow(opts) {
     https: process.env.HTTPS === '1',
     venue: { lat: +(process.env.VENUE_LAT || 34.0522), lon: +(process.env.VENUE_LON || -118.2437), name: process.env.VENUE_NAME || 'Los Angeles' },
     record: process.env.RECORD !== '0',
+    recordingsDir: process.env.RECORDINGS_DIR || RECORDINGS,
     now: () => Date.now(),
     tickMs: 50,
     quiet: false,
@@ -64,12 +65,12 @@ function createShow(opts) {
       return res.end(svg);
     }
     if (p === '/api/recordings') {
-      const files = fs.existsSync(RECORDINGS) ? fs.readdirSync(RECORDINGS).filter((f) => f.endsWith('.jsonl')).sort().reverse() : [];
-      return json(res, files.map((f) => ({ name: f, bytes: fs.statSync(path.join(RECORDINGS, f)).size })));
+      const files = fs.existsSync(opts.recordingsDir) ? fs.readdirSync(opts.recordingsDir).filter((f) => f.endsWith('.jsonl')).sort().reverse() : [];
+      return json(res, files.map((f) => ({ name: f, bytes: fs.statSync(path.join(opts.recordingsDir, f)).size })));
     }
     if (p.startsWith('/recordings/')) {
       const name = path.basename(p);
-      const file = path.join(RECORDINGS, name);
+      const file = path.join(opts.recordingsDir, name);
       if (!name.endsWith('.jsonl') || !fs.existsSync(file)) return notFound(res);
       res.writeHead(200, { 'content-type': MIME['.jsonl'] });
       return fs.createReadStream(file).pipe(res);
@@ -185,11 +186,13 @@ function createShow(opts) {
       for (const [addr, v] of msgs) oscSock.send(osc.encode(addr, [v]), oscPort, oscHost);
     }
 
+    // A room empty for 30 minutes ends the night: the next crowd starts a new recording.
+    if (recStream && state.count === 0 && now - lastRecord > 30 * 60000) { recStream.end(); recStream = null; }
     if (opts.record && now - lastRecord >= 1000 && state.count > 0) {
       lastRecord = now;
       if (!recStream) {
-        fs.mkdirSync(RECORDINGS, { recursive: true });
-        show.recording = path.join(RECORDINGS, new Date(now).toISOString().replace(/[:.]/g, '-') + '.jsonl');
+        fs.mkdirSync(opts.recordingsDir, { recursive: true });
+        show.recording = path.join(opts.recordingsDir, new Date(now).toISOString().replace(/[:.]/g, '-') + '.jsonl');
         recStream = fs.createWriteStream(show.recording, { flags: 'a' });
         recStream.write(JSON.stringify({ kind: 'meta', version: VERSION, venue: show.venue, startedAt: now }) + '\n');
       }

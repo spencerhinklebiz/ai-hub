@@ -4,6 +4,9 @@ const dgram = require('dgram');
 const WebSocket = require('ws');
 const { createShow } = require('../server.js');
 const osc = require('../lib/osc.js');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 
 function open(url) {
   return new Promise((resolve, reject) => {
@@ -92,5 +95,28 @@ test('static pages and the info API are served, and path traversal is refused', 
     assert.strictEqual(r.status, 404);
   } finally {
     await show.close();
+  }
+});
+
+test('a night is recorded once phones join, and replay can list and fetch it', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-rec-'));
+  const show = createShow({ port: 0, host: '127.0.0.1', quiet: true, record: true, recordingsDir: dir });
+  await show.listen();
+  const port = show.server.address().port;
+  try {
+    const phone = await open(`ws://127.0.0.1:${port}/ws?role=phone&id=rec1`);
+    phone.send(JSON.stringify({ type: 'motion', x: 0.4, y: 0, shake: 0.8 }));
+    await new Promise((r) => setTimeout(r, 1300));
+    const list = await (await fetch(`http://127.0.0.1:${port}/api/recordings`)).json();
+    assert.strictEqual(list.length, 1);
+    const text = await (await fetch(`http://127.0.0.1:${port}/recordings/${list[0].name}`)).text();
+    const lines = text.trim().split('\n').map((l) => JSON.parse(l));
+    assert.strictEqual(lines[0].kind, 'meta');
+    assert.ok(lines.slice(1).every((f) => f.n === 1 && typeof f.e === 'number'));
+    assert.ok(!text.includes('rec1'), 'recordings hold crowd totals only, never phone ids');
+    phone.close();
+  } finally {
+    await show.close();
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
