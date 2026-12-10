@@ -1,3 +1,5 @@
 node_modules/
 recordings/
 certs/
+signups/
+blocklist.txt

@@ -4,8 +4,13 @@
 //   The big screen opens /screen
 //   The operator opens /control?key=...
 //   Earth feeds (live-world data art) live under /earth/
+//   Phone lights: the light desk opens /lights?key=..., text-in moderation /texts?key=...,
+//   the stage camera /mapper?key=..., the PA timecode /beacon?key=..., section QR codes /sections?key=...
 // Config via env: PORT (8080), HOST, PUBLIC_URL, CONTROL_KEY, OSC (host:port, e.g. 127.0.0.1:7000),
-// VENUE_LAT, VENUE_LON, VENUE_NAME, HTTPS=1 (uses certs/key.pem + certs/cert.pem).
+// VENUE_LAT, VENUE_LON, VENUE_NAME, HTTPS=1 (uses certs/key.pem + certs/cert.pem),
+// ARTNET=0 to stop listening for Art-Net, SACN=1 to also listen for sACN, PIXELS=16x9 (crowd pixel grid),
+// ARTNET_UNIVERSE=0, SACN_UNIVERSE=1, TEXT_MODE=review|auto, TWILIO_AUTH_TOKEN (checks SMS webhooks),
+// SIGNUPS=1 (lets phones join a mailing list at the end; saved to signups/signups.csv).
 const http = require('http');
 const https = require('https');
 const fs = require('fs');
@@ -17,6 +22,9 @@ const { WebSocketServer } = require('ws');
 const QRCode = require('qrcode');
 const { Crowd } = require('./lib/crowd.js');
 const osc = require('./lib/osc.js');
+const { LightDesk } = require('./lib/lights.js');
+const { TextDesk, twilioSignature, safeEqual } = require('./lib/texts.js');
+const { LightInput } = require('./lib/artnet.js');
 
 const VERSION = require('./package.json').version;
 const PUBLIC = path.join(__dirname, 'public');
@@ -39,11 +47,70 @@ function createShow(opts) {
     now: () => Date.now(),
     tickMs: 50,
     quiet: false,
+    artnet: process.env.ARTNET !== '0',
+    sacn: process.env.SACN === '1',
+    pixels: process.env.PIXELS || '16x9',
+    artnetUniverse: +(process.env.ARTNET_UNIVERSE || 0),
+    sacnUniverse: +(process.env.SACN_UNIVERSE || 1),
+    artnetPort: 6454,
+    sacnPort: 5568,
+    textMode: process.env.TEXT_MODE || 'review',
+    twilioToken: process.env.TWILIO_AUTH_TOKEN || '',
+    signups: process.env.SIGNUPS === '1',
+    signupsFile: path.join(__dirname, 'signups', 'signups.csv'),
+    showsDir: path.join(__dirname, 'shows'),
+    blocklistFile: path.join(__dirname, 'blocklist.txt'),
   }, opts || {});
 
   const crowd = new Crowd(opts.crowd);
   const show = { mode: 'crowd', venue: opts.venue, startedAt: opts.now(), recording: null };
   const sockets = { phone: new Set(), screen: new Set(), control: new Set() };
+  const epoch = show.startedAt; // show time 0, used by the PA timecode
+
+  // ---------- OSC ----------
+  let oscSock = null, oscHost = null, oscPort = 0;
+  if (opts.osc) {
+    const [h, p] = opts.osc.split(':');
+    oscHost = h || '127.0.0.1'; oscPort = +p || 7000;
+    oscSock = dgram.createSocket('udp4');
+  }
+  const oscSend = (addr, args) => { if (oscSock) try { oscSock.send(osc.encode(addr, args), oscPort, oscHost); } catch (e) { /* ignore */ } };
+
+  // ---------- phone lights, text-in, light input ----------
+  const lights = new LightDesk({
+    now: opts.now, crowd, epoch, leadMs: opts.leadMs,
+    phones: () => sockets.phone, send: (ws, o) => send(ws, o), broadcast: (r, o) => broadcast(r, o), osc: oscSend,
+    showsDir: opts.showsDir, signupsFile: opts.signups ? opts.signupsFile : null,
+  });
+  const texts = new TextDesk({ mode: opts.textMode, now: opts.now, blocklistFile: opts.blocklistFile });
+  const [gc, gr] = String(opts.pixels).split('x').map((v) => Math.max(1, Math.min(64, +v || 0)));
+  const lightIn = new LightInput({ artnet: opts.artnet, sacn: opts.sacn, universe: opts.artnetUniverse, sacnUniverse: opts.sacnUniverse, cols: gc || 16, rows: gr || 9, artnetPort: opts.artnetPort, sacnPort: opts.sacnPort });
+  lightIn.on('error', (e) => { if (!opts.quiet) console.log(`  Light input: ${e.message} (another program may be using the port)`); });
+  lightIn.on('frame', (grid) => lights.onPixels(grid));
+  if (opts.artnet || opts.sacn) lightIn.start();
+
+  const sse = new Set();
+  texts.on('route', (msg, routes) => routeText(msg, routes));
+  let textsDirty = false;
+  texts.on('pending', () => { textsDirty = true; });
+  texts.on('changed', () => { textsDirty = true; });
+  function routeText(msg, routes) {
+    const pub = { id: msg.id, text: msg.text, words: msg.words, color: msg.color, mood: msg.mood, source: msg.source, at: msg.at };
+    lights.log.texts++;
+    broadcast(['screen'], { type: 'text', msg: pub, routes, words: texts.wordCounts(60) });
+    if (routes.includes('phones')) broadcast(['phone'], { type: 'text', text: msg.text, color: msg.color });
+    if (routes.includes('crowd')) lights.setCue({ fx: 'text', text: msg.text, color: msg.color, style: msg.text.length <= 4 ? 'letters' : 'scroll', label: 'Text: ' + msg.text.slice(0, 20) });
+    else if (routes.includes('color')) lights.setCue({ fx: 'pulse', color: msg.color, color2: '#000000', bpm: 100, fade: 800, label: 'Text colour: ' + msg.mood });
+    if (routes.includes('osc')) {
+      oscSend('/text/message', [msg.text]);
+      oscSend('/text/mood', [msg.mood]);
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(msg.color.slice(i, i + 2), 16) / 255);
+      oscSend('/text/color', [r, g, b]);
+      msg.words.slice(0, 20).forEach((w, i) => setTimeout(() => oscSend('/text/word', [w]), i * 250));
+    }
+    const line = `data: ${JSON.stringify(Object.assign({ routes }, pub))}\n\n`;
+    for (const res of sse) res.write(line);
+  }
 
   // ---------- HTTP ----------
   function lanUrl() {
@@ -58,6 +125,25 @@ function createShow(opts) {
   async function handle(req, res) {
     const url = new URL(req.url, 'http://x');
     let p = decodeURIComponent(url.pathname);
+    const keyOk = url.searchParams.get('key') === opts.controlKey;
+    if (p === '/sms' && req.method === 'POST') return smsWebhook(req, res, url);
+    if (p === '/api/text' && req.method === 'POST') {
+      if (!keyOk) return forbidden(res);
+      const body = await readBody(req, 4096);
+      let text = '';
+      try { text = JSON.parse(body).text; } catch (e) { text = body; }
+      return json(res, texts.submit({ text: String(text || ''), source: 'api', sender: 'api:' + req.socket.remoteAddress }));
+    }
+    if (p === '/api/texts') { if (!keyOk) return forbidden(res); return json(res, texts.snapshot()); }
+    if (p === '/api/texts/stream') {
+      if (!keyOk) return forbidden(res);
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive', 'access-control-allow-origin': '*' });
+      res.write(': connected\n\n');
+      sse.add(res);
+      req.on('close', () => sse.delete(res));
+      return;
+    }
+    if (p === '/api/lights') { if (!keyOk) return forbidden(res); return json(res, Object.assign(lights.snapshot(), { input: lightIn.status() })); }
     if (p === '/api/info') return json(res, { version: VERSION, mode: show.mode, modes: MODES, venue: show.venue, joinUrl: lanUrl(), count: crowd.clients.size, recording: show.recording && path.basename(show.recording) });
     if (p === '/qr.svg') {
       const svg = await QRCode.toString(url.searchParams.get('u') || lanUrl(), { type: 'svg', margin: 1, color: { dark: '#ffffffff', light: '#00000000' } });
@@ -80,6 +166,7 @@ function createShow(opts) {
     if (p === '/control') p = '/control.html';
     if (p === '/replay') p = '/replay.html';
     if (p === '/earth' || p === '/earth/') p = '/earth/index.html';
+    if (['/lights', '/texts', '/mapper', '/beacon', '/sections'].includes(p)) p = p + '.html';
     const file = path.normalize(path.join(PUBLIC, p));
     if (!file.startsWith(PUBLIC + path.sep)) return notFound(res);
     fs.stat(file, (err, st) => {
@@ -90,6 +177,28 @@ function createShow(opts) {
   }
   const json = (res, obj) => { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(obj)); };
   const notFound = (res) => { res.writeHead(404, { 'content-type': 'text/plain' }); res.end('Not found'); };
+  const forbidden = (res) => { res.writeHead(403, { 'content-type': 'text/plain' }); res.end('This needs the control key (?key=...)'); };
+  function readBody(req, limit) {
+    return new Promise((resolve) => {
+      let size = 0; const parts = [];
+      req.on('data', (d) => { size += d.length; if (size <= limit) parts.push(d); });
+      req.on('end', () => resolve(Buffer.concat(parts).toString('utf8')));
+      req.on('error', () => resolve(''));
+    });
+  }
+  // Twilio (or any SMS service that posts form fields Body and From) sends texts here.
+  async function smsWebhook(req, res, url) {
+    const body = await readBody(req, 8192);
+    const params = Object.fromEntries(new URLSearchParams(body));
+    if (opts.twilioToken) {
+      const full = (opts.publicUrl ? opts.publicUrl.replace(/\/$/, '') : lanUrl()) + url.pathname + url.search;
+      if (!safeEqual(req.headers['x-twilio-signature'] || '', twilioSignature(opts.twilioToken, full, params))) { res.writeHead(403); return res.end(); }
+    }
+    const r = texts.submit({ text: params.Body || '', source: 'sms', sender: 'sms:' + (params.From || '') });
+    const reply = r.ok ? 'Got it! Watch the screen.' : `Not shown: ${r.reason}.`;
+    res.writeHead(200, { 'content-type': 'text/xml' });
+    res.end(`<?xml version="1.0" encoding="UTF-8"?><Response><Message>${reply.replace(/[<>&]/g, '')}</Message></Response>`);
+  }
 
   let server;
   if (opts.https) {
@@ -100,7 +209,7 @@ function createShow(opts) {
   }
 
   // ---------- WebSocket ----------
-  const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 4096 });
+  const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 64 * 1024 });
   wss.on('connection', (ws, req) => {
     const url = new URL(req.url, 'http://x');
     const role = url.searchParams.get('role');
@@ -111,24 +220,62 @@ function createShow(opts) {
     ws.role = role; ws.id = id; ws.budget = 60; ws.isAlive = true;
     sockets[role].add(ws);
     if (role === 'phone') crowd.join(id, opts.now());
-    send(ws, { type: 'hello', id, mode: show.mode, venue: show.venue, version: VERSION, modes: MODES });
+    send(ws, { type: 'hello', id, mode: show.mode, venue: show.venue, version: VERSION, modes: MODES, epoch, now: opts.now(), signups: opts.signups });
+    if (role === 'phone') lights.attach(ws, url.searchParams);
+    if (role === 'screen') send(ws, { type: 'cue', cue: lights.cue, prev: lights.prevCue });
+    if (role === 'control') sendControlStatus(ws);
 
     ws.on('pong', () => { ws.isAlive = true; });
     ws.on('message', (data) => {
       if (--ws.budget < 0) return; // rate limit: ~60 messages per second
+      if (role === 'phone' && data.length > 2048) return;
       let msg;
       try { msg = JSON.parse(data); } catch { return; }
       if (!msg || typeof msg.type !== 'string') return;
-      if (role === 'phone') crowd.input(id, msg, opts.now());
-      else if (role === 'control') onControl(msg);
+      if (role === 'phone') {
+        if (lights.onPhone(ws, msg)) return;
+        if (msg.type === 'text') { const r = texts.submit({ text: msg.text, source: 'phone', sender: id }); send(ws, { type: 'textAck', ok: r.ok, status: r.status, reason: r.reason || null }); return; }
+        crowd.input(id, msg, opts.now());
+      } else if (role === 'control') onControl(msg, ws);
     });
     ws.on('close', () => {
       sockets[role].delete(ws);
-      if (role === 'phone') crowd.leave(id);
+      if (role === 'phone') { crowd.leave(id); lights.dropPhone(ws); }
     });
   });
 
-  function onControl(msg) {
+  function sendControlStatus(ws) {
+    const o = { type: 'status', lights: lights.snapshot(), input: lightIn.status(), texts: texts.snapshot(), signups: opts.signups, epoch, now: opts.now() };
+    if (ws) send(ws, o); else broadcast(['control'], o);
+  }
+
+  function onControl(msg, ws) {
+    switch (msg.type) {
+      case 'clock': if (Number.isFinite(msg.c)) send(ws, { type: 'clock', c: msg.c, s: opts.now() }); return;
+      case 'cue': lights.setCue(msg.cue); break;
+      case 'map': lights.startMapping(msg.frameMs); break;
+      case 'mapResult': lights.applyMapping(msg.points); break;
+      case 'golden': lights.pickGolden(msg.note); break;
+      case 'vote': lights.startVote(msg.vote || {}); break;
+      case 'voteEnd': lights.endVote(); break;
+      case 'duets': lights.startDuets(msg.pairs); break;
+      case 'duetsEnd': lights.endDuets(); break;
+      case 'keepsake': lights.sendKeepsakes(msg.title, show.venue, opts.signups); break;
+      case 'show': lights.playShow(msg.name); break;
+      case 'showStop': lights.stopShow(); break;
+      case 'textApprove': texts.approve(msg.id, msg.routes); break;
+      case 'textReject': texts.reject(msg.id); break;
+      case 'textResend': texts.resend(msg.id, msg.routes); break;
+      case 'textMode': texts.setMode(msg.mode); break;
+      case 'textRoutes': texts.setRoutes(msg.routes); break;
+      case 'textSay': { // the operator types a message in themselves; it skips the queue
+        const c = texts.check(String(msg.text || ''));
+        if (c.ok) { texts.mode === 'auto' ? texts.submit({ text: c.text, source: 'operator', sender: 'op' + Date.now() }) : (texts.submit({ text: c.text, source: 'operator', sender: 'op' + Date.now() }), texts.pending.length && texts.approve(texts.pending[texts.pending.length - 1].id, msg.routes)); }
+        break;
+      }
+      default: break;
+    }
+    if (msg.type !== 'clock') textsDirty = true; // refresh desks after any operator action
     if (msg.type === 'mode' && MODES.includes(msg.mode)) setMode(msg.mode);
     if (msg.type === 'venue' && isFinite(msg.lat) && isFinite(msg.lon)) {
       show.venue = { lat: clamp(+msg.lat, -90, 90), lon: clamp(+msg.lon, -180, 180), name: String(msg.name || '').slice(0, 60) || show.venue.name };
@@ -152,12 +299,6 @@ function createShow(opts) {
   }
 
   // ---------- Tick: aggregate, broadcast, record, OSC ----------
-  let oscSock = null, oscHost = null, oscPort = 0;
-  if (opts.osc) {
-    const [h, p] = opts.osc.split(':');
-    oscHost = h || '127.0.0.1'; oscPort = +p || 7000;
-    oscSock = dgram.createSocket('udp4');
-  }
   let lastSign = null, lastRecord = 0, tickCount = 0, recStream = null;
 
   function tick() {
@@ -165,7 +306,15 @@ function createShow(opts) {
     const state = crowd.tick(now);
     state.mode = show.mode;
     tickCount++;
+    lights.tickLog(state);
+    if (lights.cue.fx === 'pixel' && tickCount % 2 === 0) state.grid = { cols: lightIn.grid.cols, rows: lightIn.grid.rows, px: Buffer.from(lightIn.grid.data).toString('base64') };
     broadcast(['screen'], { type: 'state', state });
+    if (lights.vote) {
+      if (now >= lights.vote.endsAt) lights.endVote();
+      else if (tickCount % 4 === 0) broadcast(['screen', 'control'], { type: 'voteTally', counts: lights.tally() });
+    }
+    if (textsDirty && tickCount % 4 === 0) { textsDirty = false; sendControlStatus(); }
+    else if (tickCount % 40 === 0) sendControlStatus();
     if (tickCount % 5 === 0) broadcast(['control'], { type: 'state', state: { count: state.count, energy: state.energy, bpm: state.bpm, chord: state.chord, constellations: state.constellations.length, mode: show.mode, currentSign: state.currentSign } });
     for (const ws of sockets.phone) ws.budget = Math.min(60, ws.budget + 3);
 
@@ -178,12 +327,12 @@ function createShow(opts) {
     }
     // Let each phone in a fresh constellation know, so it can glow.
     for (const k of state.constellations) {
-      if (k.age < opts.tickMs * 1.5) for (const ws of sockets.phone) if (k.ids.includes(ws.id)) send(ws, { type: 'constellation', name: k.name });
+      if (k.age < opts.tickMs * 1.5) for (const ws of sockets.phone) if (k.ids.includes(ws.id)) { send(ws, { type: 'constellation', name: k.name }); ws.node.stats.constellations.push(k.name); }
     }
 
     if (oscSock && tickCount % 2 === 0) {
       const msgs = [['/crowd/energy', state.energy], ['/crowd/count', state.count], ['/crowd/tilt/x', (state.tilt.x + 1) / 2], ['/crowd/tilt/y', (state.tilt.y + 1) / 2], ['/crowd/bpm', state.bpm / 200], ['/crowd/voices', Math.min(1, state.voices.length / 20)]];
-      for (const [addr, v] of msgs) oscSock.send(osc.encode(addr, [v]), oscPort, oscHost);
+      for (const [addr, v] of msgs) oscSend(addr, [v]);
     }
 
     // A room empty for 30 minutes ends the night: the next crowd starts a new recording.
@@ -206,7 +355,7 @@ function createShow(opts) {
   }, 15000);
 
   return {
-    crowd, show, server, setMode, opts,
+    crowd, show, server, setMode, opts, lights, texts, lightIn,
     listen() {
       return new Promise((resolve) => server.listen(opts.port, opts.host, () => {
         if (!opts.quiet) {
@@ -217,6 +366,13 @@ function createShow(opts) {
           console.log(`  Control:       ${base}/control?key=${opts.controlKey}`);
           console.log(`  Earth feeds:   ${base}/earth/`);
           console.log(`  Replay:        ${base}/replay`);
+          console.log(`  Light desk:    ${base}/lights?key=${opts.controlKey}`);
+          console.log(`  Texts desk:    ${base}/texts?key=${opts.controlKey}`);
+          console.log(`  Section QRs:   ${base}/sections?key=${opts.controlKey}`);
+          console.log(`  Stage camera:  ${base}/mapper?key=${opts.controlKey}`);
+          console.log(`  PA timecode:   ${base}/beacon?key=${opts.controlKey}`);
+          console.log(`  SMS webhook:   ${base}/sms${opts.twilioToken ? ' (Twilio signatures checked)' : ' (set TWILIO_AUTH_TOKEN to check signatures)'}`);
+          if (opts.artnet || opts.sacn) console.log(`  Light input:   ${opts.artnet ? `Art-Net universe ${opts.artnetUniverse}` : ''}${opts.artnet && opts.sacn ? ', ' : ''}${opts.sacn ? `sACN universe ${opts.sacnUniverse}` : ''} → ${lightIn.grid.cols}×${lightIn.grid.rows} crowd pixels (${lightIn.grid.universes} universe${lightIn.grid.universes > 1 ? 's' : ''})`);
           if (oscSock) console.log(`  OSC out:       ${oscHost}:${oscPort}`);
           if (!opts.https && !opts.publicUrl) console.log('  Note: phones need HTTPS for the mic, camera and tilt. Tapping works over plain HTTP. See README.');
         }
@@ -225,6 +381,9 @@ function createShow(opts) {
     },
     close() {
       clearInterval(tickTimer); clearInterval(pingTimer);
+      lights.stopShow();
+      lightIn.close();
+      for (const res of sse) res.end();
       if (recStream) recStream.end();
       if (oscSock) oscSock.close();
       for (const ws of wss.clients) ws.terminate();

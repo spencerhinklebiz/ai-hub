@@ -1,0 +1,14 @@
+{
+  "name": "Demo set",
+  "cues": [
+    { "at": 0, "fx": "solid", "color": "#1a0f3d", "fade": 2000, "label": "Warm up" },
+    { "at": 8, "fx": "wave", "color": "#8be9ff", "color2": "#05060d", "dir": "fb", "period": 2.5, "label": "Wave to the back" },
+    { "at": 24, "fx": "ring", "color": "#b05bff", "color2": "#05060d", "speed": 0.6, "label": "Rings from the stage" },
+    { "at": 40, "fx": "chase", "colors": ["#ff5fa2", "#8be9ff", "#ffd23f"], "bpm": 124, "bands": 6, "label": "Chase" },
+    { "at": 56, "fx": "rainbow", "speed": 0.2, "label": "Rainbow" },
+    { "at": 72, "fx": "pulse", "color": "#ff6a2b", "bpm": 124, "label": "Pulse on the beat" },
+    { "at": 88, "fx": "strobe", "color": "#ffffff", "hz": 3, "torch": true, "label": "Drop" },
+    { "at": 96, "fx": "sparkle", "color": "#ffffff", "rate": 5, "density": 0.15, "label": "Sparkle" },
+    { "at": 112, "fx": "lighter", "color": "#ff9a3c", "fade": 3000, "label": "Lighters up" }
+  ]
+}
