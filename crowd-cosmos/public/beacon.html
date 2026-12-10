@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crowd × Cosmos · PA timecode</title>
+<link rel="stylesheet" href="desk.css">
+<style>
+  #clock { font-size: 54px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: 0.04em; }
+  #meter { height: 12px; background: #0a0d26; border-radius: 6px; overflow: hidden; margin-top: 8px; }
+  #meter div { height: 100%; width: 0; background: linear-gradient(90deg, #5b6cff, #b05bff); transition: width 0.08s; }
+</style>
+</head>
+<body>
+<header><h1>PA timecode</h1><nav><a id="lLights">Light desk</a></nav></header>
+<div id="err" class="err"></div>
+<div class="grid">
+  <section class="panel">
+    <h2>Show time</h2>
+    <div id="clock">0:00:00</div>
+    <p class="note" id="sync">Syncing with the server…</p>
+    <div class="row"><button class="go" id="go">Start the timecode</button><button id="stop" disabled>Stop</button></div>
+    <div id="meter"><div></div></div>
+    <div class="row"><label>Level</label><input type="range" id="vol" min="0.02" max="0.6" step="0.01" value="0.2"> <span id="volTxt"></span></div>
+    <div class="row"><label>Speaker delay</label><input type="number" id="delay" value="0" style="width:80px"> ms <span class="note">how long the PA takes to play what this computer sends (most digital desks: 2–10 ms)</span></div>
+  </section>
+  <section class="panel">
+    <h2>What this does</h2>
+    <p class="note">Once a second this page plays a short, very high, quiet packet (17.5–19 kHz) that carries the show's time. Send this computer's audio into a spare channel on the desk, mixed in quietly under the music. Phones that switch on "Stay in sync with the music" hear it and keep their lights in time even if the venue wifi drops. Because each phone times itself by when the sound reaches it, the back of the room is delayed to match the sound automatically.</p>
+    <p class="note"><b>Check before the show:</b> some people (mostly young ears) can hear 17–19 kHz. Keep the level as low as still works, and walk the room listening. Some PAs and phone mics cut very high sounds; test with a phone at the back.</p>
+    <p class="note">For it to keep working when the network drops, play a <b>show file</b> from the light desk: phones keep its cue list and follow the timecode.</p>
+  </section>
+</div>
+<script src="shared/clocksync.js"></script>
+<script src="shared/beacon.js"></script>
+<script src="desk.js"></script>
+<script>
+/* global Desk, Beacon */
+const $ = (id) => document.getElementById(id);
+$('lLights').href = Desk.link('lights');
+let epoch = null, ctx = null, gain = null, timer = null, scheduled = new Set();
+const fmt = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
+Desk.on((m) => { if (m.type === 'status' || m.type === 'hello') { if (m.epoch) epoch = m.epoch; } });
+setInterval(() => {
+  if (epoch == null) return;
+  $('clock').textContent = fmt(Desk.clock.now() - epoch);
+  $('sync').textContent = Desk.clock.locked ? `In step with the server (to within ${Math.max(1, Math.round(Desk.clock.error))} ms).` : 'Syncing with the server…';
+}, 100);
+$('vol').oninput = () => { $('volTxt').textContent = Math.round(20 * Math.log10(+$('vol').value)) + ' dBFS'; if (gain) gain.gain.value = +$('vol').value / 0.2; };
+$('vol').oninput();
+$('go').onclick = () => {
+  if (epoch == null) { $('err').textContent = 'Not connected to the server yet.'; return; }
+  ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
+  gain = ctx.createGain(); gain.gain.value = +$('vol').value / 0.2; gain.connect(ctx.destination);
+  const sr = ctx.sampleRate;
+  timer = setInterval(() => {
+    // Schedule the next two seconds of packets on the audio clock.
+    const nowShow = Desk.clock.now() - epoch;
+    for (let s = Math.ceil(nowShow / 1000); s * 1000 < nowShow + 2000; s++) {
+      if (scheduled.has(s)) continue;
+      scheduled.add(s);
+      const outLatency = (ctx.outputLatency || ctx.baseLatency || 0) * 1000 + (+$('delay').value || 0);
+      const when = ctx.currentTime + (s * 1000 - nowShow - outLatency) / 1000;
+      if (when < ctx.currentTime) continue;
+      const data = Beacon.encodePacket(s, sr, { amp: 0.2 });
+      const b = ctx.createBuffer(1, data.length, sr); b.copyToChannel(data, 0);
+      const src = ctx.createBufferSource(); src.buffer = b; src.connect(gain); src.start(when);
+      setTimeout(() => { $('meter').firstChild.style.width = '100%'; setTimeout(() => { $('meter').firstChild.style.width = '0'; }, 300); }, Math.max(0, (when - ctx.currentTime) * 1000));
+    }
+    if (scheduled.size > 50) scheduled = new Set([...scheduled].slice(-10));
+  }, 250);
+  $('go').disabled = true; $('stop').disabled = false;
+};
+$('stop').onclick = () => { clearInterval(timer); if (ctx) ctx.close(); ctx = null; scheduled.clear(); $('go').disabled = false; $('stop').disabled = true; };
+</script>
+</body>
+</html>

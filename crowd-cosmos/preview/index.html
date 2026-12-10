@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Crowd × Cosmos preview</title>
-<meta name="claude:search" content="A preview of an experimental live-show platform where an audience's phones and the real night sky drive the big screen, plus six art pieces made from live planet data. Pick a mode to watch it run with a simulated crowd: flow fields, a planet chart wheel, a heartbeat room, constellations, a moon clock, a crowd choir, star signs and a night replay poster. Generative visuals, VJ tools, data art.">
+<meta name="claude:search" content="A preview of an experimental live-show platform where an audience's phones and the real night sky drive the big screen, plus six art pieces made from live planet data. Pick a mode to watch it run with a simulated crowd: flow fields, a planet chart wheel, a heartbeat room, constellations, a moon clock, a crowd choir, star signs and a night replay poster. Also: audience phones as a synced light show (waves, rings, text written across the crowd, votes, a golden ticket, duets between strangers, keepsake posters) and texts from the crowd as a word cloud. Generative visuals, VJ tools, data art.">
 <style>
 /* VOICE: a show-control desk at night: quiet, confident, the picture is the point.
    IDEA: a monitor wall at front-of-house: one big program feed, a row of preset buttons under it.
@@ -21,6 +21,8 @@ h1{font:700 clamp(30px,4.4vw,48px)/1.05 'Space Grotesk',system-ui,sans-serif;mar
 header p{margin:0;color:var(--dim);max-width:52ch}
 .monitor{position:relative;aspect-ratio:16/9;background:#000;border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:0 20px 60px #0008}
 .monitor iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.monitor.phone{background:radial-gradient(circle at 50% 40%,#151735,#000 70%)}
+.monitor.phone iframe{left:50%;width:min(42%,260px);transform:translateX(-50%);border-left:1px solid var(--line);border-right:1px solid var(--line)}
 .now{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 20px;margin:14px 2px 22px}
 .now b{font:600 20px/1.3 'Space Grotesk',sans-serif}
 .now span{color:var(--dim);max-width:70ch}
@@ -49,11 +51,14 @@ h2{font:600 15px Inter,sans-serif;color:var(--dim);margin:20px 0 10px}
 
   <h2>The show: phones and sky</h2>
   <div class="presets" id="show"></div>
+  <h2>Phones as lights, and words from the crowd</h2>
+  <div class="presets" id="lights"></div>
   <h2>Earth feeds: live planet data as art (simulated here)</h2>
   <div class="presets" id="earth"></div>
 
   <div class="notes">
     <div><b>In the room,</b> phones join by scanning a QR code on the big screen. Tilt, taps, hums, fingertip heartbeats and birthdays feed the show, and an operator switches modes from a control page. Crowd values also go out over OSC to Resolume or Lightkey.</div>
+    <div><b>Phones as lights:</b> scan a section's QR code and your phone becomes one light in the room, kept in time with everyone else. The light desk can hand the crowd to Lightkey as a pixel fixture, map the room with a stage camera, run votes, pick a golden ticket, pair strangers and send everyone a poster at the end. Strobes are capped at three flashes a second, and anyone can choose calm lights.</div>
     <div><b>Sound:</b> the sky, chant and heartbeat modes make music. Click "Sound on" inside the picture. In this preview the crowd is simulated, and the Earth pieces run on simulations because this page can't reach outside data. Run the server to use real phones and live feeds.</div>
   </div>
 </div>
@@ -71,6 +76,11 @@ h2{font:600 15px Inter,sans-serif;color:var(--dim);margin:20px 0 10px}
     ['replay', 'Shape of the night', 'replay poster', 'replay.html?demo=1&view=poster&ui=0', 'A recorded night as a poster: energy and crowd size around the clock, coloured by mode. This one is made up.'],
     ['lapse', 'Night time-lapse', 'replay video', 'replay.html?demo=1&view=lapse&ui=0', 'The same night replayed fast, for the venue and the DJ.'],
   ];
+  const LIGHTS = [
+    ['lights', 'The crowd from above', 'phones as pixels', 'screen.html?demo=400&mode=lights&cueMs=7000', 'Every dot is a phone, lit by the show on a shared clock: waves, rings from the stage, text written across the crowd, a vote, a golden ticket and duets between strangers.'],
+    ['phone', 'One phone', 'what the audience sees', 'phone.html?demo=lights&x=0.3&y=0.4&cueMs=5000', 'A single phone in the show: its whole screen is one light. In the room, a Lightkey desk or the built-in effects drive it.'],
+    ['words', 'Words from the crowd', 'texts as a cloud', 'screen.html?demo=40&mode=words', 'Words sent from phones or by SMS become a breathing cloud; words sent more often grow. The crew approves each one first.'],
+  ];
   const EARTH = [
     ['weather', 'Planet weather', 'global winds', 'earth/weather.html?sim=1', 'Wind across the planet as drifting light, coloured by temperature. Live data: Open-Meteo.'],
     ['quakes', 'Quake drums', 'earthquakes', 'earth/quakes.html?sim=1', "The day's earthquakes as a drum loop: kicks for big ones, ticks for small. Live data: USGS."],
@@ -79,14 +89,16 @@ h2{font:600 15px Inter,sans-serif;color:var(--dim);margin:20px 0 10px}
     ['flock', 'Flight flock', 'planes as birds', 'earth/flock.html?sim=1', 'Planes near the venue each lead a flock of birds, warm and low to cool and high. Live data: ADS-B.'],
     ['wiki', 'Pulse of the wiki', 'every edit', 'earth/wiki.html?sim=1', 'Every Wikipedia edit as a firefly from its language hive. Live data: Wikimedia.'],
   ];
-  const ALL = SHOW.concat(EARTH);
+  const ALL = SHOW.concat(LIGHTS, EARTH);
   const view = document.getElementById('view');
   const btn = ([id, t, sub]) => `<button type="button" data-id="${id}" aria-pressed="false">${t}<small>${sub}</small></button>`;
   document.getElementById('show').innerHTML = SHOW.map(btn).join('');
+  document.getElementById('lights').innerHTML = LIGHTS.map(btn).join('');
   document.getElementById('earth').innerHTML = EARTH.map(btn).join('');
   function show(id) {
     const p = ALL.find((x) => x[0] === id) || ALL[0];
     view.src = p[3];
+    view.parentNode.classList.toggle('phone', p[0] === 'phone');
     document.getElementById('nowTitle').textContent = p[1];
     document.getElementById('nowText').textContent = p[4];
     document.querySelectorAll('.presets button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.id === p[0])));

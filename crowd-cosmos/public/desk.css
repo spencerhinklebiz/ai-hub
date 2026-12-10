@@ -1,0 +1,30 @@
+/* Shared look for the operator pages (light desk, texts, mapper, beacon, sections). */
+:root { --bg: #07081a; --panel: #0e1130; --line: #262c5a; --fg: #eef0ff; --dim: #a7acd6; --accent: #8be9ff; --hot: #b05bff; --bad: #ff8a7a; --good: #5fe08a; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; padding: 18px; }
+h1 { font-size: 20px; margin: 0; }
+h2 { font-size: 15px; margin: 0 0 10px; color: var(--dim); font-weight: 600; letter-spacing: 0.02em; }
+header { display: flex; align-items: baseline; gap: 18px; flex-wrap: wrap; margin-bottom: 14px; }
+header nav a { color: var(--accent); margin-right: 12px; font-size: 14px; }
+.status { color: var(--dim); font-size: 14px; }
+.status b { color: var(--fg); }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 14px; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
+button { font: inherit; color: #fff; background: #151a3a; border: 1px solid #2a3170; border-radius: 10px; padding: 9px 12px; cursor: pointer; }
+button:hover { border-color: #4a55a8; }
+button.on, button.go { background: linear-gradient(135deg, #5b6cff, #b05bff); border-color: transparent; }
+button.warn { background: #3a1420; border-color: #6a2840; }
+button:disabled { opacity: 0.45; cursor: default; }
+input, select, textarea { font: inherit; background: #0a0d26; color: #fff; border: 1px solid #2a3170; border-radius: 8px; padding: 7px 8px; }
+input[type=color] { padding: 0; width: 42px; height: 34px; border-radius: 8px; }
+input[type=range] { width: 140px; vertical-align: middle; }
+label { color: var(--dim); font-size: 14px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0; }
+.fx { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; }
+.fx button { text-align: left; padding: 10px; }
+.fx button small { display: block; color: var(--dim); font-size: 12px; }
+.note { color: var(--dim); font-size: 13px; margin: 6px 0 0; }
+.err { color: var(--bad); }
+.ok { color: var(--good); }
+.bars .bar { height: 26px; border-radius: 6px; margin: 4px 0; display: flex; align-items: center; padding: 0 8px; font-weight: 600; min-width: 2px; transition: width 0.3s; text-shadow: 0 1px 2px #000a; white-space: nowrap; }
+code { background: #0a0d26; border: 1px solid var(--line); border-radius: 6px; padding: 1px 5px; font-size: 13px; }

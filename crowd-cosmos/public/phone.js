@@ -9,6 +9,8 @@
     moon: ['Under this moon', 'The real sky over the venue sets the mood. Shake your phone to stir it.', 'Shake or tap'],
     chant: ['Hum together', 'Hum any note. The room turns every voice into one chord.', 'Tap the button below and hum'],
     signs: ['Star signs', 'When your sign comes up on the screen, your phone lights up.', 'Watch the screen'],
+    lights: ['Phone lights', 'Your phone is one of the lights in the room. Turn your brightness up and hold it high.', 'Hold your phone up'],
+    words: ['Words from the crowd', 'Send a word and watch it join the cloud on the big screen.', 'Tap "Send a word" below'],
   };
 
   // ---------- welcome ----------
@@ -39,9 +41,23 @@
   let id = localStorage.getItem('cc.id');
   if (!id) { id = 'p' + Math.random().toString(36).slice(2, 12); localStorage.setItem('cc.id', id); }
 
+  // A hook for the phone-lights layer (phone-lights.js): it listens to the same socket.
+  const listeners = [];
+  const qs = new URLSearchParams(location.search);
+  const zone = /^\d{1,2}\.\d{1,2}\.\d{1,2}\.\d{1,2}$/.test(qs.get('z') || '') ? { z: qs.get('z'), zn: (qs.get('zn') || '').slice(0, 30) } : null;
+  window.CCPhone = { id, zone, on: (fn) => listeners.push(fn), send: (o) => send(o), connected: false, profile: null, audio: null, toast: (t) => toast(t), buzz: (p) => buzz(p) };
+  if (zone) {
+    map.parentNode.insertBefore(Object.assign(document.createElement('p'), { textContent: zone.zn ? `You're in: ${zone.zn}` : 'Your spot in the room comes from the code you scanned.' }), map);
+    map.previousElementSibling.previousElementSibling.classList.add('hidden');
+    map.classList.add('hidden');
+  }
+
   $('join').addEventListener('click', async () => {
-    const profile = { month: +$('month').value || null, day: +$('day').value || null, pos };
+    const profile = { month: +$('month').value || null, day: +$('day').value || null, pos, calm: $('calm').checked };
     localStorage.setItem('cc.profile', JSON.stringify(profile));
+    window.CCPhone.profile = profile;
+    // Tapping Join is the moment the browser lets this page make sound (for the speaker swarm).
+    try { window.CCPhone.audio = new (window.AudioContext || window.webkitAudioContext)(); window.CCPhone.audio.resume(); } catch (e) { /* no audio */ }
     await askMotion();
     $('welcome').classList.add('hidden');
     $('live').classList.remove('hidden');
@@ -58,20 +74,26 @@
   function connect(p) {
     profile = p || profile;
     const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
-    ws = new WebSocket(`${scheme}://${location.host}/ws?role=phone&id=${encodeURIComponent(id)}`);
+    const zq = zone ? `&z=${encodeURIComponent(zone.z)}&zn=${encodeURIComponent(zone.zn)}` : '';
+    ws = new WebSocket(`${scheme}://${location.host}/ws?role=phone&id=${encodeURIComponent(id)}${zq}`);
     ws.onopen = () => {
       retry = 0;
+      window.CCPhone.connected = true;
+      listeners.forEach((fn) => fn({ type: '_open' }));
       $('status').textContent = 'Connected';
       if (profile.month && profile.day) send({ type: 'birthday', month: profile.month, day: profile.day });
-      if (profile.pos) send({ type: 'pos', x: profile.pos.x, y: profile.pos.y });
+      if (profile.pos && !zone) send({ type: 'pos', x: profile.pos.x, y: profile.pos.y });
     };
     ws.onmessage = (e) => {
       const m = JSON.parse(e.data);
       if (m.type === 'hello' || m.type === 'mode') setMode(m.mode);
       if (m.type === 'sign') onSign(m);
       if (m.type === 'constellation') { toast(`You're part of ${m.name}`); buzz([30, 40, 30]); glow(1); }
+      listeners.forEach((fn) => fn(m));
     };
     ws.onclose = () => {
+      window.CCPhone.connected = false;
+      listeners.forEach((fn) => fn({ type: '_close' }));
       $('status').textContent = 'Reconnecting…';
       setTimeout(() => connect(), Math.min(8000, 500 * Math.pow(2, retry++)));
     };

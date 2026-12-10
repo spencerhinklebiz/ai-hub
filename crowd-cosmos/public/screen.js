@@ -18,6 +18,29 @@
     skyEpoch: q.get('time') ? Date.parse(q.get('time')) : Date.now(),
   };
   env.skyNow = () => new Date(env.skyEpoch + (Date.now() - env.clockStart) * env.skySpeed);
+  // Phone lights, votes, duets and texts arrive here, for the lights and words modes and the overlays.
+  const clock = new ClockSync.ClockSync();
+  env.serverNow = () => clock.now();
+  env.live = { cue: { fx: 'black', t0: 0 }, prev: null, golden: null, vote: null, tally: null, voteEnd: null, duets: [], cards: [], words: [], wordColors: new Map(), newTexts: [], mapping: null };
+  function onLive(m) {
+    const L = env.live;
+    switch (m.type) {
+      case 'cue': L.prev = m.prev || L.cue; L.cue = m.cue; break;
+      case 'golden': L.golden = { at: Date.now(), pos: m.pos, zone: m.zone }; break;
+      case 'vote': L.vote = m.vote; L.tally = new Array(m.vote.options.length).fill(0); L.voteEnd = null; break;
+      case 'voteTally': L.tally = m.counts; break;
+      case 'voteEnd': L.voteEnd = { at: Date.now(), counts: m.counts, winner: m.winner, options: m.options }; L.vote = null; break;
+      case 'duets': L.duets = m.pairs; break;
+      case 'mapPlan': L.mapping = { until: Date.now() + (m.t0 - clock.now()) + m.plan.frames * m.plan.frameMs + 500 }; break;
+      case 'text':
+        L.words = m.words || L.words;
+        for (const w of m.msg.words) { const k = w.toLowerCase().replace(/[^\p{L}\p{N}'♥]/gu, ''); if (k && !L.wordColors.has(k)) L.wordColors.set(k, m.msg.color); }
+        L.newTexts.push(m.msg);
+        if (m.routes.includes('screen')) L.cards.push({ text: m.msg.text, color: m.msg.color });
+        break;
+      default: break;
+    }
+  }
 
   let state = CC.emptyState();
   let current = null, currentName = null, fade = 1, pendingName = null;
@@ -64,12 +87,14 @@
       if (env.mode !== 'signs' && crowd.signCycle.active) crowd.stopSignCycle();
       state = crowd.tick(now);
       state.mode = env.mode;
+      if (env.decorateState) state = env.decorateState(state);
     }, 50);
     document.getElementById('joinUrl').textContent = 'Demo crowd';
     document.getElementById('qr').style.display = 'none';
+    CC.startDemoLive(env, () => state);
     // Demo cycles through modes unless one is fixed.
     if (!fixedMode && q.get('cycle') !== '0') {
-      const order = ['crowd', 'sky', 'heart', 'constellations', 'moon', 'chant', 'signs'];
+      const order = ['crowd', 'sky', 'heart', 'constellations', 'moon', 'chant', 'signs', 'lights', 'words'];
       let i = 0;
       setInterval(() => { i = (i + 1) % order.length; switchTo(order[i]); }, +(q.get('cycleMs') || 40000));
     }
@@ -77,9 +102,16 @@
     let retry = 0;
     const connect = () => {
       const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?role=screen`);
-      ws.onopen = () => { retry = 0; };
+      ws.onopen = () => {
+        retry = 0;
+        let n = 0;
+        const ping = () => { if (ws.readyState !== 1) return; ws.send(JSON.stringify({ type: 'clock', c: Date.now() })); setTimeout(ping, ++n < 8 ? 150 : 3000); };
+        ping();
+      };
       ws.onmessage = (e) => {
         const m = JSON.parse(e.data);
+        if (m.type === 'clock') clock.add(m.c, m.s, Date.now());
+        onLive(m);
         if (m.type === 'state') state = m.state;
         if ((m.type === 'hello' || m.type === 'mode') && !fixedMode) switchTo(m.mode);
         if (m.type === 'hello' || m.type === 'venue') if (m.venue) { env.venue = m.venue; if (current && current.venueChanged) current.venueChanged(env); }
@@ -126,6 +158,7 @@
     const dt = Math.max(0, Math.min(0.1, (t - last) / 1000));
     last = t;
     if (current) current.frame(ctx, W, H, state, dt, env);
+    CC.overlays.frame(ctx, W, H, state, dt, env);
     if (current && current.audioFrame && env.audio) current.audioFrame(state, dt, env);
     if (pendingName) {
       fade -= dt * 2.2;

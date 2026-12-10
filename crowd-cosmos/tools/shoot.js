@@ -23,10 +23,93 @@ const PAGES = [
   ['replay-poster', '/replay?demo=1&view=poster', 2500],
   ['replay-lapse', '/replay?demo=1&view=lapse', 4000],
   ['control', '/control?key=shots', 1500],
+  ['lights', '/screen?demo=400&mode=lights&cueMs=4000', 6500],
+  ['lights-vote', '/screen?demo=400&mode=lights&cueMs=3000', 14500],
+  ['words', '/screen?demo=40&mode=words', 6000],
+  ['desk-lights', '/lights?key=shots', 2500],
+  ['desk-texts', '/texts?key=shots', 2000],
+  ['desk-mapper', '/mapper?key=shots', 1500],
+  ['desk-beacon', '/beacon?key=shots', 1500],
+  ['desk-sections', '/sections?key=shots', 2500],
 ];
 
+// Two phones join from section QR codes and run through the light show, the moments and text-in.
+async function phoneLights(browser, base, show, errors) {
+  const phones = [];
+  for (const [i, z] of [[0, '0.0.2.2&zn=Front%20left'], [1, '1.1.2.2&zn=Back%20right']]) {
+    const ctx = await browser.newContext({ ...devices['iPhone 13'] });
+    const page = await ctx.newPage();
+    page.on('pageerror', (e) => errors.push(`phone-lights ${i}: ${e.message}`));
+    await page.goto(`${base}/?z=${z}`);
+    await page.click('#join');
+    phones.push({ ctx, page });
+  }
+  const [a, b] = phones.map((p) => p.page);
+  await a.waitForTimeout(900);
+  const L = show.lights;
+  const color = async (page) => page.evaluate(() => { const c = document.getElementById('lightCanvas').getContext('2d').getImageData(10, 10, 1, 1).data; return [c[0], c[1], c[2]]; });
+  L.setCue({ fx: 'solid', color: '#ff0000', label: 'Red' });
+  await a.waitForTimeout(700);
+  if (!(await a.isVisible('#lightLayer'))) errors.push('phone-lights: the light layer did not appear');
+  const red = await color(a);
+  if (!(red[0] > 200 && red[1] < 40)) errors.push(`phone-lights: expected red, got ${red}`);
+  await a.screenshot({ path: path.join(path.resolve(process.argv[2] || 'shots'), 'phone-light-red.png') });
+  // A wave front to back: at some moment the front phone is lit while the back one is dark.
+  L.setCue({ fx: 'wave', color: '#ffffff', color2: '#000000', dir: 'fb', period: 2, width: 0.15 });
+  let differ = false;
+  for (let k = 0; k < 20 && !differ; k++) { await a.waitForTimeout(100); const [ca, cb] = await Promise.all([color(a), color(b)]); if (Math.abs(ca[0] - cb[0]) > 150) differ = true; }
+  if (!differ) errors.push('phone-lights: front and back phones never differed during a wave');
+  L.setCue({ fx: 'lighter', color: '#ff9a3c', label: 'Lighters up' });
+  await a.waitForTimeout(600);
+  await a.screenshot({ path: path.join(path.resolve(process.argv[2] || 'shots'), 'phone-light-lighter.png') });
+  // Vote.
+  L.startVote({ question: 'Red or blue?', seconds: 30, options: [{ label: 'Red', color: '#ff5f6d' }, { label: 'Blue', color: '#4a9bff' }] });
+  await a.waitForTimeout(500);
+  await a.click('#voteOpts button:nth-child(2)');
+  await b.click('#voteOpts button:nth-child(2)');
+  await a.waitForTimeout(500);
+  await a.screenshot({ path: path.join(path.resolve(process.argv[2] || 'shots'), 'phone-vote.png') });
+  const tally = L.tally();
+  if (!tally || tally[1] !== 2) errors.push(`phone-lights: vote tally ${tally}`);
+  L.endVote();
+  // Golden ticket (only two phones: one of them wins).
+  const g = L.pickGolden('Come to the merch table');
+  await a.waitForTimeout(500);
+  const winner = (await a.isVisible('.golden')) ? a : b;
+  if (!(await winner.textContent('#overlay')).includes(g.code)) errors.push('phone-lights: golden ticket code not shown');
+  await winner.screenshot({ path: path.join(path.resolve(process.argv[2] || 'shots'), 'phone-golden.png') });
+  await winner.click('#gClose');
+  // Duet.
+  L.startDuets(1);
+  await a.waitForTimeout(500);
+  await a.screenshot({ path: path.join(path.resolve(process.argv[2] || 'shots'), 'phone-duet.png') });
+  await a.click('#dFound'); await b.click('#dFound');
+  await a.waitForTimeout(500);
+  if (!(await a.textContent('#overlay')).includes('You found each other')) errors.push('phone-lights: duet did not complete');
+  await a.click('#dClose');
+  // Send a word; approve it; it reaches the texts desk and back as a banner on phones.
+  await b.click('#sHide').catch(() => {});
+  await b.evaluate(() => { document.getElementById('sheet').classList.add('hidden'); document.getElementById('wordBox').classList.remove('hidden'); });
+  await b.fill('#wordText', 'we love the moon');
+  await b.click('#wordSend');
+  await b.waitForTimeout(400);
+  const pend = show.texts.pending.find((m) => m.text === 'we love the moon');
+  if (!pend) errors.push('phone-lights: the word did not reach the texts desk');
+  else show.texts.approve(pend.id, ['phones', 'screen']);
+  await a.waitForTimeout(500);
+  if (!(await a.isVisible('#banner'))) errors.push('phone-lights: the approved text did not pop up on the other phone');
+  await a.screenshot({ path: path.join(path.resolve(process.argv[2] || 'shots'), 'phone-text-banner.png') });
+  // Keepsake.
+  L.sendKeepsakes('Night one', { name: 'Los Angeles' }, false);
+  await a.waitForTimeout(800);
+  if (!(await a.isVisible('#overlay img'))) errors.push('phone-lights: keepsake poster not shown');
+  await a.screenshot({ path: path.join(path.resolve(process.argv[2] || 'shots'), 'phone-keepsake.png') });
+  for (const p of phones) await p.ctx.close();
+  console.log('shot phone-lights');
+}
+
 (async () => {
-  const show = createShow({ port: 0, host: '127.0.0.1', quiet: true, record: false, controlKey: 'shots' });
+  const show = createShow({ port: 0, host: '127.0.0.1', quiet: true, record: false, controlKey: 'shots', artnet: false });
   await show.listen();
   const base = `http://127.0.0.1:${show.server.address().port}`;
   const browser = await chromium.launch();
@@ -92,6 +175,7 @@ const PAGES = [
       await ctx.close();
       console.log('shot phone');
     }
+    if (!only || only.includes('phone-lights')) await phoneLights(browser, base, show, errors);
   } finally {
     await browser.close();
     await show.close();

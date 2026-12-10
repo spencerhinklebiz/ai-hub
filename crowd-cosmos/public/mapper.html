@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crowd × Cosmos · Stage camera</title>
+<link rel="stylesheet" href="desk.css">
+<style>
+  .stage { position: relative; background: #000; border-radius: 10px; overflow: hidden; aspect-ratio: 16 / 9; }
+  .stage video, .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  #phase { font-size: 18px; font-weight: 650; margin-top: 8px; }
+  #room { width: 100%; aspect-ratio: 16 / 9; background: #05060d; border-radius: 10px; display: block; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Stage camera: find every phone</h1>
+  <nav><a id="lLights">Light desk</a></nav>
+</header>
+<div id="err" class="err"></div>
+<div class="grid">
+  <section class="panel">
+    <h2>1. Point a camera at the crowd</h2>
+    <div class="row"><select id="cams"></select><button id="camGo">Start camera</button></div>
+    <div class="stage"><video id="video" playsinline muted></video><canvas id="overlay"></canvas></div>
+    <p class="note">Put the camera on stage looking out at the audience, wide enough to see the whole room, and keep it still. A dark room works best. The camera needs a secure (https) link or localhost.</p>
+  </section>
+  <section class="panel">
+    <h2>2. Map</h2>
+    <div class="row">
+      <label>Blink length</label><select id="frameMs"><option value="150">0.15 s (fast)</option><option value="200" selected>0.2 s</option><option value="300">0.3 s (shaky network)</option></select>
+      <label>Camera delay</label><input id="lag" type="number" value="80" style="width:70px"> ms
+    </div>
+    <div class="row"><label><input type="checkbox" id="mirror" checked> Camera faces the audience (flip left and right)</label></div>
+    <div class="row"><button class="go" id="mapGo" disabled>Map the room</button></div>
+    <div id="phase"></div>
+    <p class="note">Every phone blinks its own number in black and white for a few seconds; this page reads the blinks, works out where each phone is, and sends the positions back. Ask the crowd to hold their phones up, screens to the stage.</p>
+    <h2 style="margin-top:12px">Found</h2>
+    <canvas id="room" width="640" height="360"></canvas>
+    <div class="row"><button id="sendAgain" disabled>Send the positions again</button><span class="note" id="foundNote"></span></div>
+  </section>
+</div>
+<script src="shared/clocksync.js"></script>
+<script src="shared/mapper.js"></script>
+<script src="desk.js"></script>
+<script>
+/* global Desk, Mapper */
+const $ = (id) => document.getElementById(id);
+$('lLights').href = Desk.link('lights');
+const video = $('video'), ov = $('overlay'), og = ov.getContext('2d');
+const AW = 480, AH = 270; // analysis size
+const work = document.createElement('canvas'); work.width = AW; work.height = AH;
+const wg = work.getContext('2d', { willReadFrequently: true });
+let stream = null, lastPoints = null;
+
+async function listCams() {
+  try {
+    const devs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
+    $('cams').innerHTML = devs.map((d, i) => `<option value="${d.deviceId}">${d.label || 'Camera ' + (i + 1)}</option>`).join('');
+  } catch (e) { $('err').textContent = 'This browser has no camera access here. Use https or localhost.'; }
+}
+listCams();
+$('camGo').onclick = async () => {
+  try {
+    if (stream) stream.getTracks().forEach((t) => t.stop());
+    stream = await navigator.mediaDevices.getUserMedia({ video: { deviceId: $('cams').value || undefined, width: 1280, height: 720, frameRate: 30 } });
+    video.srcObject = stream;
+    await video.play();
+    // Ask the camera to stop adjusting itself mid-map, where it can.
+    const tr = stream.getVideoTracks()[0];
+    try { await tr.applyConstraints({ advanced: [{ exposureMode: 'manual' }, { whiteBalanceMode: 'manual' }, { focusMode: 'manual' }] }); } catch (e) { /* not supported */ }
+    $('mapGo').disabled = false;
+    listCams();
+  } catch (e) { $('err').textContent = `The camera didn't start: ${e.message}`; }
+};
+$('mapGo').onclick = () => { $('phase').textContent = 'Asking the phones to get ready…'; Desk.send({ type: 'map', frameMs: +$('frameMs').value }); };
+
+function luminance() {
+  wg.drawImage(video, 0, 0, AW, AH);
+  const d = wg.getImageData(0, 0, AW, AH).data, L = new Float32Array(AW * AH);
+  for (let i = 0; i < L.length; i++) L[i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2];
+  return L;
+}
+function capture(m) {
+  const p = m.plan, frames = new Array(p.frames);
+  let got = 0;
+  for (let f = 0; f < p.frames; f++) {
+    // Grab each frame in the middle of its blink, allowing for the camera's own delay.
+    const at = m.t0 + f * p.frameMs + p.frameMs * 0.55 + (+$('lag').value || 0);
+    const wait = at - Desk.clock.now();
+    setTimeout(() => {
+      frames[f] = luminance();
+      got++;
+      $('phase').textContent = `Reading the blinks… ${Math.round((got / p.frames) * 100)}%`;
+      if (got === p.frames) finish(frames, m);
+    }, Math.max(0, wait));
+  }
+}
+function finish(frames, m) {
+  const found = Mapper.decode(frames, AW, AH, m.plan, { maxIdx: m.maxIdx });
+  og.clearRect(0, 0, ov.width, ov.height);
+  ov.width = AW; ov.height = AH;
+  og.fillStyle = '#5fe08a';
+  for (const f of found) og.fillRect(f.x * AW - 2, f.y * AH - 2, 4, 4);
+  const room = Mapper.toRoom(found, { mirror: $('mirror').checked });
+  lastPoints = room;
+  drawRoom(room);
+  $('phase').textContent = `Found ${found.length} of ${m.count} phones.`;
+  $('foundNote').textContent = found.length < m.count * 0.5 ? 'Fewer than half: try a darker room, a longer blink, or a wider shot.' : '';
+  Desk.send({ type: 'mapResult', points: room });
+  $('sendAgain').disabled = false;
+}
+function drawRoom(points) {
+  const c = $('room'), g = c.getContext('2d');
+  g.fillStyle = '#05060d'; g.fillRect(0, 0, c.width, c.height);
+  g.fillStyle = '#222a55'; g.fillRect(c.width * 0.3, 0, c.width * 0.4, 6);
+  g.fillStyle = '#8be9ff';
+  for (const p of points) { g.beginPath(); g.arc(10 + p.x * (c.width - 20), 14 + p.y * (c.height - 24), 3, 0, Math.PI * 2); g.fill(); }
+}
+$('sendAgain').onclick = () => lastPoints && Desk.send({ type: 'mapResult', points: lastPoints });
+Desk.on((m) => {
+  if (m.type === 'mapPlan') {
+    if (!stream) { $('phase').textContent = 'Start the camera first, then map again.'; return; }
+    $('phase').textContent = `Get ready: ${m.count} phones are about to blink.`;
+    capture(m);
+  }
+  if (m.type === 'mapDone') $('foundNote').textContent = `Placed ${m.placed} phones in the room.`;
+});
+</script>
+</body>
+</html>

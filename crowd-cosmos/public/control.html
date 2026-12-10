@@ -42,7 +42,7 @@
   <select id="key"></select>
   <select id="scale"><option value="minorPent">minor pentatonic</option><option value="majorPent">major pentatonic</option><option value="dorian">dorian</option><option value="lydian">lydian</option><option value="minor">minor</option></select>
 </fieldset>
-<p><a href="/screen" target="_blank">Open the screen</a> · <a href="/replay" target="_blank">Replay a past night</a> · <a href="/earth/" target="_blank">Earth feeds</a></p>
+<p><a id="lLights" target="_blank">Light desk</a> · <a id="lTexts" target="_blank">Texts</a> · <a href="/screen" target="_blank">Open the screen</a> · <a href="/replay" target="_blank">Replay a past night</a> · <a href="/earth/" target="_blank">Earth feeds</a></p>
 <script>
 const MODES = {
   crowd: ['Move the room', 'tilt, shake, tap'],
@@ -52,10 +52,14 @@ const MODES = {
   moon: ['Under this moon', 'real sky mood'],
   chant: ['Hum together', 'crowd choir'],
   signs: ['Star signs', 'phones light up'],
+  lights: ['Phone lights', 'the crowd from above'],
+  words: ['Words', 'texts as a cloud'],
 };
 const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 NOTES.forEach((n, i) => document.getElementById('key').add(new Option(n, i, i === 2, i === 2)));
 const key = new URLSearchParams(location.search).get('key') || '';
+document.getElementById('lLights').href = '/lights?key=' + encodeURIComponent(key);
+document.getElementById('lTexts').href = '/texts?key=' + encodeURIComponent(key);
 const grid = document.getElementById('modes');
 let ws, mode = 'crowd';
 for (const [m, [t, sub]] of Object.entries(MODES)) {

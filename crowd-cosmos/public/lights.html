@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crowd × Cosmos · Light desk</title>
+<link rel="stylesheet" href="desk.css">
+<style>
+  #preview { width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 10px; display: block; }
+  .params { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; align-items: center; margin-top: 10px; }
+  .params .hide { display: none; }
+  #now { font-weight: 650; }
+  #codeOut { font-size: 26px; font-weight: 800; letter-spacing: 0.1em; color: #ffcc33; }
+  .opt { display: flex; gap: 6px; margin: 4px 0; }
+  .opt input[type=text] { flex: 1; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Light desk</h1>
+  <span class="status"><b id="sPhones">0</b> phones · now: <span id="now">Off</span> · input: <span id="sInput">waiting</span></span>
+  <nav><a id="lTexts">Texts</a><a id="lMapper">Stage camera</a><a id="lBeacon">PA timecode</a><a id="lSections">Section QR codes</a><a id="lControl">Show modes</a><a href="/screen" target="_blank">Screen</a></nav>
+</header>
+<div id="err" class="err"></div>
+<div class="grid">
+  <section class="panel">
+    <h2>Preview (a pretend crowd)</h2>
+    <canvas id="preview" width="640" height="360"></canvas>
+    <div class="row" style="margin-top:10px">
+      <button class="warn" id="blackout">Blackout</button>
+      <button id="live">Live from Lightkey (Art-Net / sACN)</button>
+    </div>
+    <p class="note" id="inputNote"></p>
+  </section>
+
+  <section class="panel">
+    <h2>Effects</h2>
+    <div class="fx" id="fxList"></div>
+    <div class="params" id="params">
+      <label>Colour</label><div class="row"><input type="color" id="pColor" value="#8be9ff"> <label>behind</label> <input type="color" id="pColor2" value="#05060d"></div>
+      <label data-for="wave">Direction</label><select id="pDir" data-for="wave"><option value="fb">stage → back</option><option value="bf">back → stage</option><option value="lr">left → right</option><option value="rl">right → left</option></select>
+      <label data-for="wave ring rainbow text">Speed</label><input data-for="wave ring rainbow text" type="range" id="pSpeed" min="0.2" max="3" step="0.1" value="1">
+      <label data-for="pulse chase swarm">Tempo (BPM)</label><input data-for="pulse chase swarm" type="number" id="pBpm" value="124" min="40" max="200">
+      <label data-for="strobe">Flashes a second</label><input data-for="strobe" type="range" id="pHz" min="0.5" max="3" step="0.5" value="3">
+      <label data-for="strobe pulse">Flashlight</label><label data-for="strobe pulse"><input type="checkbox" id="pTorch"> Android phones that allow it also fire their flashlight</label>
+      <label data-for="text">Text</label><div data-for="text" class="row"><input id="pText" maxlength="60" value="HELLO" style="flex:1"><select id="pStyle"><option value="scroll">scroll</option><option value="letters">letter by letter</option></select></div>
+      <label data-for="image">Picture</label><div data-for="image"><input type="file" id="pImage" accept="image/*"> <span class="note">Shrunk to 32×18 and stretched over the room.</span></div>
+      <label data-for="swarm">Part</label><select data-for="swarm" id="pPattern"><option value="arp">notes running across the room</option><option value="pad">chords</option><option value="bells">bells</option><option value="shaker">shakers</option></select>
+      <label data-for="swarm">Moving</label><label data-for="swarm"><input type="checkbox" id="pSweep"> only a band of the room plays, moving front to back</label>
+      <label>Brightness</label><input type="range" id="pDim" min="0" max="1" step="0.05" value="1">
+      <label>Fade in</label><select id="pFade"><option value="0">cut</option><option value="500">0.5 s</option><option value="1500" selected>1.5 s</option><option value="4000">4 s</option></select>
+    </div>
+    <div class="row" style="margin-top:10px"><button class="go" id="goBtn">Go</button><span class="note">Phones start the cue together, 0.15 s after you press Go.</span></div>
+  </section>
+
+  <section class="panel">
+    <h2>Golden ticket</h2>
+    <div class="row"><input id="gNote" style="flex:1" value="Show this screen at the merch table."><button class="go" id="gGo">Pick a winner</button></div>
+    <p class="note">One random phone turns gold with a code. Check the code here: <span id="codeOut">—</span> <span id="codeZone" class="note"></span></p>
+  </section>
+
+  <section class="panel">
+    <h2>Let the room choose</h2>
+    <div class="row"><input id="vQ" style="flex:1" value="What colour next?"></div>
+    <div class="row"><label>Open for</label><input id="vSecs" type="number" value="20" min="5" max="300" style="width:70px"><label>seconds</label></div>
+    <div id="vOpts"></div>
+    <div class="row"><label><input type="checkbox" id="vCrowd" checked> Phones glow in the colour they voted for</label></div>
+    <div class="row"><button class="go" id="vGo">Start the vote</button><button id="vEnd">End now</button></div>
+    <div class="bars" id="vBars"></div>
+    <p class="note">The winner's colour plays on the crowd. OSC: <code>/vote/winner</code>, <code>/vote/share/1…4</code>.</p>
+  </section>
+
+  <section class="panel">
+    <h2>Duets</h2>
+    <div class="row"><label>Pairs</label><input id="dN" type="number" value="5" min="1" max="50" style="width:70px"><button class="go" id="dGo">Pair strangers</button><button id="dEnd">End duets</button></div>
+    <p class="note">Two phones far apart get the same sign and blink. When both tap "We found each other", the screen draws a line between them. <b id="dStat"></b></p>
+  </section>
+
+  <section class="panel">
+    <h2>Show file</h2>
+    <div class="row"><select id="shows"></select><button class="go" id="shGo">Play</button><button id="shStop">Stop</button></div>
+    <p class="note">A timed list of cues from the shows folder. Phones keep a copy, so if the network drops they carry on, kept in time by the PA timecode. <span id="shNow"></span></p>
+  </section>
+
+  <section class="panel">
+    <h2>Where is everyone?</h2>
+    <div class="row"><button id="mGo">Map the room with the stage camera</button></div>
+    <p class="note">Open the <a id="lMapper2">stage camera page</a> on a laptop with a camera facing the crowd first. Phones blink their numbers for about 8 seconds. Without it, phones use the section QR code they scanned, or the spot they tapped.</p>
+  </section>
+
+  <section class="panel">
+    <h2>Keepsakes</h2>
+    <div class="row"><input id="kTitle" style="flex:1" value="Crowd × Cosmos"><button class="go" id="kGo">Send everyone their poster</button></div>
+    <p class="note" id="kNote">Each phone draws a poster of the night: the energy, where they stood, what their phone did.</p>
+  </section>
+</div>
+
+<script src="shared/lightfx.js"></script>
+<script src="shared/clocksync.js"></script>
+<script src="desk.js"></script>
+<script>
+/* global Desk, LightFX */
+const $ = (id) => document.getElementById(id);
+for (const [id, p] of [['lTexts', 'texts'], ['lMapper', 'mapper'], ['lMapper2', 'mapper'], ['lBeacon', 'beacon'], ['lSections', 'sections'], ['lControl', 'control']]) { $(id).href = Desk.link(p); $(id).target = '_blank'; }
+
+const FX_LIST = [
+  ['solid', 'Solid', 'one colour'], ['pulse', 'Pulse', 'on the beat'], ['wave', 'Wave', 'across the room'], ['ring', 'Rings', 'out from the stage'],
+  ['chase', 'Chase', 'band by band'], ['rainbow', 'Rainbow', 'slow drift'], ['sparkle', 'Sparkle', 'random twinkles'], ['strobe', 'Strobe', '3 a second at most'],
+  ['lighter', 'Lighters', 'slow songs'], ['text', 'Text', 'written on the crowd'], ['image', 'Picture', 'mapped on the crowd'], ['swarm', 'Speaker swarm', 'phones play music'],
+];
+let fx = 'wave', image = null, cue = { fx: 'black', t0: Date.now() }, prevCue = null;
+for (const [k, name, sub] of FX_LIST) {
+  const b = document.createElement('button');
+  b.dataset.fx = k;
+  b.innerHTML = `${name}<small>${sub}</small>`;
+  b.onclick = () => { fx = k; paintFx(); };
+  $('fxList').appendChild(b);
+}
+function paintFx() {
+  for (const b of $('fxList').children) b.classList.toggle('on', b.dataset.fx === fx);
+  for (const el of document.querySelectorAll('[data-for]')) el.classList.toggle('hide', !el.dataset.for.split(' ').includes(fx));
+}
+paintFx();
+
+function buildCue() {
+  const sp = +$('pSpeed').value;
+  const c = { fx, color: $('pColor').value, color2: $('pColor2').value, dim: +$('pDim').value, fade: +$('pFade').value, label: FX_LIST.find((f) => f[0] === fx)[1] };
+  if (fx === 'wave') Object.assign(c, { dir: $('pDir').value, period: 2.5 / sp });
+  if (fx === 'ring') Object.assign(c, { speed: 0.5 * sp });
+  if (fx === 'rainbow') Object.assign(c, { speed: 0.15 * sp });
+  if (fx === 'pulse' || fx === 'chase' || fx === 'swarm') c.bpm = +$('pBpm').value;
+  if (fx === 'chase') c.colors = [$('pColor').value, '#ff5fa2', '#ffd23f'];
+  if (fx === 'strobe') c.hz = +$('pHz').value;
+  if ((fx === 'strobe' || fx === 'pulse') && $('pTorch').checked) c.torch = true;
+  if (fx === 'text') Object.assign(c, { text: $('pText').value, style: $('pStyle').value, speed: 6 * sp, label: 'Text: ' + $('pText').value });
+  if (fx === 'swarm') Object.assign(c, { pattern: $('pPattern').value, sweep: $('pSweep').checked });
+  if (fx === 'image') { if (!image) { alert('Choose a picture first.'); return null; } Object.assign(c, image); }
+  return c;
+}
+$('goBtn').onclick = () => { const c = buildCue(); if (c) Desk.send({ type: 'cue', cue: c }); };
+$('blackout').onclick = () => Desk.send({ type: 'cue', cue: { fx: 'black', fade: 300, label: 'Off' } });
+$('live').onclick = () => Desk.send({ type: 'cue', cue: { fx: 'pixel', label: 'Live from Lightkey' } });
+$('pImage').onchange = (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const img = new Image();
+  img.onload = () => {
+    const w = 32, h = 18, c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const g = c.getContext('2d');
+    g.drawImage(img, 0, 0, w, h);
+    const d = g.getImageData(0, 0, w, h).data, rgb = new Uint8Array(w * h * 3);
+    for (let i = 0; i < w * h; i++) { rgb[i * 3] = d[i * 4]; rgb[i * 3 + 1] = d[i * 4 + 1]; rgb[i * 3 + 2] = d[i * 4 + 2]; }
+    let bin = ''; rgb.forEach((v) => { bin += String.fromCharCode(v); });
+    image = { w, h, px: btoa(bin) };
+    URL.revokeObjectURL(img.src);
+  };
+  img.src = URL.createObjectURL(f);
+};
+
+// ---------- preview: a pretend crowd running the live cue ----------
+const pv = $('preview'), pg = pv.getContext('2d');
+const dots = [];
+for (let i = 0; i < 900; i++) dots.push({ x: Math.random(), y: Math.random(), h: Math.random(), vote: null });
+let gridPx = null;
+function drawPreview() {
+  requestAnimationFrame(drawPreview);
+  const t = Desk.clock.now();
+  pg.fillStyle = '#000'; pg.fillRect(0, 0, pv.width, pv.height);
+  pg.fillStyle = '#222a55'; pg.fillRect(pv.width * 0.3, 0, pv.width * 0.4, 6);
+  for (const d of dots) {
+    if (cue.fx === 'pixel' && gridPx) d.px = gridPx(d.x, d.y);
+    const c = LightFX.blendedColor(prevCue, cue, d, t);
+    pg.fillStyle = `rgb(${c[0] | 0},${c[1] | 0},${c[2] | 0})`;
+    pg.fillRect(10 + d.x * (pv.width - 20), 14 + d.y * (pv.height - 24), 5, 5);
+  }
+}
+requestAnimationFrame(drawPreview);
+
+// ---------- golden, vote, duets, mapping, keepsakes, shows ----------
+$('gGo').onclick = () => Desk.send({ type: 'golden', note: $('gNote').value });
+const COLORS = ['#ff5f6d', '#4a9bff', '#5fe08a', '#ffd23f'], LABELS = ['Red', 'Blue', 'Green', 'Gold'];
+for (let i = 0; i < 4; i++) $('vOpts').insertAdjacentHTML('beforeend', `<div class="opt"><input type="text" id="vL${i}" value="${i < 2 ? LABELS[i] : ''}" placeholder="Option ${i + 1} (optional)"><input type="color" id="vC${i}" value="${COLORS[i]}"></div>`);
+$('vGo').onclick = () => {
+  const options = [0, 1, 2, 3].map((i) => ({ label: $('vL' + i).value.trim(), color: $('vC' + i).value })).filter((o) => o.label);
+  if (options.length < 2) { alert('A vote needs at least two options.'); return; }
+  Desk.send({ type: 'vote', vote: { question: $('vQ').value, seconds: +$('vSecs').value, options, showOnCrowd: $('vCrowd').checked } });
+};
+$('vEnd').onclick = () => Desk.send({ type: 'voteEnd' });
+let voteOpts = null;
+function drawBars(counts, final) {
+  if (!voteOpts) return;
+  const total = counts.reduce((a, b) => a + b, 0) || 1;
+  $('vBars').innerHTML = voteOpts.map((o, i) => `<div class="bar" style="background:${o.color};width:${Math.max(4, (counts[i] / total) * 100)}%">${o.label}: ${counts[i]}${final && final.winner === i ? ' ✓' : ''}</div>`).join('');
+}
+$('dGo').onclick = () => Desk.send({ type: 'duets', pairs: +$('dN').value });
+$('dEnd').onclick = () => Desk.send({ type: 'duetsEnd' });
+$('mGo').onclick = () => Desk.send({ type: 'map', frameMs: 200 });
+$('kGo').onclick = () => { Desk.send({ type: 'keepsake', title: $('kTitle').value }); $('kNote').textContent = 'Sent. Each phone is drawing its poster now.'; };
+$('shGo').onclick = () => Desk.send({ type: 'show', name: $('shows').value });
+$('shStop').onclick = () => Desk.send({ type: 'showStop' });
+
+let showsKnown = '';
+Desk.on((m) => {
+  if (m.type === 'cue') { prevCue = m.prev || cue; cue = m.cue; $('now').textContent = m.cue.label || m.cue.fx; }
+  if (m.type === 'state') {
+    $('sPhones').textContent = m.state.count;
+    if (m.state.grid) {
+      const g = m.state.grid, bin = atob(g.px);
+      gridPx = (x, y) => { const i = (Math.min(g.rows - 1, Math.floor(y * g.rows)) * g.cols + Math.min(g.cols - 1, Math.floor(x * g.cols))) * 3; return [bin.charCodeAt(i), bin.charCodeAt(i + 1), bin.charCodeAt(i + 2)]; };
+    }
+  }
+  if (m.type === 'status') {
+    const L = m.lights, I = m.input;
+    if (L.cue && L.cue.t0 !== cue.t0) { cue = L.cue; $('now').textContent = cue.label || cue.fx; }
+    $('sInput').textContent = I.live ? `live (${I.source})` : I.packets ? 'quiet' : 'no light data yet';
+    $('sInput').className = I.live ? 'ok' : '';
+    $('inputNote').innerHTML = `In Lightkey, send Art-Net to this computer on universe <b>${I.universe}</b>${I.sacn ? ` (or sACN universe <b>${I.sacnUniverse}</b>)` : ''}, as a ${I.cols}×${I.rows} grid of RGB pixels (${I.cols * I.rows * 3} channels${I.universes > 1 ? `, ${I.universes} universes` : ''}), first pixel front-left, row by row. Then press <b>Live from Lightkey</b>.`;
+    $('dStat').textContent = L.duets ? `${L.duetsFound} of ${L.duets} pairs found each other.` : '';
+    if (L.golden) $('codeOut').textContent = L.golden.code;
+    if (L.vote) { voteOpts = L.vote.options; drawBars(L.tally || []); }
+    const list = L.shows.join(',');
+    if (list !== showsKnown) { showsKnown = list; $('shows').innerHTML = L.shows.map((s) => `<option>${s}</option>`).join(''); }
+    $('shNow').textContent = L.show ? `Playing: ${L.show.name}.` : '';
+  }
+  if (m.type === 'golden') { $('codeOut').textContent = m.code; $('codeZone').textContent = m.zone ? `(${m.zone})` : ''; }
+  if (m.type === 'vote') { voteOpts = m.vote.options; drawBars(new Array(voteOpts.length).fill(0)); }
+  if (m.type === 'voteTally') drawBars(m.counts);
+  if (m.type === 'voteEnd') { voteOpts = m.options; drawBars(m.counts, m); }
+  if (m.type === 'mapDone') alert(`Mapped ${m.placed} phones.`);
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crowd × Cosmos · Texts</title>
+<link rel="stylesheet" href="desk.css">
+<style>
+  .msg { display: grid; grid-template-columns: 10px 1fr auto; gap: 10px; align-items: center; padding: 10px; border-bottom: 1px solid var(--line); }
+  .msg .sw { width: 10px; height: 100%; min-height: 34px; border-radius: 4px; }
+  .msg .t { font-size: 18px; font-weight: 600; word-break: break-word; }
+  .msg .m { font-size: 12px; color: var(--dim); }
+  .msg .acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .msg .acts button { padding: 6px 9px; font-size: 13px; }
+  .routes label { display: inline-flex; gap: 6px; align-items: center; margin: 4px 14px 4px 0; color: var(--fg); }
+  #pending:empty::before, #recent:empty::before { content: 'Nothing yet.'; color: var(--dim); }
+  .list { max-height: 60vh; overflow: auto; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Texts from the crowd</h1>
+  <span class="status" id="stats"></span>
+  <nav><a id="lLights">Light desk</a><a href="/screen" target="_blank">Screen</a></nav>
+</header>
+<div id="err" class="err"></div>
+<div class="grid">
+  <section class="panel">
+    <h2>How messages go out</h2>
+    <div class="row">
+      <button id="mReview">Review each one</button><button id="mAuto">Send automatically</button>
+    </div>
+    <p class="note">Review is safer: nothing reaches the screen until you approve it. Every message is filtered either way (length, links, phone numbers, a blocklist you can extend in <code>blocklist.txt</code>).</p>
+    <h2 style="margin-top:14px">Send approved messages to</h2>
+    <div class="routes" id="routes"></div>
+  </section>
+
+  <section class="panel">
+    <h2>Waiting for you <span id="pCount"></span></h2>
+    <div class="list" id="pending"></div>
+  </section>
+
+  <section class="panel">
+    <h2>Sent</h2>
+    <div class="list" id="recent"></div>
+  </section>
+
+  <section class="panel">
+    <h2>Say something yourself</h2>
+    <div class="row"><input id="say" maxlength="120" style="flex:1" placeholder="Goes out with the routes above"><button class="go" id="sayGo">Send</button></div>
+    <h2 style="margin-top:16px">Ways in</h2>
+    <p class="note"><b>Phones:</b> the "Send a word" button on the join page.</p>
+    <p class="note"><b>SMS:</b> point a Twilio number's "A message comes in" webhook (HTTP POST) at <code id="smsUrl"></code>. Set <code>TWILIO_AUTH_TOKEN</code> and <code>PUBLIC_URL</code> on the server so it can check each request really comes from Twilio. The server needs a public address for this (a tunnel works). Phone numbers are never stored.</p>
+    <p class="note"><b>Anything else:</b> POST <code>{"text": "…"}</code> to <code id="apiUrl"></code>.</p>
+    <h2 style="margin-top:16px">Ways out, for other visuals</h2>
+    <p class="note"><b>OSC</b> (when the OSC route is on): <code>/text/message</code> (the whole text), <code>/text/word</code> (each word, a quarter second apart), <code>/text/mood</code>, <code>/text/color</code> (r g b, 0–1).</p>
+    <p class="note"><b>Live feed</b> of approved messages (Server-Sent Events, JSON): <code id="sseUrl"></code></p>
+  </section>
+</div>
+<script src="desk.js"></script>
+<script>
+/* global Desk */
+const $ = (id) => document.getElementById(id);
+$('lLights').href = Desk.link('lights'); $('lLights').target = '_blank';
+const base = location.origin;
+$('smsUrl').textContent = base + '/sms';
+$('apiUrl').textContent = base + '/api/text?key=' + Desk.key;
+$('sseUrl').textContent = base + '/api/texts/stream?key=' + Desk.key;
+let snap = null;
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const SHORT = { screen: 'Card', cloud: 'Cloud', crowd: 'Crowd', phones: 'Phones', color: 'Colour', osc: 'OSC' };
+function ago(t) { const s = Math.round((Date.now() - t) / 1000); return s < 60 ? `${s}s ago` : `${Math.round(s / 60)} min ago`; }
+function render() {
+  if (!snap) return;
+  $('mReview').classList.toggle('on', snap.mode === 'review');
+  $('mAuto').classList.toggle('on', snap.mode === 'auto');
+  const st = snap.stats;
+  $('stats').innerHTML = `<b>${st.received}</b> received · <b>${st.approved}</b> sent · <b>${st.rejected}</b> turned away (${st.filtered} by the blocklist)`;
+  if (!$('routes').children.length || $('routes').dataset.v !== snap.routes.join()) {
+    $('routes').dataset.v = snap.routes.join();
+    $('routes').innerHTML = Object.entries(snap.allRoutes).map(([k, label]) => `<label><input type="checkbox" value="${k}" ${snap.routes.includes(k) ? 'checked' : ''}> ${esc(label)}</label>`).join('');
+    for (const cb of $('routes').querySelectorAll('input')) cb.onchange = () => Desk.send({ type: 'textRoutes', routes: [...$('routes').querySelectorAll('input:checked')].map((x) => x.value) });
+  }
+  $('pCount').textContent = snap.pending.length ? `(${snap.pending.length})` : '';
+  $('pending').innerHTML = snap.pending.slice().reverse().map((m) => `<div class="msg"><div class="sw" style="background:${m.color}"></div><div><div class="t">${esc(m.text)}</div><div class="m">${m.source} · ${m.mood} · ${ago(m.at)}</div></div>
+    <div class="acts"><button class="go" data-a="ok" data-id="${m.id}">Approve</button>${Object.keys(SHORT).map((r) => `<button data-a="only" data-r="${r}" data-id="${m.id}" title="Approve and send only here">${SHORT[r]}</button>`).join('')}<button class="warn" data-a="no" data-id="${m.id}">Reject</button></div></div>`).join('');
+  $('recent').innerHTML = snap.recent.map((m) => `<div class="msg"><div class="sw" style="background:${m.color}"></div><div><div class="t">${esc(m.text)}</div><div class="m">${m.source} · sent to ${(m.routes || []).map((r) => SHORT[r]).join(', ') || 'nowhere'} · ${ago(m.at)}</div></div>
+    <div class="acts">${Object.keys(SHORT).map((r) => `<button data-a="again" data-r="${r}" data-id="${m.id}" title="Send here now">${SHORT[r]}</button>`).join('')}</div></div>`).join('');
+}
+document.body.addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-a]');
+  if (!b) return;
+  const id = +b.dataset.id;
+  if (b.dataset.a === 'ok') Desk.send({ type: 'textApprove', id });
+  if (b.dataset.a === 'only') Desk.send({ type: 'textApprove', id, routes: [b.dataset.r] });
+  if (b.dataset.a === 'no') Desk.send({ type: 'textReject', id });
+  if (b.dataset.a === 'again') Desk.send({ type: 'textResend', id, routes: [b.dataset.r] });
+});
+$('mReview').onclick = () => Desk.send({ type: 'textMode', mode: 'review' });
+$('mAuto').onclick = () => Desk.send({ type: 'textMode', mode: 'auto' });
+$('sayGo').onclick = () => { const t = $('say').value.trim(); if (t) { Desk.send({ type: 'textSay', text: t }); $('say').value = ''; } };
+$('say').onkeydown = (e) => { if (e.key === 'Enter') $('sayGo').click(); };
+Desk.on((m) => { if (m.type === 'status') { snap = m.texts; render(); } });
+setInterval(render, 5000);
+</script>
+</body>
+</html>

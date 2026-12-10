@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crowd × Cosmos · Section QR codes</title>
+<link rel="stylesheet" href="desk.css">
+<style>
+  .sheet { display: grid; gap: 14px; margin-top: 14px; }
+  .card { background: #fff; color: #111; border-radius: 14px; padding: 18px; text-align: center; break-inside: avoid; page-break-inside: avoid; }
+  .card img { width: 100%; max-width: 260px; aspect-ratio: 1; }
+  .card .name { font-size: 26px; font-weight: 800; margin-top: 6px; }
+  .card .sub { font-size: 15px; color: #444; }
+  .map { display: grid; gap: 3px; margin-top: 10px; }
+  .map div { background: #ddd; height: 10px; border-radius: 2px; }
+  .map div.me { background: #5b6cff; }
+  @media print {
+    body { background: #fff; padding: 0; }
+    .noprint { display: none; }
+    .sheet { grid-template-columns: repeat(2, 1fr) !important; }
+    .card { border: 1px solid #ccc; }
+  }
+</style>
+</head>
+<body>
+<div class="noprint">
+  <header><h1>Section QR codes</h1><nav><a id="lLights">Light desk</a></nav></header>
+  <div class="panel">
+    <div class="row">
+      <label>Across the room</label><input type="number" id="cols" value="3" min="1" max="12" style="width:60px">
+      <label>Front to back</label><input type="number" id="rows" value="2" min="1" max="12" style="width:60px">
+      <label>Join address</label><input id="base" style="flex:1;min-width:240px">
+      <button class="go" onclick="window.print()">Print</button>
+    </div>
+    <p class="note">Put each code in its part of the room (on a pillar, a barrier, a table tent). Scanning it tells the show roughly where that phone is, so waves and chases move across the room without any setup. The stage camera can refine this later. Names can be edited below before printing.</p>
+    <div id="names" class="row"></div>
+  </div>
+</div>
+<div class="sheet" id="sheet"></div>
+<script src="desk.js"></script>
+<script>
+/* global Desk */
+const $ = (id) => document.getElementById(id);
+$('lLights').href = Desk.link('lights');
+fetch('api/info').then((r) => r.json()).then((i) => { $('base').value = i.joinUrl; render(); }).catch(() => { $('base').value = location.origin; render(); });
+const custom = {};
+function defaultName(c, r, cols, rows) {
+  const across = cols === 1 ? '' : cols === 2 ? ['Left', 'Right'][c] : cols === 3 ? ['Left', 'Centre', 'Right'][c] : `Block ${c + 1}`;
+  const depth = rows === 1 ? '' : rows === 2 ? ['Front', 'Back'][r] : rows === 3 ? ['Front', 'Middle', 'Back'][r] : `Row ${r + 1}`;
+  return [depth, across.toLowerCase()].filter(Boolean).join(' ').replace(/^./, (x) => x.toUpperCase()) || 'Everyone';
+}
+function render() {
+  const cols = Math.max(1, Math.min(12, +$('cols').value || 1)), rows = Math.max(1, Math.min(12, +$('rows').value || 1));
+  const base = $('base').value.replace(/\/$/, '');
+  $('sheet').style.gridTemplateColumns = `repeat(${Math.min(cols, 4)}, 1fr)`;
+  let html = '', names = '';
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    const k = `${c}.${r}`;
+    const name = custom[k] || defaultName(c, r, cols, rows);
+    const url = `${base}/?z=${c}.${r}.${cols}.${rows}&zn=${encodeURIComponent(name)}`;
+    names += `<input data-k="${k}" value="${name.replace(/"/g, '&quot;')}" style="width:140px">`;
+    let mini = '';
+    for (let rr = 0; rr < rows; rr++) for (let cc = 0; cc < cols; cc++) mini += `<div class="${rr === r && cc === c ? 'me' : ''}"></div>`;
+    html += `<div class="card"><img src="qr.svg?ink=dark&u=${encodeURIComponent(url)}" alt="QR code for ${name}"><div class="name">${name}</div><div class="sub">Scan to light up the show</div>
+      <div class="map" style="grid-template-columns:repeat(${cols},1fr)">${mini}</div><div class="sub" style="margin-top:4px">stage ↑</div></div>`;
+  }
+  $('sheet').innerHTML = html;
+  $('names').innerHTML = names;
+  for (const i of $('names').querySelectorAll('input')) i.onchange = () => { custom[i.dataset.k] = i.value.slice(0, 30); render(); };
+}
+$('cols').onchange = render; $('rows').onchange = render; $('base').onchange = render;
+</script>
+</body>
+</html>

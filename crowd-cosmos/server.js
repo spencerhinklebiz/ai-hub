@@ -30,7 +30,7 @@ const VERSION = require('./package.json').version;
 const PUBLIC = path.join(__dirname, 'public');
 const RECORDINGS = path.join(__dirname, 'recordings');
 
-const MODES = ['crowd', 'sky', 'heart', 'constellations', 'moon', 'chant', 'signs'];
+const MODES = ['crowd', 'sky', 'heart', 'constellations', 'moon', 'chant', 'signs', 'lights', 'words'];
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png', '.jsonl': 'application/x-ndjson', '.webmanifest': 'application/manifest+json' };
 
 function createShow(opts) {
@@ -146,7 +146,8 @@ function createShow(opts) {
     if (p === '/api/lights') { if (!keyOk) return forbidden(res); return json(res, Object.assign(lights.snapshot(), { input: lightIn.status() })); }
     if (p === '/api/info') return json(res, { version: VERSION, mode: show.mode, modes: MODES, venue: show.venue, joinUrl: lanUrl(), count: crowd.clients.size, recording: show.recording && path.basename(show.recording) });
     if (p === '/qr.svg') {
-      const svg = await QRCode.toString(url.searchParams.get('u') || lanUrl(), { type: 'svg', margin: 1, color: { dark: '#ffffffff', light: '#00000000' } });
+      const ink = url.searchParams.get('ink') === 'dark' ? { dark: '#000000ff', light: '#ffffffff' } : { dark: '#ffffffff', light: '#00000000' };
+      const svg = await QRCode.toString((url.searchParams.get('u') || lanUrl()).slice(0, 500), { type: 'svg', margin: 1, color: ink });
       res.writeHead(200, { 'content-type': 'image/svg+xml', 'cache-control': 'no-store' });
       return res.end(svg);
     }
@@ -233,10 +234,14 @@ function createShow(opts) {
       try { msg = JSON.parse(data); } catch { return; }
       if (!msg || typeof msg.type !== 'string') return;
       if (role === 'phone') {
+        // A phone held up as a light sends nothing but clock pings: that still counts as being here.
+        const here = crowd.clients.get(id);
+        if (here) here.lastSeen = opts.now(); else crowd.join(id, opts.now());
         if (lights.onPhone(ws, msg)) return;
         if (msg.type === 'text') { const r = texts.submit({ text: msg.text, source: 'phone', sender: id }); send(ws, { type: 'textAck', ok: r.ok, status: r.status, reason: r.reason || null }); return; }
         crowd.input(id, msg, opts.now());
       } else if (role === 'control') onControl(msg, ws);
+      else if (role === 'screen' && msg.type === 'clock' && Number.isFinite(msg.c)) send(ws, { type: 'clock', c: msg.c, s: opts.now() });
     });
     ws.on('close', () => {
       sockets[role].delete(ws);
@@ -268,9 +273,9 @@ function createShow(opts) {
       case 'textResend': texts.resend(msg.id, msg.routes); break;
       case 'textMode': texts.setMode(msg.mode); break;
       case 'textRoutes': texts.setRoutes(msg.routes); break;
-      case 'textSay': { // the operator types a message in themselves; it skips the queue
-        const c = texts.check(String(msg.text || ''));
-        if (c.ok) { texts.mode === 'auto' ? texts.submit({ text: c.text, source: 'operator', sender: 'op' + Date.now() }) : (texts.submit({ text: c.text, source: 'operator', sender: 'op' + Date.now() }), texts.pending.length && texts.approve(texts.pending[texts.pending.length - 1].id, msg.routes)); }
+      case 'textSay': { // the operator types a message in themselves; it skips the review queue
+        const r = texts.submit({ text: String(msg.text || ''), source: 'operator', sender: 'operator:' + Date.now() });
+        if (r.status === 'queued' && r.msg) texts.approve(r.msg.id, msg.routes);
         break;
       }
       default: break;
@@ -307,6 +312,11 @@ function createShow(opts) {
     state.mode = show.mode;
     tickCount++;
     lights.tickLog(state);
+    if (lights.vote) {
+      const votes = new Map();
+      for (const ws of sockets.phone) if (ws.node.vote != null) votes.set(ws.id, ws.node.vote);
+      for (const st of state.stars) if (votes.has(st.id)) st.v = votes.get(st.id);
+    }
     if (lights.cue.fx === 'pixel' && tickCount % 2 === 0) state.grid = { cols: lightIn.grid.cols, rows: lightIn.grid.rows, px: Buffer.from(lightIn.grid.data).toString('base64') };
     broadcast(['screen'], { type: 'state', state });
     if (lights.vote) {
@@ -315,7 +325,7 @@ function createShow(opts) {
     }
     if (textsDirty && tickCount % 4 === 0) { textsDirty = false; sendControlStatus(); }
     else if (tickCount % 40 === 0) sendControlStatus();
-    if (tickCount % 5 === 0) broadcast(['control'], { type: 'state', state: { count: state.count, energy: state.energy, bpm: state.bpm, chord: state.chord, constellations: state.constellations.length, mode: show.mode, currentSign: state.currentSign } });
+    if (tickCount % 5 === 0) broadcast(['control'], { type: 'state', state: { count: state.count, energy: state.energy, bpm: state.bpm, chord: state.chord, constellations: state.constellations.length, mode: show.mode, currentSign: state.currentSign, grid: state.grid } });
     for (const ws of sockets.phone) ws.budget = Math.min(60, ws.budget + 3);
 
     if (state.currentSign !== lastSign) {

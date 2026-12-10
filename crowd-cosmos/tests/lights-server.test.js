@@ -265,3 +265,17 @@ test('text-in: moderation, review, routes, SSE feed and SMS signatures', async (
     for (const w of [control, screen, phone, phone2, phone3]) w.close();
   } finally { await show.close(); }
 });
+
+test('a phone that only answers clock pings stays in the room with its spot', async () => {
+  let now = Date.now();
+  const { show, base } = await setup({ now: () => now });
+  try {
+    const p = await open(`${base}?role=phone&id=stillphone&z=1.0.2.2`);
+    const node = await waitFor(p, (m) => m.type === 'node');
+    for (let i = 0; i < 10; i++) { now += 3000; sendJ(p, { type: 'clock', c: i }); await sleep(30); } // 30 s, pings only
+    const c = show.crowd.clients.get('stillphone');
+    assert.ok(c, 'still in the crowd');
+    assert.deepStrictEqual(c.pos, node.pos);
+    p.close();
+  } finally { await show.close(); }
+});

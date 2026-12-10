@@ -34,6 +34,8 @@ Tapping works over plain `http://`. Hum, heartbeat and tilt need a secure link. 
 | `moon` | shake | Moon phase, planetary hour and what's above the venue set the palette; energy stirs it |
 | `chant` | hum | Every hum is snapped to one scale (D minor pentatonic by default) and sung back as a choir |
 | `signs` | add birthday | The screen walks through the signs in the room; your phone lights up when yours comes up |
+| `lights` | nothing: hold the phone up | The screen shows every phone as a dot in the room, lit by the light desk |
+| `words` | send a word | Approved texts form a word cloud; words sent more often grow |
 
 `/replay` turns any recorded night into a poster ("the shape of the night") and a time-lapse you can save as video.
 Recordings hold crowd totals once a second, never phone ids. They live in `recordings/`, and a new file starts after the room has been empty for 30 minutes.
@@ -50,6 +52,74 @@ OSC=127.0.0.1:7000 npm start
 ```
 
 The server sends 0–1 floats about 10 times a second: `/crowd/energy`, `/crowd/count`, `/crowd/tilt/x`, `/crowd/tilt/y`, `/crowd/bpm` (bpm/200) and `/crowd/voices`. Map them in Resolume's OSC shortcuts.
+
+## Phones as lights
+
+Every phone that joins becomes one light. The light desk sends cues ("wave from the front", "rings from the stage", "write HELLO across the crowd"). Each phone works out its own colour from the cue, its spot in the room and a clock shared with the server, so 1,000 phones stay in step without the server sending 1,000 colours.
+
+| Page | What it's for |
+|---|---|
+| `/lights?key=…` | The light desk: effects, blackout, votes, golden ticket, duets, show files, camera mapping, keepsake posters |
+| `/texts?key=…` | Texts from the crowd: review queue, routes, resend, say something yourself |
+| `/sections?key=…` | Printable QR codes, one per section of the room, so each phone knows roughly where it is |
+| `/mapper?key=…` | Stage camera mapping: phones blink their ID, the camera finds each one in the room |
+| `/beacon?key=…` | Plays a near-silent timecode through the PA so phones keep time when wifi is bad |
+
+**Ideas included:** Lightkey fixture (Art-Net/sACN), camera mapping, section QR codes, PA timecode, waves and chases, phone torch on the drop, lighter mode, speaker swarm (each phone plays a note for its spot), golden ticket, crowd votes, duets with a stranger across the room, and a keepsake poster with an optional mailing-list signup.
+
+### Lightkey: the crowd as a pixel fixture
+
+The server listens for Art-Net (port 6454, on by default) and answers ArtPoll, so Lightkey can discover it.
+
+- **Patch:** add a generic RGB pixel matrix, 16 × 9 pixels, 3 channels each, on universe 0. Pixel 1 is front left (nearest the stage, audience's left). Pixels run row by row towards the back.
+- **Go live:** press **Live from Lightkey** on the light desk. Each phone takes the colour of the pixel under its spot.
+- **Settings:** `PIXELS=24x12` changes the grid. `ARTNET_UNIVERSE=0` sets the Art-Net universe. `SACN=1` also listens for sACN, and `SACN_UNIVERSE=1` sets its universe. `ARTNET=0` turns Art-Net off.
+
+### Safety
+
+- Strobes are capped at 3 flashes a second. Each phone also checks this itself.
+- Duet blinks are capped at 2 a second.
+- Anyone can tick **Calm lights**. Strobes then become slow fades and the torch stays off.
+- The torch works only on Android Chrome. iPhones don't allow it.
+
+### Show files
+
+Put timed cue lists in `shows/` (see `shows/demo.json`) and play them from the light desk. Phones also keep the show file they were sent, so they carry on if wifi drops.
+
+## Texts from the crowd
+
+People can send a word or a sentence in two ways:
+
+- the **Send a word** button on their phone
+- an SMS
+
+The crew approves each message on `/texts` before it goes anywhere, unless `TEXT_MODE=auto` is set. Each message can be routed to any of:
+
+| Route | What happens |
+|---|---|
+| `screen` | A card on the big screen |
+| `cloud` | Its words join the word cloud (`words` mode) |
+| `crowd` | The phones write it across the room (short words letter by letter) |
+| `phones` | A banner on every phone |
+| `color` | The room pulses in the message's mood colour |
+| `osc` | `/text/message`, `/text/mood`, `/text/color`, then `/text/word` once per word |
+
+Ways in and out:
+
+- **SMS (Twilio):** set the number's webhook to `POST https://<your host>/sms`. Set `TWILIO_AUTH_TOKEN` and `PUBLIC_URL` so the server can check that requests really come from Twilio.
+- **Any other tool:** `POST /api/text?key=…` with JSON `{"text": "…"}`.
+- **Feed out:** `GET /api/texts/stream?key=…` is a live feed of approved messages (Server-Sent Events), for TouchDesigner, Resolume scripts or anything else.
+
+Filtering:
+
+- Links, @handles, emails and phone numbers are refused.
+- A built-in word filter catches the obvious. Add your own words, one per line, to `blocklist.txt`.
+- Each sender can send one message every 8 seconds, and 12 in total.
+- Phone numbers are never stored, only a salted fingerprint.
+
+### Signups
+
+Set `SIGNUPS=1` and the keepsake poster offers a mailing-list signup. Addresses are appended to `signups/signups.csv`. That file is kept out of git. Decide how long you keep it and say so on the night.
 
 ## Earth feeds
 

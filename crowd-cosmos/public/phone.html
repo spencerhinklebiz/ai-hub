@@ -13,6 +13,8 @@
   .hidden { display: none !important; }
   h1 { font-size: 28px; letter-spacing: 0.02em; margin: 8px 0 4px; font-weight: 650; }
   p { margin: 6px 0; color: var(--dim); }
+  .check { display: flex; gap: 10px; align-items: center; margin-top: 16px; color: var(--dim); font-size: 14px; }
+  .check input { width: 20px; height: 20px; }
   label { display: block; margin: 18px 0 6px; color: var(--dim); font-size: 14px; }
   select, button { font: inherit; color: var(--fg); background: #141831; border: 1px solid #262c55; border-radius: 12px; padding: 12px 14px; }
   .row { display: flex; gap: 10px; }
@@ -36,6 +38,36 @@
   #toast { position: fixed; left: 20px; right: 20px; bottom: max(24px, env(safe-area-inset-bottom)); background: #1b2050; border: 1px solid #3a42a0; border-radius: 14px; padding: 14px; text-align: center; transition: opacity 0.4s; opacity: 0; pointer-events: none; z-index: 5; }
   .ripple { position: absolute; width: 20px; height: 20px; margin: -10px; border-radius: 50%; border: 2px solid var(--accent); animation: rip 0.8s ease-out forwards; pointer-events: none; }
   @keyframes rip { to { transform: scale(9); opacity: 0; } }
+  .small { font-size: 13px; color: var(--dim); }
+  #lightLayer { position: fixed; inset: 0; z-index: 20; background: #000; }
+  #lightCanvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #lightLabel { position: absolute; left: 0; right: 0; bottom: max(14px, env(safe-area-inset-bottom)); text-align: center; font-size: 12px; color: rgba(255,255,255,0.35); mix-blend-mode: difference; pointer-events: none; }
+  #sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; background: rgba(10, 12, 30, 0.94); border-radius: 22px 22px 0 0; padding: 10px 18px max(18px, env(safe-area-inset-bottom)); backdrop-filter: blur(10px); }
+  .sheetGrab { width: 40px; height: 4px; border-radius: 2px; background: #3a4170; margin: 0 auto 12px; }
+  .sheetRow { display: flex; gap: 10px; margin-top: 8px; }
+  .sheetRow button { flex: 1; }
+  .primary { background: linear-gradient(135deg, #5b6cff, #b05bff); border: 0; font-weight: 600; }
+  #voteBox { position: fixed; left: 12px; right: 12px; bottom: max(14px, env(safe-area-inset-bottom)); z-index: 35; background: rgba(5, 6, 14, 0.82); border-radius: 20px; padding: 16px; text-align: center; backdrop-filter: blur(8px); }
+  #voteQ { font-size: 21px; font-weight: 700; margin-bottom: 12px; }
+  #voteOpts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  #voteOpts button { padding: 20px 10px; font-size: 18px; font-weight: 700; border: 3px solid transparent; color: #fff; text-shadow: 0 1px 3px #0008; }
+  #voteOpts button.mine { border-color: #fff; box-shadow: 0 0 20px #fff8; }
+  #overlay { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; text-align: center; padding: 24px; }
+  #ovBody { max-width: 420px; width: 100%; }
+  #overlay h2 { font-size: 30px; margin: 8px 0; }
+  #overlay .codeBig { font-size: 56px; font-weight: 800; letter-spacing: 0.12em; margin: 14px 0; }
+  #overlay .mark { font-size: 110px; line-height: 1.1; }
+  #overlay button { margin-top: 14px; width: 100%; }
+  #overlay img { width: 100%; border-radius: 14px; box-shadow: 0 10px 40px #0008; }
+  #overlay input[type=email] { width: 100%; font: inherit; padding: 12px; border-radius: 12px; border: 1px solid #262c55; background: #0b0e22; color: #fff; margin-top: 8px; }
+  .golden { background: radial-gradient(circle at 50% 40%, #fff3b0, #ffcc33 40%, #c98a00); color: #2a1a00; }
+  .golden p { color: #4a3200; }
+  .golden button { color: #2a1a00; border-color: #7a5a00; background: rgba(255,255,255,0.25); }
+  #wordBox { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,0.7); display: flex; align-items: flex-end; }
+  #wordBox .wb { width: 100%; background: #0f1230; border-radius: 22px 22px 0 0; padding: 18px 18px max(18px, env(safe-area-inset-bottom)); }
+  #wordBox h2 { margin: 0 0 4px; }
+  #wordText { width: 100%; font: inherit; font-size: 19px; color: #fff; background: #070918; border: 1px solid #2c335f; border-radius: 12px; padding: 12px; margin-top: 10px; resize: none; }
+  #banner { position: fixed; left: 14px; right: 14px; top: max(14px, env(safe-area-inset-top)); z-index: 45; border-radius: 16px; padding: 16px; font-size: 22px; font-weight: 700; text-align: center; color: #fff; text-shadow: 0 1px 4px #000a; }
 </style>
 </head>
 <body>
@@ -49,6 +81,7 @@
   </div>
   <label>Where are you in the room? Tap the map (optional)</label>
   <div id="map"><div class="stage">stage</div></div>
+  <label class="check"><input type="checkbox" id="calm"> Calm lights: no flashing on my phone</label>
   <button class="big" id="join">Join the show</button>
   <p style="font-size:13px;margin-top:14px">Nothing is recorded but the crowd totals. Your mic and camera are only used when you switch them on, and only stay on this phone.</p>
 </section>
@@ -61,16 +94,44 @@
   <div class="tools">
     <button id="humBtn" class="ghost hidden">Hum a note</button>
     <button id="heartBtn" class="ghost hidden">Share my heartbeat</button>
+    <button id="wordBtn" class="ghost">Send a word</button>
   </div>
 </section>
 
 <div id="flash" class="hidden"><div class="glyph" id="flashGlyph"></div><div class="name" id="flashName"></div><p style="color:#3a1430">That's you. Hold your phone up.</p></div>
 <div id="toast"></div>
+
+<!-- Phone lights: the whole screen becomes a light. Tap it for options. -->
+<div id="lightLayer" class="hidden"><canvas id="lightCanvas"></canvas><div id="lightLabel"></div></div>
+<div id="sheet" class="hidden">
+  <div class="sheetGrab"></div>
+  <div class="sheetRow"><button id="sWord">Send a word</button><button id="sHide">Back to the controls</button></div>
+  <label class="check"><input type="checkbox" id="sCalm"> Calm lights (no flashing)</label>
+  <label class="check hidden" id="sTorchRow"><input type="checkbox" id="sTorch"> Use my flashlight in strobe moments</label>
+  <label class="check"><input type="checkbox" id="sSound"> Stay in sync with the music (uses the mic, nothing is recorded)</label>
+  <p id="sStatus" class="small"></p>
+</div>
+<div id="voteBox" class="hidden"><div id="voteQ"></div><div id="voteOpts"></div><p class="small" id="voteHint">Tap to vote. You can change your mind.</p></div>
+<div id="overlay" class="hidden"><div id="ovBody"></div></div>
+<div id="wordBox" class="hidden">
+  <div class="wb">
+    <h2>Send a word</h2>
+    <p class="small">A word or a short sentence. The crew picks what goes on the screen. No links or phone numbers.</p>
+    <textarea id="wordText" maxlength="120" rows="3" placeholder="Say something to the room"></textarea>
+    <div class="sheetRow"><button id="wordCancel" class="ghost">Cancel</button><button id="wordSend" class="primary">Send</button></div>
+  </div>
+</div>
+<div id="banner" class="hidden"></div>
 <video id="cam" playsinline muted style="display:none"></video>
 <canvas id="camCanvas" width="24" height="24" style="display:none"></canvas>
 
 <script src="shared/astro.js"></script>
 <script src="shared/signal.js"></script>
+<script src="shared/lightfx.js"></script>
+<script src="shared/clocksync.js"></script>
+<script src="shared/mapper.js"></script>
+<script src="shared/beacon.js"></script>
 <script src="phone.js"></script>
+<script src="phone-lights.js"></script>
 </body>
 </html>
