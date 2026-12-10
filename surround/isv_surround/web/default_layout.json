@@ -1,0 +1,183 @@
+{
+  "name": "ISV rig: 2x K12.2, 3x K10.2, 2 subs, 2 Rokit",
+  "speed_of_sound": 343.0,
+  "precedence_ms": 10.0,
+  "align_mode": "tower",
+  "reference": [
+    0.0,
+    0.0,
+    1.7
+  ],
+  "ring_level_db": -4.0,
+  "far_level_db": 0.0,
+  "lf_split": "off",
+  "sub_lowpass_hz": 0,
+  "ring_highpass_hz": 100,
+  "audience": [
+    [
+      -6.0,
+      -6.0
+    ],
+    [
+      6.0,
+      5.0
+    ]
+  ],
+  "inputs": {
+    "master": [
+      1,
+      2
+    ],
+    "send": [
+      3,
+      4
+    ],
+    "mic": 5
+  },
+  "speakers": [
+    {
+      "id": "mainL",
+      "name": "K12.2 Left",
+      "model": "K12.2",
+      "role": "main",
+      "out": 1,
+      "pos": [
+        -4.0,
+        6.0,
+        2.5
+      ],
+      "render": true,
+      "side": "L",
+      "gain_trim_db": 0.0,
+      "delay_trim_ms": 0.0,
+      "polarity": 1,
+      "mute": false
+    },
+    {
+      "id": "mainR",
+      "name": "K12.2 Right",
+      "model": "K12.2",
+      "role": "main",
+      "out": 2,
+      "pos": [
+        4.0,
+        6.0,
+        2.5
+      ],
+      "render": true,
+      "side": "R",
+      "gain_trim_db": 0.0,
+      "delay_trim_ms": 0.0,
+      "polarity": 1,
+      "mute": false
+    },
+    {
+      "id": "subs",
+      "name": "Subs (both, linked)",
+      "model": "Sub",
+      "role": "sub",
+      "out": 3,
+      "pos": [
+        0.0,
+        6.0,
+        0.3
+      ],
+      "render": false,
+      "side": "",
+      "gain_trim_db": 0.0,
+      "delay_trim_ms": 0.0,
+      "polarity": 1,
+      "mute": false
+    },
+    {
+      "id": "rearL",
+      "name": "K10.2 Rear Left",
+      "model": "K10.2",
+      "role": "ring",
+      "out": 4,
+      "pos": [
+        -4.5,
+        -6.5,
+        2.5
+      ],
+      "render": true,
+      "side": "",
+      "gain_trim_db": 0.0,
+      "delay_trim_ms": 0.0,
+      "polarity": 1,
+      "mute": false
+    },
+    {
+      "id": "rearR",
+      "name": "K10.2 Rear Right",
+      "model": "K10.2",
+      "role": "ring",
+      "out": 5,
+      "pos": [
+        4.5,
+        -6.5,
+        2.5
+      ],
+      "render": true,
+      "side": "",
+      "gain_trim_db": 0.0,
+      "delay_trim_ms": 0.0,
+      "polarity": 1,
+      "mute": false
+    },
+    {
+      "id": "far",
+      "name": "K10.2 Far (ridge)",
+      "model": "K10.2",
+      "role": "far",
+      "out": 6,
+      "pos": [
+        0.0,
+        -35.0,
+        8.0
+      ],
+      "render": false,
+      "side": "",
+      "gain_trim_db": 0.0,
+      "delay_trim_ms": 0.0,
+      "polarity": 1,
+      "mute": false
+    },
+    {
+      "id": "sideL",
+      "name": "Rokit Side Left",
+      "model": "Rokit",
+      "role": "ring",
+      "out": 7,
+      "pos": [
+        -7.0,
+        0.0,
+        2.0
+      ],
+      "render": true,
+      "side": "",
+      "gain_trim_db": 0.0,
+      "delay_trim_ms": 0.0,
+      "polarity": 1,
+      "mute": false
+    },
+    {
+      "id": "sideR",
+      "name": "Rokit Side Right",
+      "model": "Rokit",
+      "role": "ring",
+      "out": 8,
+      "pos": [
+        7.0,
+        0.0,
+        2.0
+      ],
+      "render": true,
+      "side": "",
+      "gain_trim_db": 0.0,
+      "delay_trim_ms": 0.0,
+      "polarity": 1,
+      "mute": false
+    }
+  ]
+}
