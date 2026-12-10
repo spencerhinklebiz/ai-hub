@@ -97,7 +97,6 @@ The crew approves each message on `/texts` before it goes anywhere, unless `TEXT
 
 | Route | What happens |
 |---|---|
-| `screen` | A card on the big screen |
 | `cloud` | Its words join the word cloud (`words` mode) |
 | `crowd` | The phones write it across the room (short words letter by letter) |
 | `phones` | A banner on every phone |

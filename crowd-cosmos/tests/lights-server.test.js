@@ -232,10 +232,10 @@ test('text-in: moderation, review, routes, SSE feed and SMS signatures', async (
     const msg = st.texts.pending[0];
     assert.strictEqual(msg.mood, 'love');
     assert.ok(!JSON.stringify(st.texts).includes('texter1'), 'phone ids never reach the desk');
-    sendJ(control, { type: 'textApprove', id: msg.id, routes: ['screen', 'crowd', 'osc'] });
+    sendJ(control, { type: 'textApprove', id: msg.id, routes: ['cloud', 'crowd', 'osc'] });
     const shown = await waitFor(screen, (m) => m.type === 'text');
     assert.strictEqual(shown.msg.text, 'we love the moon tonight');
-    assert.deepStrictEqual(shown.routes, ['screen', 'crowd', 'osc']);
+    assert.deepStrictEqual(shown.routes, ['cloud', 'crowd', 'osc']);
     assert.ok(shown.words.some(([w]) => w === 'moon'));
     const crowdCue = await waitFor(phone2, (m) => m.type === 'cue' && m.cue.fx === 'text');
     assert.strictEqual(crowdCue.cue.text, 'WE LOVE THE MOON TONIGHT');

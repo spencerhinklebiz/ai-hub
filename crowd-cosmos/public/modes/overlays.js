@@ -1,5 +1,5 @@
 /* global CC */
-// Moments that sit on top of any screen mode: the golden ticket, a vote, duets, text cards, mapping.
+// Moments that sit on top of any screen mode: the golden ticket, a vote, duets, mapping.
 CC.overlays = (function () {
   const sparks = [];
   function room(W, H) { return CC.roomRect ? CC.roomRect(W, H) : { x: 0, y: 0, w: W, h: H }; }
@@ -87,28 +87,6 @@ CC.overlays = (function () {
       ctx.fillStyle = 'rgba(240,240,255,0.9)';
       ctx.fillText(msg, W / 2, top + H * 0.032);
       top += H * 0.06;
-    }
-
-    // Text cards (the "screen" route).
-    const card = L.cards && L.cards[0];
-    if (card) {
-      card.t = (card.t || 0) + dt;
-      if (card.t > 7) L.cards.shift();
-      else {
-        const k = Math.min(1, card.t / 0.4, (7 - card.t) / 0.5);
-        const size = Math.min(H * 0.07, (W * 0.7) / Math.max(6, card.text.length * 0.5));
-        ctx.font = `800 ${size}px system-ui`;
-        const tw = Math.min(W * 0.8, ctx.measureText(card.text).width);
-        const y = H * 0.8 + (1 - k) * H * 0.05;
-        ctx.globalAlpha = Math.max(0, k);
-        ctx.fillStyle = 'rgba(4,5,13,0.8)'; ctx.strokeStyle = card.color; ctx.lineWidth = H * 0.004;
-        const pad = size * 0.6;
-        ctx.beginPath(); ctx.roundRect ? ctx.roundRect(W / 2 - tw / 2 - pad, y - size, tw + pad * 2, size * 1.9, size * 0.4) : ctx.rect(W / 2 - tw / 2 - pad, y - size, tw + pad * 2, size * 1.9);
-        ctx.fill(); ctx.stroke();
-        ctx.fillStyle = '#fff'; ctx.shadowColor = card.color; ctx.shadowBlur = size * 0.4;
-        ctx.fillText(card.text, W / 2, y + size * 0.3, W * 0.8);
-        ctx.shadowBlur = 0; ctx.globalAlpha = 1;
-      }
     }
 
     // Mapping: tell the room what's happening.

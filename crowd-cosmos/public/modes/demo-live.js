@@ -17,7 +17,6 @@ CC.startDemoLive = function (env, getState) {
     const c = Object.assign({ t0: Date.now(), fade: 800 }, cues[i % cues.length]);
     L.prev = L.cue; L.cue = c; i++;
     if (c.fx === 'vote') startVote(); else if (L.vote) endVote();
-    if (i % cues.length === 3) golden();
     if (i % cues.length === 6) duets();
   }
   // Votes in the demo: pretend phones pick red or blue over a few seconds.
@@ -37,11 +36,6 @@ CC.startDemoLive = function (env, getState) {
     const counts = L.tally || [0, 0];
     L.voteEnd = { at: Date.now(), counts, winner: counts[1] >= counts[0] ? 1 : 0, options: L.vote.options };
     L.vote = null;
-  }
-  function golden() {
-    const s = getState();
-    const st = s.stars[Math.floor(Math.random() * s.stars.length)];
-    if (st) L.golden = { at: Date.now(), pos: { x: st.x, y: st.y }, zone: st.y < 0.5 ? 'Front' : 'Back' };
   }
   function duets() {
     const s = getState();
@@ -70,7 +64,6 @@ CC.startDemoLive = function (env, getState) {
     for (const w of words) if (!stop.has(w)) { counts.set(w, (counts.get(w) || 0) + 1); if (!L.wordColors.has(w)) L.wordColors.set(w, colorOf(w) || color); }
     L.words = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 50);
     L.newTexts.push({ text, color });
-    if (j % 4 === 0) L.cards.push({ text, color });
   }
   for (let k = 0; k < 10; k++) say();
   L.newTexts.length = 0;

@@ -68,7 +68,7 @@ $('apiUrl').textContent = base + '/api/text?key=' + Desk.key;
 $('sseUrl').textContent = base + '/api/texts/stream?key=' + Desk.key;
 let snap = null;
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const SHORT = { screen: 'Card', cloud: 'Cloud', crowd: 'Crowd', phones: 'Phones', color: 'Colour', osc: 'OSC' };
+const SHORT = { cloud: 'Cloud', crowd: 'Crowd', phones: 'Phones', color: 'Colour', osc: 'OSC' };
 function ago(t) { const s = Math.round((Date.now() - t) / 1000); return s < 60 ? `${s}s ago` : `${Math.round(s / 60)} min ago`; }
 function render() {
   if (!snap) return;

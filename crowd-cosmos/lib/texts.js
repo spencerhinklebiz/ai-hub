@@ -12,7 +12,6 @@ const INVISIBLE = new RegExp('[' + [[0, 31], [127, 159], [0x200b, 0x200f], [0x20
 function escapeCp(n) { return '\\u' + n.toString(16).padStart(4, '0'); }
 
 const ROUTES = {
-  screen: 'Big screen: message card',
   cloud: 'Big screen: word cloud',
   crowd: 'Scroll across the crowd\'s phones',
   phones: 'Pop up on every phone',
@@ -68,7 +67,7 @@ function safeEqual(a, b) {
 class TextDesk extends EventEmitter {
   constructor(opts) {
     super();
-    this.opts = Object.assign({ mode: 'review', maxLen: 120, perSenderMs: 8000, perSenderMax: 12, routes: ['screen', 'cloud', 'osc'], blocklistFile: null, now: () => Date.now() }, opts || {});
+    this.opts = Object.assign({ mode: 'review', maxLen: 120, perSenderMs: 8000, perSenderMax: 12, routes: ['cloud', 'osc'], blocklistFile: null, now: () => Date.now() }, opts || {});
     this.mode = this.opts.mode;
     this.routes = new Set(this.opts.routes.filter((r) => ROUTES[r]));
     this.salt = crypto.randomBytes(16);

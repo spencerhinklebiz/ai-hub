@@ -95,7 +95,7 @@ async function phoneLights(browser, base, show, errors) {
   await b.waitForTimeout(400);
   const pend = show.texts.pending.find((m) => m.text === 'we love the moon');
   if (!pend) errors.push('phone-lights: the word did not reach the texts desk');
-  else show.texts.approve(pend.id, ['phones', 'screen']);
+  else show.texts.approve(pend.id, ['phones', 'cloud']);
   await a.waitForTimeout(500);
   if (!(await a.isVisible('#banner'))) errors.push('phone-lights: the approved text did not pop up on the other phone');
   await a.screenshot({ path: path.join(path.resolve(process.argv[2] || 'shots'), 'phone-text-banner.png') });

@@ -21,7 +21,7 @@
   // Phone lights, votes, duets and texts arrive here, for the lights and words modes and the overlays.
   const clock = new ClockSync.ClockSync();
   env.serverNow = () => clock.now();
-  env.live = { cue: { fx: 'black', t0: 0 }, prev: null, golden: null, vote: null, tally: null, voteEnd: null, duets: [], cards: [], words: [], wordColors: new Map(), newTexts: [], mapping: null };
+  env.live = { cue: { fx: 'black', t0: 0 }, prev: null, golden: null, vote: null, tally: null, voteEnd: null, duets: [], words: [], wordColors: new Map(), newTexts: [], mapping: null };
   function onLive(m) {
     const L = env.live;
     switch (m.type) {
@@ -36,7 +36,6 @@
         L.words = m.words || L.words;
         for (const w of m.msg.words) { const k = w.toLowerCase().replace(/[^\p{L}\p{N}'♥]/gu, ''); if (k && !L.wordColors.has(k)) L.wordColors.set(k, m.msg.color); }
         L.newTexts.push(m.msg);
-        if (m.routes.includes('screen')) L.cards.push({ text: m.msg.text, color: m.msg.color });
         break;
       default: break;
     }
