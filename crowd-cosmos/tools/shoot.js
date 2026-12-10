@@ -43,12 +43,28 @@ const PAGES = [
       await page.close();
       console.log('shot', name);
     }
-    for (const [name, extra] of [['earth-index', '/earth/']]) {
+    const EARTH = [
+      ['earth-index', '/earth/?sim=1', 6000],
+      ['earth-weather', '/earth/weather.html?sim=1', 6000],
+      ['earth-quakes', '/earth/quakes.html?sim=1', 5000],
+      ['earth-tides', '/earth/tides.html?sim=1', 7000],
+      ['earth-aurora', '/earth/aurora.html?sim=1', 4000],
+      ['earth-flock', '/earth/flock.html?sim=1', 7000],
+      ['earth-wiki', '/earth/wiki.html?sim=1', 7000],
+      // Without ?sim=1 the piece tries the real feed first; here it is blocked, so this checks the fallback.
+      ['earth-quakes-fallback', '/earth/quakes.html', 12000],
+    ];
+    for (const [name, extra, wait] of EARTH) {
       if (only && !only.includes(name)) continue;
       const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
       page.on('pageerror', (e) => errors.push(`${name}: ${e.message}`));
       await page.goto(base + extra);
-      await page.waitForTimeout(1500);
+      await page.waitForTimeout(wait);
+      if (name.endsWith('fallback')) {
+        const badge = await page.textContent('.e-badge');
+        if (!/Simulated|Live/.test(badge)) errors.push(`${name}: badge still says "${badge}"`);
+        console.log(`  ${name} badge: ${badge.trim()}`);
+      }
       await page.screenshot({ path: path.join(out, `${name}.png`) });
       await page.close();
       console.log('shot', name);

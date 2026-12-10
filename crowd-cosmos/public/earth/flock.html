@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Flight flock</title></head>
+<body>
+<script src="earth.js"></script>
+<script>
+/* global Earth */
+// #17 Flight flock. Live aircraft positions around the venue (public ADS-B feeds) become a
+// murmuration: each plane leads a small flock of glowing birds, and birds keep their distance
+// from every other bird. Altitude sets the colour: low and warm near the ground, cool and small up high.
+// ?lat=&lon= sets the centre (default Los Angeles), ?nm= the radius in nautical miles (default 80).
+const P = Earth.params;
+const CENTER = { lat: +(P.get('lat') || 34.0522), lon: +(P.get('lon') || -118.2437) };
+const RADIUS_NM = Math.min(250, +(P.get('nm') || 80));
+const PER_PLANE = 12, MAX_BIRDS = 1800;
+const PROVIDERS = [
+  ['airplanes.live', (c) => `https://api.airplanes.live/v2/point/${c.lat}/${c.lon}/${RADIUS_NM}`],
+  ['adsb.lol', (c) => `https://api.adsb.lol/v2/point/${c.lat}/${c.lon}/${RADIUS_NM}`],
+];
+let planes = new Map(), birds = [], source = 'sim', provider = null, fetchedAt = 0;
+
+const E = Earth.setup({
+  title: 'Flight flock',
+  subtitle: "Every plane in the sky around the venue right now, each leading a flock of birds. Warm and low near the ground, cool and small up high.",
+  frame,
+});
+
+// nautical miles east/north of the centre
+function toLocal(lat, lon) {
+  const dy = (lat - CENTER.lat) * 60;
+  const dx = (lon - CENTER.lon) * 60 * Math.cos(CENTER.lat * Math.PI / 180);
+  return { x: dx, y: dy };
+}
+
+async function poll() {
+  const list = provider ? PROVIDERS.filter((p) => p[0] === provider) : PROVIDERS;
+  for (const [name, url] of list) {
+    try {
+      const data = await Earth.fetchJSON(url(CENTER), 9000);
+      const seen = new Set();
+      for (const a of data.ac || data.aircraft || []) {
+        if (a.lat == null || a.lon == null) continue;
+        const alt = a.alt_baro === 'ground' ? 0 : +(a.alt_baro ?? a.alt_geom ?? 0);
+        const id = a.hex;
+        seen.add(id);
+        const loc = toLocal(a.lat, a.lon);
+        const p = planes.get(id) || { id, birdsMade: false };
+        Object.assign(p, { ...loc, alt, gs: +(a.gs || 0), track: +(a.track || 0), flight: (a.flight || '').trim(), at: Date.now() });
+        planes.set(id, p);
+      }
+      for (const id of [...planes.keys()]) if (!seen.has(id)) planes.delete(id);
+      provider = name; source = 'live'; fetchedAt = Date.now();
+      E.status('live', `Live · ${name} ADS-B, ${RADIUS_NM} nm around the venue`);
+      setTimeout(poll, 10000);
+      return;
+    } catch (e) { /* next provider */ }
+  }
+  if (source !== 'live') {
+    source = 'sim';
+    E.status('sim', 'Simulated air traffic (the live ADS-B feeds are not reachable from here)');
+    simulate();
+  } else {
+    setTimeout(poll, 20000); // a live feed hiccuped: keep the last positions and retry
+  }
+}
+poll();
+
+function simulate() {
+  const r = Earth.rng(7);
+  // Approaches lining up on a runway at the centre, departures climbing out, overflights high up.
+  for (let i = 0; i < 70; i++) {
+    const kind = r();
+    let p;
+    if (kind < 0.35) { const d = 10 + r() * 60; p = { x: d, y: (r() - 0.5) * 4, alt: d * 320, gs: 150 + d * 2, track: 270 }; }
+    else if (kind < 0.6) { const d = 5 + r() * 50, a = (r() < 0.5 ? 250 : 200) + r() * 40; p = { x: -Math.sin(a * Math.PI / 180) * -d, y: Math.cos(a * Math.PI / 180) * d, alt: d * 400, gs: 180 + d * 3, track: a }; }
+    else { const a = r() * 360; p = { x: (r() - 0.5) * 160, y: (r() - 0.5) * 160, alt: 28000 + r() * 12000, gs: 420 + r() * 80, track: a }; }
+    planes.set('sim' + i, { id: 'sim' + i, ...p, flight: '', at: Date.now(), sim: true });
+  }
+}
+
+function frame(ctx, W, H, dt, time) {
+  // Dead-reckon planes between updates (knots -> nm/s).
+  for (const p of planes.values()) {
+    const v = p.gs / 3600 * dt;
+    p.x += Math.sin(p.track * Math.PI / 180) * v;
+    p.y += Math.cos(p.track * Math.PI / 180) * v;
+    if (p.sim && (Math.abs(p.x) > RADIUS_NM * 1.3 || Math.abs(p.y) > RADIUS_NM * 1.3)) { p.x = -p.x * 0.95; p.y = -p.y * 0.95; }
+    if (p.sim && p.track === 270 && p.x < 0.5) { p.x = 60 + Math.random() * 10; p.alt = 19000; }
+  }
+  // Birds: create flocks for new planes, drop birds whose plane left.
+  for (const p of planes.values()) {
+    if (p.birdsMade || birds.length > MAX_BIRDS) continue;
+    p.birdsMade = true;
+    for (let k = 0; k < PER_PLANE; k++) birds.push({ lead: p.id, x: p.x + (Math.random() - 0.5) * 3, y: p.y + (Math.random() - 0.5) * 3, vx: 0, vy: 0, wob: Math.random() * 10 });
+  }
+  birds = birds.filter((b) => planes.has(b.lead));
+  const scale = Math.min(W, H) / (RADIUS_NM * 2.1);
+  const cx = W / 2, cy = H / 2;
+  // Spatial hash for separation.
+  const cell = 3, hash = new Map();
+  for (const b of birds) { const k = Math.floor(b.x / cell) + ',' + Math.floor(b.y / cell); (hash.get(k) || hash.set(k, []).get(k)).push(b); }
+  for (const b of birds) {
+    const p = planes.get(b.lead);
+    // seek a point orbiting the plane, so each flock swirls
+    const orbit = 2.2 + Math.sin(time * 0.7 + b.wob) * 1.4;
+    const tx = p.x + Math.cos(time * 1.3 + b.wob) * orbit, ty = p.y + Math.sin(time * 1.1 + b.wob * 1.7) * orbit;
+    let ax = (tx - b.x) * 0.9, ay = (ty - b.y) * 0.9;
+    const gx = Math.floor(b.x / cell), gy = Math.floor(b.y / cell);
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      for (const o of hash.get((gx + i) + ',' + (gy + j)) || []) {
+        if (o === b) continue;
+        const dx = b.x - o.x, dy = b.y - o.y, d2 = dx * dx + dy * dy;
+        if (d2 < 0.5 && d2 > 1e-6) { ax += dx / d2 * 0.08; ay += dy / d2 * 0.08; }
+      }
+    }
+    b.vx = (b.vx + ax * dt) * Math.exp(-dt * 0.9);
+    b.vy = (b.vy + ay * dt) * Math.exp(-dt * 0.9);
+    b.x += (b.vx + Math.sin(p.track * Math.PI / 180) * p.gs / 3600) * dt;
+    b.y += (b.vy + Math.cos(p.track * Math.PI / 180) * p.gs / 3600) * dt;
+  }
+  // Draw
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = 'rgba(2,3,10,0.2)'; ctx.fillRect(0, 0, W, H);
+  // range rings around the venue
+  ctx.strokeStyle = 'rgba(140,160,255,0.08)'; ctx.lineWidth = 1;
+  for (let r = 20; r <= RADIUS_NM; r += 20) { ctx.beginPath(); ctx.arc(cx, cy, r * scale, 0, Math.PI * 2); ctx.stroke(); }
+  ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.beginPath(); ctx.arc(cx, cy, Math.max(2, W / 600), 0, Math.PI * 2); ctx.fill();
+  ctx.globalCompositeOperation = 'lighter';
+  for (const b of birds) {
+    const p = planes.get(b.lead);
+    const k = Math.max(0, Math.min(1, p.alt / 38000));
+    const hue = 30 + k * 170; // orange low -> cyan high
+    const sx = cx + b.x * scale, sy = cy - b.y * scale;
+    const ang = Math.atan2(-(b.vy + Math.cos(p.track * Math.PI / 180) * 0.1), b.vx + Math.sin(p.track * Math.PI / 180) * 0.1);
+    const size = (9 - k * 5) * W / 1600;
+    const flap = Math.sin(time * 9 + b.wob) * 0.6;
+    ctx.strokeStyle = `hsla(${hue},95%,58%,0.45)`;
+    ctx.lineWidth = Math.max(1, size * 0.35);
+    ctx.beginPath();
+    ctx.moveTo(sx + Math.cos(ang + 2.4 + flap) * size, sy + Math.sin(ang + 2.4 + flap) * size);
+    ctx.lineTo(sx, sy);
+    ctx.lineTo(sx + Math.cos(ang - 2.4 - flap) * size, sy + Math.sin(ang - 2.4 - flap) * size);
+    ctx.stroke();
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  // A few callsigns, quietly
+  ctx.font = `500 ${H * 0.014}px system-ui`; ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.textAlign = 'left';
+  let shownCount = 0;
+  for (const p of planes.values()) { if (!p.flight || shownCount > 12) continue; shownCount++; ctx.fillText(p.flight, cx + p.x * scale + 8, cy - p.y * scale - 8); }
+  const high = [...planes.values()].filter((p) => p.alt > 20000).length;
+  E.stats(`<b>${planes.size}</b> planes in the air nearby<br>${high} cruising above 20,000 ft${source === 'live' ? `<br>updated ${Earth.ago(Date.now() - fetchedAt)}` : ''}`);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Market tides</title></head>
+<body>
+<script src="earth.js"></script>
+<script>
+/* global Earth */
+// #15 Market tides. Live trades for bitcoin, ether and solana become three layers of sea.
+// Choppiness = how jumpy the price has been in the last two minutes. Colour = the direction
+// over the last minute (rising -> teal, falling -> magenta). Big single trades throw up spray.
+// Calm markets look calm.
+const ASSETS = [
+  { id: 'SOL', cb: 'SOL-USD', kr: 'SOL/USD', hueUp: 170, depth: 0.0, price: 0 },
+  { id: 'ETH', cb: 'ETH-USD', kr: 'ETH/USD', hueUp: 180, depth: 0.5, price: 0 },
+  { id: 'BTC', cb: 'BTC-USD', kr: 'BTC/USD', hueUp: 190, depth: 1.0, price: 0 },
+];
+ASSETS.forEach((a) => { a.trades = []; a.vol = 0; a.trend = 0; a.rate = 0; a.chop = 0.2; a.hue = 220; a.phase = Math.random() * 10; });
+let spray = [], source = 'connecting', lastMsg = 0, surf = null;
+
+const E = Earth.setup({
+  title: 'Market tides',
+  subtitle: 'Live bitcoin, ether and solana trades as a sea. Jumpy prices make waves; rising turns the water teal, falling turns it magenta.',
+  sound: true,
+  onSound: startSurf,
+  frame,
+});
+
+function onTrade(asset, price, size, t) {
+  asset.price = price;
+  asset.trades.push({ t, p: price, s: size });
+  lastMsg = Date.now();
+  // A trade worth more than ~$250k throws spray.
+  if (price * size > 250000) spray.push({ a: asset, x: Math.random(), vy: -(0.3 + Math.min(1, price * size / 2e6)), y: 0, life: 1 });
+}
+
+function connectCoinbase() {
+  return new Promise((resolve, reject) => {
+    if (Earth.forceSim) return reject(new Error('sim'));
+    const ws = new WebSocket('wss://ws-feed.exchange.coinbase.com');
+    const timer = setTimeout(() => { ws.close(); reject(new Error('timeout')); }, 8000);
+    ws.onopen = () => ws.send(JSON.stringify({ type: 'subscribe', product_ids: ASSETS.map((a) => a.cb), channels: ['matches'] }));
+    ws.onmessage = (e) => {
+      const m = JSON.parse(e.data);
+      if (m.type === 'match' || m.type === 'last_match') {
+        const a = ASSETS.find((x) => x.cb === m.product_id);
+        if (a) { clearTimeout(timer); onTrade(a, +m.price, +m.size, Date.parse(m.time)); resolve('Coinbase'); }
+      }
+    };
+    ws.onerror = () => { clearTimeout(timer); reject(new Error('ws error')); };
+    ws.onclose = () => { if (source === 'Coinbase') setTimeout(start, 3000); };
+  });
+}
+function connectKraken() {
+  return new Promise((resolve, reject) => {
+    if (Earth.forceSim) return reject(new Error('sim'));
+    const ws = new WebSocket('wss://ws.kraken.com/v2');
+    const timer = setTimeout(() => { ws.close(); reject(new Error('timeout')); }, 8000);
+    ws.onopen = () => ws.send(JSON.stringify({ method: 'subscribe', params: { channel: 'trade', symbol: ASSETS.map((a) => a.kr) } }));
+    ws.onmessage = (e) => {
+      const m = JSON.parse(e.data);
+      if (m.channel === 'trade' && Array.isArray(m.data)) {
+        clearTimeout(timer);
+        for (const d of m.data) { const a = ASSETS.find((x) => x.kr === d.symbol); if (a) onTrade(a, +d.price, +d.qty, Date.parse(d.timestamp)); }
+        resolve('Kraken');
+      }
+    };
+    ws.onerror = () => { clearTimeout(timer); reject(new Error('ws error')); };
+    ws.onclose = () => { if (source === 'Kraken') setTimeout(start, 3000); };
+  });
+}
+async function start() {
+  for (const fn of [connectCoinbase, connectKraken]) {
+    try { source = await fn(); E.status('live', `Live · ${source} trades`); return; } catch (e) { /* try the next */ }
+  }
+  source = 'sim';
+  E.status('sim', 'Simulated market (live exchange feeds are not reachable from here)');
+  simulate();
+}
+start();
+
+function simulate() {
+  const seeds = { BTC: 97000, ETH: 3600, SOL: 210 };
+  ASSETS.forEach((a) => { a.price = seeds[a.id]; });
+  let regime = 0.00008, drift = 0;
+  setInterval(() => {
+    if (Math.random() < 0.01) { regime = [0.00002, 0.00008, 0.0003][Math.floor(Math.random() * 3)]; drift = (Math.random() - 0.5) * regime * 0.08; }
+    const now = Date.now();
+    ASSETS.forEach((a, i) => {
+      const n = 1 + Math.floor(Math.random() * (2 + regime * 6000));
+      for (let k = 0; k < n; k++) {
+        a.price *= Math.exp(drift * (1 + i * 0.3) + (Math.random() - 0.5) * regime * (1 + i * 0.4));
+        onTrade(a, a.price, Math.random() < 0.003 ? 20 * 97000 / a.price : Math.random() * 2000 / a.price * 10, now);
+      }
+    });
+  }, 100);
+}
+
+function analyse(a, now) {
+  a.trades = a.trades.filter((t) => now - t.t < 120000);
+  if (a.trades.length < 3) return;
+  // One price per second, then the spread of second-to-second log returns.
+  const buckets = new Map();
+  for (const t of a.trades) buckets.set(Math.floor(t.t / 1000), t.p);
+  const ps = [...buckets.entries()].sort((x, y) => x[0] - y[0]).map((e) => e[1]);
+  let s = 0, s2 = 0, n = 0;
+  for (let i = 1; i < ps.length; i++) { const r = Math.log(ps[i] / ps[i - 1]); s += r; s2 += r * r; n++; }
+  const vol = n > 1 ? Math.sqrt(Math.max(0, s2 / n - (s / n) ** 2)) : 0;
+  a.vol = vol; // standard deviation of one-second log returns
+  const old = a.trades.find((t) => now - t.t < 60000) || a.trades[0];
+  a.trend = (a.price - old.p) / old.p;
+  a.rate = a.trades.filter((t) => now - t.t < 10000).length / 10;
+}
+
+function frame(ctx, W, H, dt, time) {
+  const now = Date.now();
+  // Sky
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#03040c'); g.addColorStop(0.45, '#0b1030'); g.addColorStop(1, '#02030a');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  // Moon
+  const mg = ctx.createRadialGradient(W * 0.78, H * 0.18, 0, W * 0.78, H * 0.18, H * 0.18);
+  mg.addColorStop(0, 'rgba(230,235,255,0.9)'); mg.addColorStop(0.18, 'rgba(230,235,255,0.85)'); mg.addColorStop(0.22, 'rgba(180,190,255,0.15)'); mg.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = mg; ctx.fillRect(0, 0, W, H * 0.5);
+  let totalChop = 0;
+  ASSETS.forEach((a, layer) => {
+    analyse(a, now);
+    // Absolute scale: ~0.01% per second is an ordinary market; 0.04%+ per second is a storm.
+    const chopTarget = Math.min(3, a.vol / 1.2e-4);
+    a.chop += (Math.max(0.15, chopTarget) - a.chop) * (1 - Math.exp(-dt * 0.8));
+    totalChop += a.chop;
+    const tr = Math.max(-1, Math.min(1, a.trend * 400)); // ±0.25% over a minute is "a lot"
+    const hueT = tr >= 0 ? 220 - (220 - a.hueUp) * tr : 220 + (320 - 220) * -tr;
+    a.hue += (hueT - a.hue) * (1 - Math.exp(-dt * 0.7));
+    a.phase += dt * (0.4 + Math.min(3, a.rate / 4));
+    const baseY = H * (0.5 + layer * 0.14);
+    const amp = H * 0.011 * a.chop * (1 + layer * 0.4);
+    ctx.beginPath();
+    ctx.moveTo(0, H);
+    const pts = [];
+    for (let x = 0; x <= W; x += W / 160) {
+      const u = x / W;
+      const y = baseY
+        + Math.sin(u * 9 + a.phase) * amp
+        + Math.sin(u * 23 - a.phase * 1.7 + layer) * amp * 0.45 * a.chop
+        + Math.sin(u * 51 + a.phase * 2.3) * amp * 0.15 * a.chop * a.chop;
+      pts.push([x, y]);
+      ctx.lineTo(x, y);
+    }
+    ctx.lineTo(W, H); ctx.closePath();
+    const wg = ctx.createLinearGradient(0, baseY - amp * 2, 0, H);
+    wg.addColorStop(0, `hsla(${a.hue},70%,${38 + layer * 4}%,0.85)`);
+    wg.addColorStop(1, `hsla(${a.hue + 20},80%,6%,1)`);
+    ctx.fillStyle = wg; ctx.fill();
+    // Crest highlight
+    ctx.strokeStyle = `hsla(${a.hue},90%,78%,${0.25 + Math.min(0.5, a.chop * 0.2)})`;
+    ctx.lineWidth = Math.max(1, W / 1200);
+    ctx.beginPath(); pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.stroke();
+    a.crest = (u) => pts[Math.min(pts.length - 1, Math.round(u * (pts.length - 1)))][1];
+    // Label
+    ctx.font = `600 ${H * 0.02}px system-ui`; ctx.fillStyle = `hsla(${a.hue},80%,80%,0.85)`; ctx.textAlign = 'left';
+    const pct = (a.trend * 100).toFixed(2);
+    if (a.price) ctx.fillText(`${a.id}  ${a.price >= 1000 ? Math.round(a.price).toLocaleString() : a.price.toFixed(2)}  ${a.trend >= 0 ? '+' : ''}${pct}% in a minute`, W * 0.025, H * (0.12 + (2 - layer) * 0.035));
+  });
+  // Spray from big trades
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = spray.length - 1; i >= 0; i--) {
+    const s = spray[i];
+    if (!s.y0 && s.a.crest) s.y0 = s.a.crest(s.x);
+    s.y += s.vy * dt * H * 0.4; s.vy += dt * 1.2; s.life -= dt * 0.7;
+    if (s.life <= 0) { spray.splice(i, 1); continue; }
+    for (let k = 0; k < 6; k++) {
+      ctx.fillStyle = `hsla(${s.a.hue},90%,85%,${s.life * 0.6})`;
+      const x = s.x * W + (k - 2.5) * W * 0.004 * (1 + (1 - s.life) * 3);
+      const y = (s.y0 || H * 0.6) + s.y - Math.abs(k - 2.5) * H * 0.006;
+      ctx.beginPath(); ctx.arc(x, y, H * 0.003, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  if (spray.length > 60) spray.splice(0, spray.length - 60);
+  ctx.globalCompositeOperation = 'source-over';
+  if (surf) surf.set(totalChop / 3);
+  const v = ASSETS.reduce((m, a) => m + a.vol, 0) / ASSETS.length;
+  E.stats(`sea state <b>${v < 5e-5 ? 'calm' : v < 1.5e-4 ? 'choppy' : v < 4e-4 ? 'rough' : 'storm'}</b>${source !== 'sim' && lastMsg ? `<br>last trade ${Earth.ago(now - lastMsg)}` : ''}`);
+}
+
+// Surf: filtered noise whose loudness and brightness follow the sea state.
+function startSurf(audio) {
+  const { ctx, bus } = audio;
+  const len = ctx.sampleRate * 4;
+  const b = ctx.createBuffer(2, len, ctx.sampleRate);
+  for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); let last = 0; for (let i = 0; i < len; i++) { last = last * 0.98 + (Math.random() * 2 - 1) * 0.02; d[i] = last * 6; } }
+  const src = ctx.createBufferSource(); src.buffer = b; src.loop = true;
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 500;
+  const g = ctx.createGain(); g.gain.value = 0;
+  const lfo = ctx.createOscillator(); lfo.frequency.value = 0.12;
+  const lfoG = ctx.createGain(); lfoG.gain.value = 0.15;
+  lfo.connect(lfoG).connect(g.gain);
+  src.connect(lp).connect(g).connect(bus); src.start(); lfo.start();
+  surf = { set(level) { const t = ctx.currentTime; g.gain.setTargetAtTime(0.15 + Math.min(1, level) * 0.35, t, 1); lp.frequency.setTargetAtTime(300 + level * 1500, t, 1); } };
+}
+</script>
+</body>
+</html>

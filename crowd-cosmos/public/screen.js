@@ -124,7 +124,7 @@
   const countEl = document.getElementById('count');
   let shownCount = -1;
   function loop(t) {
-    const dt = Math.min(0.1, (t - last) / 1000);
+    const dt = Math.max(0, Math.min(0.1, (t - last) / 1000));
     last = t;
     if (current) current.frame(ctx, W, H, state, dt, env);
     if (current && current.audioFrame && env.audio) current.audioFrame(state, dt, env);

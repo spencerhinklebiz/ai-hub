@@ -1,1 +1,49 @@
-<!DOCTYPE html><title>Earth feeds</title>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Earth feeds</title>
+<style>
+  body { margin: 0; background: #04050d; color: #eef0ff; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 48px 24px 64px; }
+  h1 { font-size: 40px; margin: 0 0 6px; letter-spacing: -0.01em; }
+  .lede { color: #a5aad6; max-width: 660px; margin: 0 0 32px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 18px; }
+  a.card { display: block; text-decoration: none; color: inherit; border: 1px solid #1f2550; border-radius: 16px; overflow: hidden; background: #0a0d22; transition: transform .2s, border-color .2s; }
+  a.card:hover { transform: translateY(-3px); border-color: #4652b8; }
+  .art { height: 170px; position: relative; overflow: hidden; }
+  .art iframe { width: 1600px; height: 900px; border: 0; transform: scale(0.21); transform-origin: 0 0; pointer-events: none; }
+  .txt { padding: 14px 16px 18px; }
+  .txt b { font-size: 19px; display: block; }
+  .txt span { color: #a5aad6; font-size: 14px; }
+  .src { font-size: 12px; color: #6f76ad; margin-top: 8px; }
+  footer { margin-top: 36px; color: #6f76ad; font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Earth feeds</h1>
+  <p class="lede">Six pieces that turn live data about the planet into light and sound. Each one reads its feed in your browser as it plays. Put one on the big screen with <b>f</b> for full screen and <b>h</b> to hide the labels.</p>
+  <div class="grid" id="grid"></div>
+  <footer>When a feed can't be reached, a piece runs on a simulation and its badge says so.</footer>
+</main>
+<script>
+const PIECES = [
+  ['weather.html', 'Planet weather', 'The wind blowing across the whole planet right now, coloured by temperature.', 'Open-Meteo'],
+  ['quakes.html', 'Quake drums', 'Every earthquake of the last 24 hours as a drum loop. New quakes hit live.', 'USGS'],
+  ['tides.html', 'Market tides', 'Bitcoin, ether and solana trades as a sea. Calm markets look calm.', 'Coinbase, Kraken'],
+  ['aurora.html', 'Solar wind aurora', "An aurora driven by today's real space weather.", 'NOAA SWPC'],
+  ['flock.html', 'Flight flock', 'Planes around the venue lead flocks of glowing birds.', 'airplanes.live, adsb.lol'],
+  ['wiki.html', 'Pulse of the wiki', 'Every Wikipedia edit as a firefly. Breaking news bursts.', 'Wikimedia EventStreams'],
+];
+const q = location.search.includes('sim=1') ? '?sim=1&ui=0' : '?ui=0';
+const live = !location.search.includes('thumbs=0');
+document.getElementById('grid').innerHTML = PIECES.map(([href, t, d, src]) => `
+  <a class="card" href="${href}${location.search.includes('sim=1') ? '?sim=1' : ''}">
+    <div class="art">${live ? `<iframe src="${href}${q}&dpr=0.6" loading="lazy" tabindex="-1" title="${t}"></iframe>` : ''}</div>
+    <div class="txt"><b>${t}</b><span>${d}</span><div class="src">Data: ${src}</div></div>
+  </a>`).join('');
+</script>
+</body>
+</html>

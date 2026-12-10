@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Planet weather</title></head>
+<body>
+<script src="earth.js"></script>
+<script>
+/* global Earth */
+// #13 Planet weather. Current wind and temperature on a world grid (Open-Meteo, refreshed hourly)
+// drive thousands of drifting particles. Temperature colours them and glows faintly underneath,
+// so the continents show up on their own. No map is drawn.
+const STEP = 15; // degrees between grid points
+const LATS = [], LONS = [];
+for (let la = -75; la <= 75; la += STEP) LATS.push(la);
+for (let lo = -180; lo < 180; lo += STEP) LONS.push(lo);
+let grid = null, parts = [], source = 'sim', fetchedAt = 0, heat = null, simT = 0;
+
+const E = Earth.setup({
+  title: 'Planet weather',
+  subtitle: "The wind blowing across the whole planet right now. Colour is temperature, from polar blue to desert orange.",
+  frame,
+  onResize: (W, H) => { parts = []; for (let i = 0; i < Math.min(7000, (W * H) / 260); i++) parts.push(spawn(W, H)); heat = null; },
+});
+
+async function load() {
+  const lat = [], lon = [];
+  for (const la of LATS) for (const lo of LONS) { lat.push(la); lon.push(lo); }
+  const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.join(',')}&longitude=${lon.join(',')}&current=temperature_2m,wind_speed_10m,wind_direction_10m&wind_speed_unit=ms`;
+  try {
+    const data = await Earth.fetchJSON(url, 15000);
+    const arr = Array.isArray(data) ? data : [data];
+    grid = LATS.map(() => LONS.map(() => ({ u: 0, v: 0, temp: 0 })));
+    arr.forEach((d, i) => {
+      const r = Math.floor(i / LONS.length), c = i % LONS.length;
+      const sp = d.current.wind_speed_10m, dir = d.current.wind_direction_10m * Math.PI / 180;
+      grid[r][c] = { u: -sp * Math.sin(dir), v: -sp * Math.cos(dir), temp: d.current.temperature_2m };
+    });
+    source = 'live'; fetchedAt = Date.now(); heat = null;
+    E.status('live', 'Live · Open-Meteo current conditions, world grid');
+    setTimeout(load, 3600000);
+  } catch (e) {
+    source = 'sim';
+    E.status('sim', 'Simulated winds (the Open-Meteo feed is not reachable from here)');
+    simulate(0);
+  }
+}
+load();
+
+// Simulated atmosphere: trade winds, westerlies, polar easterlies, plus wandering storms.
+const storms = [[-40, 45, 1], [150, 35, 1], [-150, -50, -1], [60, -45, -1], [-70, 20, 1], [120, 15, 1]];
+function simulate(t) {
+  grid = LATS.map((la) => LONS.map((lo) => {
+    const lr = la * Math.PI / 180;
+    let u = -6 * Math.cos(3 * lr) * (1 + 0.3 * Math.sin(lr) ** 2);
+    let v = 2 * Math.sin(6 * lr);
+    for (const [sx, sy, spin] of storms) {
+      const cx = ((sx + t * 2 + 540) % 360) - 180, dx = ((lo - cx + 540) % 360) - 180, dy = la - sy;
+      const d2 = dx * dx + dy * dy, k = 12 * Math.exp(-d2 / 300);
+      u += -dy * k / 10 * spin * Math.sign(sy); v += dx * k / 10 * spin * Math.sign(sy);
+    }
+    // Land-ish warm patches so continents read through the temperature glow.
+    const land = Math.max(0, Math.sin((lo + 20) * Math.PI / 90) * Math.cos(la * Math.PI / 120));
+    return { u, v, temp: 58 * Math.cos(lr) - 30 + 8 * land * (la > 0 ? 1 : 0.5) };
+  }));
+}
+
+function sample(lon, lat) {
+  // bilinear over the grid, wrapping in longitude
+  const fy = (lat - LATS[0]) / STEP, fx = (lon - LONS[0]) / STEP;
+  const y0 = Math.max(0, Math.min(LATS.length - 2, Math.floor(fy))), ty = Math.max(0, Math.min(1, fy - y0));
+  const x0 = ((Math.floor(fx) % LONS.length) + LONS.length) % LONS.length, x1 = (x0 + 1) % LONS.length, tx = fx - Math.floor(fx);
+  const g = (r, c) => grid[r][c];
+  const mix = (k) => (g(y0, x0)[k] * (1 - tx) + g(y0, x1)[k] * tx) * (1 - ty) + (g(y0 + 1, x0)[k] * (1 - tx) + g(y0 + 1, x1)[k] * tx) * ty;
+  return { u: mix('u'), v: mix('v'), temp: mix('temp') };
+}
+
+function spawn(W, H) { return { x: Math.random() * W, y: Math.random() * H, life: 1 + Math.random() * 4 }; }
+
+function tempColor(t, a) {
+  // -30C deep blue -> 0 violet -> 20 rose -> 35 orange
+  const k = Math.max(0, Math.min(1, (t + 30) / 65));
+  const hue = (230 + k * 160) % 360; // blue -> violet -> magenta -> orange
+  return `hsla(${hue},85%,${52 + k * 12}%,${a})`;
+}
+
+function buildHeat(W, H) {
+  heat = document.createElement('canvas');
+  heat.width = LONS.length * 4; heat.height = LATS.length * 4 + 4;
+  const h = heat.getContext('2d');
+  for (let y = 0; y < heat.height; y++) for (let x = 0; x < heat.width; x++) {
+    const lon = -180 + (x / heat.width) * 360, lat = 90 - (y / heat.height) * 180;
+    h.fillStyle = tempColor(sample(lon, Math.max(-75, Math.min(75, lat))).temp, 1);
+    h.fillRect(x, y, 1, 1);
+  }
+}
+
+function frame(ctx, W, H, dt, time) {
+  if (!grid) return;
+  if (source === 'sim') { simT += dt; if (Math.floor(simT * 2) !== Math.floor((simT - dt) * 2)) { simulate(simT); heat = null; } }
+  if (!heat || (source === 'sim' && Math.random() < 0.01)) buildHeat(W, H);
+  // Fade trails toward a dim temperature map.
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 0.07;
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+  ctx.globalAlpha = 0.012;
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(heat, 0, 0, W, H);
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'lighter';
+  const sp = W / 1600 * 0.9;
+  ctx.lineWidth = Math.max(1, W / 1400);
+  let windSum = 0, n = 0;
+  for (const p of parts) {
+    const lon = p.x / W * 360 - 180, lat = 90 - p.y / H * 180;
+    const s = sample(lon, Math.max(-75, Math.min(75, lat)));
+    const nx = p.x + s.u * sp, ny = p.y - s.v * sp;
+    const speed = Math.hypot(s.u, s.v);
+    windSum += speed; n++;
+    ctx.strokeStyle = tempColor(s.temp, 0.15 + Math.min(0.5, speed / 25));
+    ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(nx, ny); ctx.stroke();
+    p.x = nx; p.y = ny; p.life -= dt;
+    if (p.x < 0) p.x += W; if (p.x > W) p.x -= W;
+    if (p.life <= 0 || p.y < 0 || p.y > H) Object.assign(p, spawn(W, H));
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  let hot = -99, cold = 99;
+  for (const row of grid) for (const g of row) { hot = Math.max(hot, g.temp); cold = Math.min(cold, g.temp); }
+  E.stats(`average wind <b>${(windSum / Math.max(1, n)).toFixed(1)}</b> m/s<br>${Math.round(cold)}°C to ${Math.round(hot)}°C across the grid${source === 'live' ? `<br>updated ${Earth.ago(Date.now() - fetchedAt)}` : ''}`);
+}
+</script>
+</body>
+</html>

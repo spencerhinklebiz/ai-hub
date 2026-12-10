@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Pulse of the wiki</title></head>
+<body>
+<script src="earth.js"></script>
+<script>
+/* global Earth */
+// #18 Pulse of the wiki. Every edit to every Wikipedia, live (Wikimedia EventStreams), becomes a
+// firefly rising from its language's hive. Colour = language, size = how much text changed,
+// bots are dim. When one article suddenly draws many editors, it bursts and its title appears:
+// that is usually news breaking somewhere.
+const HIVES = ['en', 'de', 'fr', 'es', 'ja', 'ru', 'it', 'zh', 'pt', 'pl', 'nl', 'ar', 'uk', 'fa', 'sv', 'he', 'ko', 'id', 'vi', 'tr', 'commons', 'wikidata'];
+const NAMES = { en: 'English', de: 'German', fr: 'French', es: 'Spanish', ja: 'Japanese', ru: 'Russian', it: 'Italian', zh: 'Chinese', pt: 'Portuguese', pl: 'Polish', nl: 'Dutch', ar: 'Arabic', uk: 'Ukrainian', fa: 'Persian', sv: 'Swedish', he: 'Hebrew', ko: 'Korean', id: 'Indonesian', vi: 'Vietnamese', tr: 'Turkish', commons: 'Commons', wikidata: 'Wikidata', other: 'other' };
+let flies = [], heat = new Map(), bursts = [], source = 'sim', rate = 0, count = 0, lastCountReset = performance.now(), lastEdit = 0;
+const perHive = new Map();
+
+const E = Earth.setup({
+  title: 'Pulse of the wiki',
+  subtitle: 'Every edit to Wikipedia in every language, live, as a firefly. When one article suddenly gets lots of editors, it bursts: usually that is news breaking.',
+  frame,
+});
+
+function hiveOf(lang) { const i = HIVES.indexOf(lang); return i >= 0 ? i : HIVES.length; }
+function hivePos(i, W, H) {
+  // Hives on a gentle spiral, the biggest wikis in the middle.
+  const n = HIVES.length + 1;
+  const a = i * 2.399963 + 0.6; // golden angle
+  const r = Math.sqrt((i + 0.6) / n) * 0.43;
+  return { x: W / 2 + Math.cos(a) * r * W * 0.95, y: H * 0.47 + Math.sin(a) * r * H * 1.05 };
+}
+function hueOf(i) { return (i * 47 + 190) % 360; }
+
+function onEdit(ev) {
+  const lang = ev.domain.startsWith('commons') ? 'commons' : ev.domain.startsWith('www.wikidata') ? 'wikidata' : ev.domain.split('.')[0];
+  const delta = Math.abs((ev.newLen || 0) - (ev.oldLen || 0));
+  const h = hiveOf(lang);
+  perHive.set(h, (perHive.get(h) || 0) + 1);
+  flies.push({ h, size: Math.min(1, Math.log10(1 + delta) / 4), bot: ev.bot, isNew: ev.type === 'new', life: 1, x: null, y: null, vx: (Math.random() - 0.5) * 0.5, vy: -0.2 - Math.random() * 0.6, tw: Math.random() * 6 });
+  if (flies.length > 4000) flies.splice(0, flies.length - 4000);
+  count++; lastEdit = Date.now();
+  if (ev.bot || !ev.title || ev.ns !== 0) return;
+  const key = lang + ':' + ev.title;
+  const now = Date.now();
+  const k = heat.get(key) || { lang, title: ev.title, users: new Set(), times: [], burst: 0 };
+  k.times.push(now); k.users.add(ev.user);
+  k.times = k.times.filter((t) => now - t < 15 * 60000);
+  heat.set(key, k);
+  if (k.users.size >= 4 && k.times.length >= 6 && now - k.burst > 5 * 60000) {
+    k.burst = now;
+    bursts.push({ h, title: k.title, lang, life: 1 });
+    for (let i = 0; i < 60; i++) flies.push({ h, size: 0.7, bot: false, isNew: true, life: 1, x: null, y: null, vx: Math.cos(i) * 2, vy: Math.sin(i) * 2, tw: i });
+  }
+}
+
+function start() {
+  if (Earth.forceSim || !window.EventSource) return simulate('Simulated edits');
+  const es = new EventSource('https://stream.wikimedia.org/v2/stream/recentchange');
+  const timer = setTimeout(() => { es.close(); simulate('Simulated edits (the Wikimedia stream is not reachable from here)'); }, 8000);
+  es.onmessage = (e) => {
+    let d; try { d = JSON.parse(e.data); } catch { return; }
+    if (d.type !== 'edit' && d.type !== 'new') return;
+    if (!/wikipedia\.org$|commons\.wikimedia\.org$|wikidata\.org$/.test(d.server_name || '')) return;
+    if (source !== 'live') { clearTimeout(timer); source = 'live'; E.status('live', 'Live · Wikimedia EventStreams, all Wikipedias'); }
+    onEdit({ domain: d.server_name, title: d.title, user: d.user, bot: d.bot, type: d.type, ns: d.namespace, oldLen: d.length && d.length.old, newLen: d.length && d.length.new });
+  };
+  es.onerror = () => { if (source !== 'live') { clearTimeout(timer); es.close(); simulate('Simulated edits (the Wikimedia stream is not reachable from here)'); } };
+}
+function simulate(text) {
+  if (source === 'sim-running') return;
+  source = 'sim-running';
+  E.status('sim', text);
+  const weights = [30, 8, 7, 6, 5, 5, 4, 3, 3, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 12, 25, 4];
+  const total = weights.reduce((a, b) => a + b, 0);
+  const pick = () => { let r = Math.random() * total; for (let i = 0; i < weights.length; i++) { r -= weights[i]; if (r <= 0) return i < HIVES.length ? HIVES[i] : 'xx'; } return 'en'; };
+  let hot = null;
+  setInterval(() => {
+    if (!hot && Math.random() < 0.004) hot = { lang: pick(), title: ['Solar eclipse', 'Election results', 'Championship final', 'Volcanic eruption', 'Album release'][Math.floor(Math.random() * 5)], left: 40 };
+    const n = Math.floor(2 + Math.random() * 4);
+    for (let i = 0; i < n; i++) {
+      const lang = pick();
+      const domain = lang === 'commons' ? 'commons.wikimedia.org' : lang === 'wikidata' ? 'www.wikidata.org' : lang + '.wikipedia.org';
+      onEdit({ domain, title: 'Article ' + Math.floor(Math.random() * 1e6), user: 'u' + Math.random(), bot: lang === 'wikidata' ? Math.random() < 0.7 : Math.random() < 0.15, type: Math.random() < 0.03 ? 'new' : 'edit', ns: 0, oldLen: 1000, newLen: 1000 + Math.round((Math.random() - 0.4) * Math.pow(10, Math.random() * 4)) });
+    }
+    if (hot && Math.random() < 0.3) {
+      const domain = hot.lang + '.wikipedia.org';
+      onEdit({ domain, title: hot.title + ' (simulated)', user: 'u' + Math.floor(Math.random() * 20), bot: false, type: 'edit', ns: 0, oldLen: 5000, newLen: 5300 });
+      if (--hot.left <= 0) hot = null;
+    }
+  }, 100);
+}
+start();
+
+function frame(ctx, W, H, dt, time) {
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = 'rgba(1,3,6,0.25)'; ctx.fillRect(0, 0, W, H);
+  if (performance.now() - lastCountReset > 2000) { rate = rate * 0.5 + (count / ((performance.now() - lastCountReset) / 1000)) * 0.5; count = 0; lastCountReset = performance.now(); }
+  // Hives glow by recent activity.
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i <= HIVES.length; i++) {
+    const p = hivePos(i, W, H);
+    const act = perHive.get(i) || 0;
+    perHive.set(i, act * Math.exp(-dt * 0.5));
+    const r = H * (0.02 + Math.min(0.06, Math.sqrt(act) * 0.006));
+    const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r * 3);
+    g.addColorStop(0, `hsla(${hueOf(i)},90%,65%,0.25)`); g.addColorStop(1, `hsla(${hueOf(i)},90%,65%,0)`);
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p.x, p.y, r * 3, 0, Math.PI * 2); ctx.fill();
+  }
+  const s = W / 1600;
+  for (let i = flies.length - 1; i >= 0; i--) {
+    const f = flies[i];
+    if (f.x == null) { const p = hivePos(f.h, W, H); f.x = p.x + (Math.random() - 0.5) * H * 0.02; f.y = p.y + (Math.random() - 0.5) * H * 0.02; }
+    f.vx += (Math.random() - 0.5) * dt * 2; f.vy += (Math.random() - 0.5) * dt * 2 - dt * 0.05;
+    f.x += f.vx * dt * 60 * s; f.y += f.vy * dt * 60 * s;
+    f.life -= dt * (f.isNew ? 0.18 : 0.28);
+    if (f.life <= 0) { flies.splice(i, 1); continue; }
+    const tw = 0.55 + 0.45 * Math.sin(time * 6 + f.tw);
+    const a = f.life * tw * (f.bot ? 0.25 : 0.9);
+    const r = (1.5 + f.size * 6 + (f.isNew ? 3 : 0)) * s;
+    ctx.fillStyle = `hsla(${hueOf(f.h)},95%,${f.isNew ? 85 : 65}%,${a})`;
+    ctx.beginPath(); ctx.arc(f.x, f.y, r, 0, Math.PI * 2); ctx.fill();
+    if (!f.bot && f.size > 0.5) { ctx.fillStyle = `hsla(${hueOf(f.h)},95%,70%,${a * 0.15})`; ctx.beginPath(); ctx.arc(f.x, f.y, r * 4, 0, Math.PI * 2); ctx.fill(); }
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  // Hive labels
+  ctx.font = `500 ${H * 0.015}px system-ui`; ctx.textAlign = 'center';
+  for (let i = 0; i <= HIVES.length; i++) {
+    const p = hivePos(i, W, H);
+    ctx.fillStyle = `hsla(${hueOf(i)},60%,80%,0.45)`;
+    ctx.fillText(NAMES[HIVES[i]] || 'other languages', p.x, p.y + H * 0.045);
+  }
+  // Breaking-news bursts
+  for (let i = bursts.length - 1; i >= 0; i--) {
+    const b = bursts[i];
+    b.life -= dt * 0.06;
+    if (b.life <= 0) { bursts.splice(i, 1); continue; }
+    const p = hivePos(b.h, W, H);
+    ctx.font = `650 ${H * 0.028}px system-ui`; ctx.fillStyle = `rgba(255,250,230,${Math.min(1, b.life * 2)})`;
+    ctx.fillText(b.title, p.x, p.y - H * 0.06 - (1 - b.life) * H * 0.05);
+  }
+  // The hottest articles right now
+  const now = Date.now();
+  const top = [...heat.values()].map((k) => ({ ...k, n: k.times.filter((t) => now - t < 15 * 60000).length })).filter((k) => k.users.size >= 3 && k.n >= 4).sort((a, b) => b.n - a.n).slice(0, 3);
+  if (heat.size > 20000) for (const [key, k] of heat) if (now - k.times[k.times.length - 1] > 15 * 60000) heat.delete(key);
+  E.stats(`<b>${rate.toFixed(0)}</b> edits a second${top.length ? '<br>busiest now: ' + top.map((k) => `${k.title} <span style="opacity:.6">(${k.lang})</span>`).join('<br>') : ''}${source === 'live' && lastEdit ? '' : ''}`);
+}
+</script>
+</body>
+</html>

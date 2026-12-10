@@ -196,7 +196,7 @@
 
   let last = performance.now();
   function loop(t) {
-    const dt = Math.min(0.1, (t - last) / 1000); last = t;
+    const dt = Math.max(0, Math.min(0.1, (t - last) / 1000)); last = t;
     if (night && view === 'lapse' && lapse.playing) frameLapse(dt);
     requestAnimationFrame(loop);
   }

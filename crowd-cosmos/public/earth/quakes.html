@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Quake drums</title></head>
+<body>
+<script src="earth.js"></script>
+<script>
+/* global Earth */
+// #14 Quake drums. The last 24 hours of earthquakes (USGS) loop as a 64-second drum pattern:
+// time of day -> position in the bar, magnitude -> which drum and how hard, depth -> pitch,
+// longitude -> stereo position. Brand-new quakes (polled every minute) hit right away.
+const LOOP_S = 64;
+const FEED_DAY = 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.geojson';
+const FEED_HOUR = 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_hour.geojson';
+let quakes = [], rings = [], seenIds = new Set(), loopPos = 0, prevLoopPos = 0, source = 'sim', lastFetch = 0;
+
+const E = Earth.setup({
+  title: 'Quake drums',
+  subtitle: "Every earthquake on Earth in the last 24 hours, played as a drum loop. Big quakes are kicks, middle ones are toms, small ones tick.",
+  sound: true,
+  frame,
+});
+
+function parse(geo) {
+  return geo.features.filter((f) => f.properties.mag != null).map((f) => ({
+    id: f.id, t: f.properties.time, mag: f.properties.mag, place: f.properties.place || '',
+    lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], depth: f.geometry.coordinates[2],
+  }));
+}
+
+async function load() {
+  try {
+    const day = parse(await Earth.fetchJSON(FEED_DAY));
+    quakes = day.sort((a, b) => a.t - b.t);
+    quakes.forEach((q) => seenIds.add(q.id));
+    source = 'live';
+    lastFetch = Date.now();
+    E.status('live', 'Live · USGS earthquakes, last 24 hours');
+    setInterval(poll, 60000);
+  } catch (e) {
+    quakes = simulateDay(Date.now());
+    source = 'sim';
+    E.status('sim', 'Simulated quakes (the USGS feed is not reachable from here)');
+    setInterval(() => { const q = simQuake(Date.now(), Math.random); quakes.push(q); quakes.shift(); hit(q, true); }, 9000);
+  }
+}
+async function poll() {
+  try {
+    const hour = parse(await Earth.fetchJSON(FEED_HOUR));
+    lastFetch = Date.now();
+    for (const q of hour) if (!seenIds.has(q.id)) { seenIds.add(q.id); quakes.push(q); hit(q, true); }
+    const cutoff = Date.now() - 86400000;
+    quakes = quakes.filter((q) => q.t >= cutoff);
+  } catch (e) { /* keep the last data; the badge still says when it was fetched */ }
+}
+load();
+
+// ---- simulator: quakes along rough plate boundaries ----
+const BOUNDARIES = [
+  [[-73, -45], [-71, -30], [-77, -12], [-81, -3], [-86, 10], [-95, 15], [-105, 19], [-115, 31], [-122, 38], [-128, 46], [-150, 59], [-165, 54], [-178, 51], [170, 53], [160, 53], [150, 46], [142, 38], [139, 33], [130, 28], [125, 18], [126, 8], [125, 1], [120, -6], [110, -8], [100, -4], [96, 3]],
+  [[178, -38], [-178, -30], [-174, -20], [-176, -15], [168, -16], [160, -9], [150, -6], [145, -4], [140, -3]],
+  [[-30, 65], [-18, 64], [-30, 52], [-38, 35], [-30, 15], [-15, 0], [-13, -20], [-15, -40], [-12, -55]],
+  [[25, 38], [35, 37], [45, 37], [52, 30], [60, 29], [70, 33], [80, 30], [88, 28], [95, 27], [98, 22]],
+  [[-60, 15], [-63, 18], [-68, 19], [-75, 19], [-83, 16]],
+];
+function simQuake(t, r) {
+  const b = BOUNDARIES[Math.floor(r() * BOUNDARIES.length)];
+  const i = Math.floor(r() * (b.length - 1)), f = r();
+  const lon = b[i][0] + (b[i + 1][0] - b[i][0]) * f + (r() - 0.5) * 3;
+  const lat = b[i][1] + (b[i + 1][1] - b[i][1]) * f + (r() - 0.5) * 3;
+  const mag = Math.min(7.2, 1 + -Math.log(1 - r() * 0.9999) / 1.15); // Gutenberg-Richter-ish
+  return { id: 'sim' + t + Math.floor(r() * 1e6), t, mag: Math.round(mag * 10) / 10, lon, lat, depth: r() < 0.8 ? 5 + r() * 40 : 70 + r() * 500, place: 'simulated' };
+}
+function simulateDay(now) {
+  const r = Earth.rng(20261210);
+  const out = [];
+  // Real days have ~300-400 quakes in the feed, many small ones in California and Alaska.
+  for (let i = 0; i < 340; i++) {
+    const q = simQuake(now - r() * 86400000, r);
+    if (r() < 0.35) { q.lon = -116 - r() * 6; q.lat = 33 + r() * 6; q.mag = Math.round((0.5 + r() * 2) * 10) / 10; q.depth = r() * 15; }
+    out.push(q);
+  }
+  return out.sort((a, b) => a.t - b.t);
+}
+
+// ---- sound ----
+function hit(q, isNew) {
+  const { x, y } = Earth.proj(q.lon, q.lat, E.W, E.H);
+  rings.push({ x, y, r: 0, max: E.H * (0.015 + Math.pow(q.mag, 2) * 0.004) * (isNew ? 2 : 1), a: 1, mag: q.mag, isNew, place: q.place });
+  const a = E.audio;
+  if (!a) return;
+  const t = a.ctx.currentTime;
+  const pan = a.ctx.createStereoPanner ? a.ctx.createStereoPanner() : null;
+  if (pan) { pan.pan.value = Math.max(-1, Math.min(1, q.lon / 180)); pan.connect(a.bus); }
+  const out = pan || a.bus;
+  const vel = Math.min(1, 0.15 + q.mag / 7);
+  if (q.mag >= 4.5) drum(a.ctx, out, t, 110, 38, 0.9, vel);          // kick
+  else if (q.mag >= 2.5) {
+    const pitch = 260 - Math.min(200, q.depth * 0.6);                  // shallow = higher tom
+    drum(a.ctx, out, t, pitch, pitch * 0.55, 0.35, vel * 0.8);
+  } else tick(a.ctx, out, t, vel * 0.5, 4000 + (q.depth < 10 ? 3000 : 0));
+}
+function drum(ctx, out, t, f0, f1, dur, vel) {
+  const o = ctx.createOscillator(); o.type = 'sine';
+  o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur * 0.5);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vel * 0.6, t + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(out); o.start(t); o.stop(t + dur + 0.05);
+}
+function tick(ctx, out, t, vel, hp) {
+  const len = Math.floor(ctx.sampleRate * 0.05);
+  const b = ctx.createBuffer(1, len, ctx.sampleRate);
+  const d = b.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 4);
+  const s = ctx.createBufferSource(); s.buffer = b;
+  const f = ctx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = hp;
+  const g = ctx.createGain(); g.gain.value = vel * 0.5;
+  s.connect(f).connect(g).connect(out); s.start(t);
+}
+
+// ---- picture ----
+function frame(ctx, W, H, dt, time) {
+  ctx.fillStyle = 'rgba(2,3,8,0.35)'; ctx.fillRect(0, 0, W, H);
+  if (!quakes.length) return;
+  const now = Date.now();
+  const t0 = now - 86400000;
+  prevLoopPos = loopPos;
+  loopPos = (loopPos + dt / LOOP_S) % 1;
+  const wrapped = loopPos < prevLoopPos;
+  // Every quake as a dot: the plate boundaries draw themselves.
+  for (const q of quakes) {
+    const { x, y } = Earth.proj(q.lon, q.lat, W, H);
+    const age = (now - q.t) / 86400000;
+    const r = Math.max(1, q.mag * 1.3) * W / 1600;
+    ctx.fillStyle = `hsla(${20 + q.depth * 0.4},90%,${55 + 20 * (1 - age)}%,${0.25 + 0.5 * (1 - age)})`;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    // Play the quakes the playhead just passed.
+    const pos = (q.t - t0) / 86400000;
+    if ((pos > prevLoopPos && pos <= loopPos) || (wrapped && (pos > prevLoopPos || pos <= loopPos))) hit(q, false);
+  }
+  // Rings
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = rings.length - 1; i >= 0; i--) {
+    const g = rings[i];
+    g.r += dt * g.max * (g.isNew ? 0.8 : 1.6); g.a -= dt * (g.isNew ? 0.35 : 0.9);
+    if (g.a <= 0) { rings.splice(i, 1); continue; }
+    ctx.strokeStyle = g.isNew ? `rgba(255,230,150,${g.a})` : `rgba(255,${120 + g.mag * 15},80,${g.a * 0.8})`;
+    ctx.lineWidth = (g.isNew ? 3 : 1.5) * W / 1600;
+    ctx.beginPath(); ctx.arc(g.x, g.y, g.r, 0, Math.PI * 2); ctx.stroke();
+    if (g.isNew && g.place && g.a > 0.5) {
+      ctx.font = `600 ${H * 0.022}px system-ui`; ctx.fillStyle = `rgba(255,240,200,${g.a})`; ctx.textAlign = 'center';
+      ctx.fillText(`M${g.mag.toFixed(1)} · ${g.place}`, g.x, g.y - g.r - H * 0.01);
+    }
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  // The day as a timeline along the bottom, with the playhead.
+  const y0 = H * 0.72, h = H * 0.05;
+  ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.fillRect(W * 0.05, y0, W * 0.9, h);
+  for (const q of quakes) {
+    const x = W * 0.05 + W * 0.9 * (q.t - t0) / 86400000;
+    const hh = h * Math.min(1, q.mag / 6);
+    ctx.fillStyle = `rgba(255,${130 + q.mag * 15},90,0.7)`;
+    ctx.fillRect(x, y0 + h - hh, Math.max(1, W / 1600), hh);
+  }
+  ctx.fillStyle = '#fff'; ctx.fillRect(W * 0.05 + W * 0.9 * loopPos, y0 - h * 0.3, Math.max(2, W / 800), h * 1.6);
+  ctx.font = `500 ${H * 0.016}px system-ui`; ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.textAlign = 'left';
+  ctx.fillText('24 hours ago', W * 0.05, y0 + h + H * 0.022);
+  ctx.textAlign = 'right'; ctx.fillText('now', W * 0.95, y0 + h + H * 0.022);
+
+  const big = quakes.reduce((a, b) => (b.mag > a.mag ? b : a), quakes[0]);
+  E.stats(`<b>${quakes.length}</b> quakes today<br>largest M${big.mag.toFixed(1)}${big.place && big.place !== 'simulated' ? ' · ' + big.place : ''}${source === 'live' ? `<br>updated ${Earth.ago(Date.now() - lastFetch)}` : ''}`);
+}
+</script>
+</body>
+</html>
