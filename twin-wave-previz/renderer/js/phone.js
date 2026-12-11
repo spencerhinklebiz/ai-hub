@@ -84,6 +84,19 @@ export class PhoneLink {
     const d = st.crowd ? st.crowd.d : 16;
     const w = st.crowd ? st.crowd.w : 16;
     const mid = front - d / 2;
+    if (st.crowd && st.crowd.round) {
+      // in the round: front, middle and back run out from the DJ toward the audience side of the
+      // booth; left and right are the crowd's sides, level with the DJ
+      const k = st.crowd.keep[1], edge = r.cy - d / 2;
+      return {
+        front: { at: [0, r.cy - k - 1], look: 'dj' },
+        middle: { at: [0, (r.cy - k + edge) / 2], look: 'dj' },
+        back: { at: [0, edge + 1], look: 'dj' },
+        left: { at: [-w / 2 + 1.5, r.cy], look: 'dj' },
+        right: { at: [w / 2 - 1.5, r.cy], look: 'dj' },
+        dj: { at: [0.9, r.cy + r.d / 2 - 0.2], z: r.h, look: 'crowd' },
+      };
+    }
     return {
       front: { at: [0, front - 1.2], look: 'dj' },
       middle: { at: [0, mid], look: 'dj' },

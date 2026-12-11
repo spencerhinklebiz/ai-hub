@@ -88,7 +88,7 @@ export class Projection {
       if (p.target.sails === 'right') return receiver.centre.x >= 0;
       return false;
     }
-    if (receiver.kind === 'fabric') return receiver.membrane ? !!p.target.membranes : p.target.sails === 'all';
+    if (receiver.kind === 'fabric') return receiver.membrane ? sideOk(p.target.membranes, receiver.centre.x) : p.target.sails === 'all';
     return false;
   }
 
@@ -109,7 +109,11 @@ export class Projection {
       for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) pts.push(new THREE.Vector3(x, y, z));
     }
     if (p.target.membranes) {
-      for (const m of this.built.membranes || []) for (const row of m.points) for (const q of row) pts.push(toV3(q));
+      for (const m of this.built.membranes || []) {
+        const all = m.points.flat().map(toV3);
+        const cx = all.reduce((s, v) => s + v.x, 0) / all.length;
+        if (sideOk(p.target.membranes, cx)) pts.push(...all);
+      }
     }
     if (!pts.length || (p.target.sails && p.target.sails !== 'none')) {
       for (const s of this.built.sails) {
@@ -325,6 +329,13 @@ export class Projection {
     masks.push({ name: `canvas_template_${this.stage.key}.png`, canvas: tpl });
     return masks;
   }
+}
+
+// Fabric pieces a projector covers: true or 'all', or only those left or right of centre.
+function sideOk(t, x) {
+  if (t === 'left') return x < 0;
+  if (t === 'right') return x >= 0;
+  return !!t;
 }
 
 // ---------- video sources ----------

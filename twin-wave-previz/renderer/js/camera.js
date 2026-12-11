@@ -98,7 +98,7 @@ export class CameraRig {
   preset(name) {
     const st = this.stage;
     const djZ = this.djHead.z;
-    const at = (x, dist, h = EYE_HEIGHT) => new THREE.Vector3(x, h, djZ + dist);
+    const at = (x, dist, h = EYE_HEIGHT) => new THREE.Vector3(x, h, djZ + this._reach(dist));
     const look = this.focus.clone();
     const here = this.camera.position.clone();
     switch (name) {
@@ -122,7 +122,7 @@ export class CameraRig {
   // Moving presets go back and forth so they keep moving for the whole length of a song.
   shotPose(name, t = 0) {
     const djZ = this.djHead.z;
-    const at = (x, dist, h = EYE_HEIGHT) => new THREE.Vector3(x, h, djZ + dist);
+    const at = (x, dist, h = EYE_HEIGHT) => new THREE.Vector3(x, h, djZ + this._reach(dist));
     const look = this.focus.clone();
     const pingPong = (seconds) => {
       const k = (t / seconds) % 2;
@@ -139,16 +139,24 @@ export class CameraRig {
       // walk up from 30° off centre, straight toward the DJ
       case 'walkupL': case 'walkupR': {
         const a = THREE.MathUtils.degToRad(name === 'walkupL' ? -30 : 30);
-        const d = (70 + (14 - 70) * pingPong(24)) * FT;
+        const d = this._reach((70 + (14 - 70) * pingPong(24)) * FT);
         return { pos: new THREE.Vector3(d * Math.sin(a), EYE_HEIGHT, djZ + d * Math.cos(a)), look };
       }
       case 'arc': {
-        const r = 26 * FT, ang = -0.7 + 1.4 * pingPong(24);
+        const r = this._reach(26 * FT), ang = -0.7 + 1.4 * pingPong(24);
         return { pos: new THREE.Vector3(r * Math.sin(ang), EYE_HEIGHT, djZ + r * Math.cos(ang)), look };
       }
       case 'top': return { pos: new THREE.Vector3(0, 18, djZ + 14), look: new THREE.Vector3(0, 0, djZ - 2) };
       default: return null;
     }
+  }
+
+  // In the round the crowd surrounds the DJ and walls close it in, so distances from the DJ stop
+  // a metre inside the crowd's front edge instead of passing through the wall.
+  _reach(dist) {
+    const c = this.stage && this.stage.crowd;
+    if (!c || !c.round) return dist;
+    return Math.min(dist, c.d / 2 - 1);
   }
 
   _jump(pos, look) {

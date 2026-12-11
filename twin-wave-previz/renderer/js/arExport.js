@@ -307,6 +307,7 @@ export class ARExporter {
 
   _crowdCentre() {
     const st = this.app.stage;
+    if (st.crowd && st.crowd.round) return new THREE.Vector3(0, 0, -st.riser.cy); // in the round: the DJ is the middle
     const front = st.riser.cy - st.riser.d / 2 - 1.4;
     const depth = st.crowd ? st.crowd.d : 16;
     const cy = front - depth / 2;

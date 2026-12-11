@@ -1,5 +1,10 @@
 # Twin Wave Previz changes
 
+## 0.6.0
+- Ten stages in the round (group "In the round (Dec 11)"): the DJ in the middle, the crowd all round, and the structure wrapped round the outside of the crowd instead of overhead. Nothing hangs over the crowd. Six are for a 60′ × 40′ crowd and four for a 100′ × 60′ crowd: Corolla, Ripple wall, Lantern ring, Twisted fins, Crown, Arcade, Light box, Canyon, Grove and Nautilus. They use your kit and rig plus extras, and the Stage tab lists the parts and what to check for each one. The moving heads stand on 8′-6″ stands round the booth so their beams start above head height. Loads, sag and wind are not calculated.
+- Round stages scatter the crowd all round the booth, leaving a clear zone round it, and the camera views (Far, Walk up, Arc) stay inside the crowd instead of passing through the walls.
+- Video tab → each projector → "Fabric (canopy or walls)": None, All, Left half or Right half, so two projectors can split the walls between them.
+
 ## 0.5.0
 - New video source **Round bloom** (Video tab → source): a glowing disc on the scrim that breathes and throws rings outward, the "radial" look from the early renders. It uses the stage's own colours where the stage has them, and otherwise deep amber into magenta. It goes only to projectors aimed at the scrim.
 - Phone link (Phone tab → Turn on): scan the QR code with your iPhone on the same Wi-Fi.

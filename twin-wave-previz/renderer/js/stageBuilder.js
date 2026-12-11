@@ -200,6 +200,7 @@ export function buildStage(stage, shared, opts = {}) {
 
 // The rig's front edge in three.js z (stage -y): the closest structural part to the crowd.
 function frontZOf(stage) {
+  if (stage.crowd && stage.crowd.round) return -(stage.riser.cy - stage.riser.d / 2);
   let minY = Infinity;
   for (const p of stage.posts) minY = Math.min(minY, p.base[1]);
   for (const s of stage.sails) for (const c of s.corners) minY = Math.min(minY, c[1]);
@@ -336,6 +337,8 @@ function crowd(stage, count, riserH) {
   const depth = stage.crowd ? stage.crowd.d : 16;
   count = Math.round(Math.min(count * Math.max(1, (halfW * 2 * depth) / 256), count * 2.4));
   const front = -(stage.riser.cy - stage.riser.d / 2); // three z of the riser front
+  const round = stage.crowd && stage.crowd.round ? stage.crowd : null;
+  const cz = -stage.riser.cy;                          // in the round: the crowd's centre is the riser's
   const camZ = -(stage.djY - 24 * FT);
   const body = mergeGeometries([
     new THREE.CapsuleGeometry(0.2, 0.75, 3, 8).translate(0, 0.78, 0),
@@ -348,8 +351,15 @@ function crowd(stage, count, riserH) {
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
   let n = 0, na = 0, guard = 0;
   while (n < count && guard++ < count * 20) {
-    const x = (rng() * 2 - 1) * halfW;
-    const z = front + 1.4 + rng() * depth;
+    let x, z;
+    if (round) {
+      x = (rng() * 2 - 1) * halfW;
+      z = cz + (rng() * 2 - 1) * depth / 2;
+      if (Math.abs(x) < round.keep[0] && Math.abs(z - cz) < round.keep[1]) continue; // the clear zone round the DJ
+    } else {
+      x = (rng() * 2 - 1) * halfW;
+      z = front + 1.4 + rng() * depth;
+    }
     if (Math.hypot(x, z - camZ) < 2.6) continue; // leave the viewer some room
     const h = 0.9 + rng() * 0.22;
     m.compose(p.set(x, 0, z), q.identity(), s.set(1, h, 1));

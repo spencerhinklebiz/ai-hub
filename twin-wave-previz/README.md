@@ -1,6 +1,6 @@
 # Twin Wave Previz
 
-A desktop pre-viz app (Electron, three.js and Node) for the Twin Wave rigs. It loads the 44 stages from `data/previz_stages.json`, lets you walk, fly or orbit at human scale, takes live DMX from Lightkey (Art-Net or sACN), and puts live Resolume video on the scrim and sails.
+A desktop pre-viz app (Electron, three.js and Node) for the Twin Wave rigs. It loads the 64 stages from `data/previz_stages.json`, lets you walk, fly or orbit at human scale, takes live DMX from Lightkey (Art-Net or sACN), and puts live Resolume video on the scrim and sails.
 
 ## Run it on the Mac (Apple silicon)
 
@@ -81,6 +81,12 @@ The group **Immersive (Dec 9)** holds ten designs that go over and around the cr
 
 The **Stage** tab lists the parts for each design: what comes from the kit, what to buy or rent, and what to check. Masts, cables and anchors are **not engineered**: loads, sag and wind need a rigger. Spandex triangles are drawn at their nominal size. Custom sails and canopies are drawn to the shape the design needs.
 
+## Stages in the round
+
+The group **In the round (Dec 11)** holds ten designs with the DJ in the middle and the crowd all round, closed in by structure round the outside instead of overhead. They're made by `tools/round_stages.py` (it builds on `tools/immersive_stages.py`). Run `python3 tools/round_stages.py` from this folder to rebuild them. It refuses to write if a mast or guy stake lands in the crowd, if any fabric, cable or scrim is over the crowd, if a fixture stands in the crowd (the clear zone round the booth is allowed), if the walls leave any of the eight compass directions round the crowd open, or if the full owned rig isn't used.
+
+The scrim, where a design has one, stands at the edge behind the booth. The two short-throw projectors stand in the clear zone round the booth and throw over the crowd's heads at the walls on the far side.
+
 ## Backgrounds
 
 In the **View** tab, under **Background**:
@@ -133,7 +139,7 @@ To make a release:
 - M1 frame rate has not been measured.
 - Brightness is relative, not calibrated to lux.
 - Fixture light is not shadowed by the sails.
-- **Immersive stages:** none of the structure is engineered (mast and cable loads, sag, anchors, wind). Fabric sizes for custom canopies are estimates from the 3D shape.
+- **Immersive and in-the-round stages:** none of the structure is engineered (mast and cable loads, sag, anchors, wind). Fabric sizes for custom canopies are estimates from the 3D shape.
 - The laser is not drawn.
 - **Three-view recording on the M1:**
   - The speed hasn't been measured: it draws three views every frame.

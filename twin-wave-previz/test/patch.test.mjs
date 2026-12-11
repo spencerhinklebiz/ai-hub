@@ -7,9 +7,9 @@ import { normaliseStages, defaultProjectorTargets } from '../renderer/js/stageLo
 const lib = new FixtureLibrary(JSON.parse(fs.readFileSync(new URL('../data/fixture-library.json', import.meta.url))));
 const stagesJson = JSON.parse(fs.readFileSync(new URL('../data/previz_stages.json', import.meta.url)));
 
-test('loads all 54 stages with unique fixture ids per stage', () => {
+test('loads all 64 stages with unique fixture ids per stage', () => {
   const { stages } = normaliseStages(stagesJson);
-  assert.equal(stages.length, 54);
+  assert.equal(stages.length, 64);
   for (const s of stages) {
     const ids = s.fixtures.map((f) => f.id);
     assert.equal(new Set(ids).size, ids.length, `${s.key} has duplicate fixture ids`);
@@ -32,6 +32,35 @@ test('immersive stages: 6 for 60x40 and 4 for 100x60, nothing standing in the cr
     assert.equal(beams, 8, `${s.key} beams`);
     assert.equal(s.fixtures.filter((f) => f.kind === '3BAT').length, 12, `${s.key} uplights`);
     assert.ok(s.parts && s.parts.own.length && s.parts.checks.length, `${s.key} parts`);
+    assert.equal(s.projectors.length, 3, `${s.key} projectors`);
+  }
+});
+
+test('in the round: DJ in the middle, crowd all round, nothing over the crowd, structure on every side', () => {
+  const { stages } = normaliseStages(stagesJson);
+  const rd = stages.filter((s) => s.group === 'In the round (Dec 11)');
+  assert.equal(rd.length, 10);
+  const ft = (m) => Math.round(m / 0.3048);
+  assert.equal(rd.filter((s) => ft(s.crowd.w) === 60 && ft(s.crowd.d) === 40).length, 6);
+  assert.equal(rd.filter((s) => ft(s.crowd.w) === 100 && ft(s.crowd.d) === 60).length, 4);
+  for (const s of rd) {
+    assert.ok(s.crowd.round, `${s.key} round`);
+    assert.equal(s.riser.cx, 0); assert.equal(s.riser.cy, 0);
+    const [kx, ky] = s.crowd.keep;
+    const inCrowd = ([x, y]) => Math.abs(x) < s.crowd.w / 2 && Math.abs(y) < s.crowd.d / 2 && !(Math.abs(x) < kx && Math.abs(y) < ky);
+    for (const p of s.posts) {
+      assert.ok(!inCrowd(p.base), `${s.key} post ${p.id} in the crowd`);
+      for (const [, g] of p.guys) assert.ok(!inCrowd(g), `${s.key} post ${p.id} guy in the crowd`);
+    }
+    const fabric = [...s.sails.flatMap((x) => x.corners), ...s.membranes.flatMap((m) => m.points.flat()),
+      ...(s.scrim ? s.scrim.points.flat() : [])];
+    for (const p of fabric) assert.ok(!inCrowd(p), `${s.key} fabric over the crowd at ${p}`);
+    const octants = new Set(fabric.map(([x, y]) => Math.floor((Math.atan2(y, x) + Math.PI) / (Math.PI / 4)) % 8));
+    assert.equal(octants.size, 8, `${s.key} surrounds the crowd`);
+    for (const f of s.fixtures) assert.ok(!inCrowd(f.pos), `${s.key} ${f.id} in the crowd`);
+    assert.equal(s.fixtures.filter((f) => f.family === 'beam').length, 8, `${s.key} beams`);
+    assert.equal(s.fixtures.filter((f) => f.kind === '3BAT').length, 12, `${s.key} uplights`);
+    assert.ok(s.parts && s.parts.own.length && s.parts.buy.length && s.parts.checks.length, `${s.key} parts`);
     assert.equal(s.projectors.length, 3, `${s.key} projectors`);
   }
 });

@@ -538,8 +538,12 @@ export function buildPanels(app) {
         el('div', { class: 'row' }, el('label', {}, 'DJ table'),
           el('input', { type: 'checkbox', checked: !!p.target.booth, onchange: (e) => { p.target.booth = e.target.checked; refit(); } }),
           el('span', { class: 'small' }, 'map the table\'s front and sides')),
-        app.built.membranes?.length ? el('div', { class: 'row' }, el('label', {}, 'Canopy fabric'),
-          el('input', { type: 'checkbox', checked: !!p.target.membranes, onchange: (e) => { p.target.membranes = e.target.checked; refit(); } })) : null,
+        app.built.membranes?.length ? el('div', { class: 'row' }, el('label', {}, 'Fabric (canopy or walls)'), (() => {
+          const sel = el('select', { onchange: (e) => { const v = e.target.value; p.target.membranes = v === 'none' ? false : v === 'all' ? true : v; refit(); } },
+            el('option', { value: 'none' }, 'None'), el('option', { value: 'all' }, 'All'), el('option', { value: 'left' }, 'Left half'), el('option', { value: 'right' }, 'Right half'));
+          sel.value = p.target.membranes === true ? 'all' : p.target.membranes || 'none';
+          return sel;
+        })()) : null,
         el('div', { class: 'row' }, el('label', {}, 'Throw ratio'),
           el('input', { type: 'number', step: 0.01, placeholder: fitted, value: p.throwRatio ?? '', onchange: (e) => { p.throwRatio = +e.target.value || null; refit(); } }),
           el('span', { class: 'small' }, p.throwRatio ? 'from you' : `fitted: ${fitted} (blank = fit to the surfaces)`)),

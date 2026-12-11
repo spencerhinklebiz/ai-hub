@@ -46,7 +46,11 @@ function normaliseStage(s, report) {
     fabrics: s.fabrics || [],
     ropes: s.ropes || [],
     membranes: (s.membranes || []).filter((m) => Array.isArray(m.points) && m.points.length > 1),
-    crowd: s.crowd && s.crowd.w > 0 && s.crowd.d > 0 ? { w: s.crowd.w, d: s.crowd.d } : null,
+    crowd: s.crowd && s.crowd.w > 0 && s.crowd.d > 0 ? {
+      w: s.crowd.w, d: s.crowd.d,
+      // in the round: the crowd area is centred on the riser and keeps clear of `keep` (half sizes, metres)
+      round: !!s.crowd.round, keep: s.crowd.round ? (s.crowd.keep || [3.4, 2.6]) : null,
+    } : null,
     parts: s.parts || null,     // { own: [...], buy: [...], checks: [...] } for designed stages
     projectors: (s.projectors || []).map((p, i) => ({ index: i, pos: p })),
     riser: s.riser || { cx: 0, cy: -1.8288, w: 2.4384, d: 2.4384, h: 1.2192 },
@@ -110,7 +114,7 @@ export function defaultProjectorTargets(stage) {
     let span = spans && spans[i] ? spans[i] : i === 0 ? [0, 1] : i === 1 ? [0, 0.52] : [0.48, 1];
     if (n === 1) span = [0, 1];
     const t = stage.cue?.proj?.targets?.[i];
-    if (t) return { scrim: !!t.scrim && !!stage.scrim, sails: t.sails || 'none', membranes: !!t.membranes, span: [...(t.span || span)] };
+    if (t) return { scrim: !!t.scrim && !!stage.scrim, sails: t.sails || 'none', membranes: t.membranes === 'left' || t.membranes === 'right' ? t.membranes : !!t.membranes, span: [...(t.span || span)] };
     if (stage.scrim) return { scrim: true, sails: 'all', span: [...span] };
     return { scrim: false, sails: i === 0 ? 'all' : i === 1 ? 'left' : 'right', span: [0, 1] };
   });
