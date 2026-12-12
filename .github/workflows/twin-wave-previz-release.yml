@@ -1,0 +1,48 @@
+# Builds the Twin Wave Previz Mac installer on a GitHub-hosted Mac and publishes it as a GitHub
+# Release, which the app's Check for Updates reads. Runs when a tag like twin-wave-previz-v0.2.0
+# is pushed. The installer is not code-signed (no Apple Developer certificate yet).
+name: Twin Wave Previz release
+
+on:
+  push:
+    tags: ['twin-wave-previz-v*']
+
+permissions:
+  contents: write
+
+jobs:
+  mac:
+    runs-on: macos-14
+    defaults:
+      run:
+        working-directory: twin-wave-previz
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: twin-wave-previz/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - name: Tag matches package.json version
+        run: |
+          want="${GITHUB_REF_NAME#twin-wave-previz-v}"
+          have="$(node -p "require('./package.json').version")"
+          test "$want" = "$have" || { echo "Tag $want does not match package.json $have"; exit 1; }
+      - name: Build the installer
+        run: npx electron-builder --mac dmg --arm64 --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Release notes from CHANGELOG.md
+        run: |
+          v="${GITHUB_REF_NAME#twin-wave-previz-v}"
+          awk -v v="$v" '$0 ~ "^## "v"$" {on=1; next} /^## / {on=0} on' CHANGELOG.md > notes.md
+          test -s notes.md || echo "Twin Wave Previz $v" > notes.md
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/*.dmg \
+            --title "Twin Wave Previz ${GITHUB_REF_NAME#twin-wave-previz-v}" \
+            --notes-file notes.md --verify-tag

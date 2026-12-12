@@ -1,0 +1,60 @@
+{
+  "name": "twin-wave-previz",
+  "productName": "Twin Wave Previz",
+  "version": "0.8.0",
+  "description": "Real-time stage previz: 44 Twin Wave stages, live DMX (Art-Net/sACN) and Resolume video (Syphon), with three-view recording.",
+  "main": "main/main.js",
+  "private": true,
+  "author": "Intent Sound & Visions",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js test/*.test.mjs",
+    "serve": "node tools/serve.js",
+    "send-test-dmx": "node tools/send-test-dmx.js",
+    "dist": "electron-builder --mac --arm64"
+  },
+  "dependencies": {
+    "qrcode": "1.5.4",
+    "selfsigned": "5.5.0",
+    "three": "0.187.0"
+  },
+  "optionalDependencies": {
+    "node-syphon": "1.6.0"
+  },
+  "devDependencies": {
+    "electron": "45.6.1",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.intentsoundvisions.twinwavepreviz",
+    "productName": "Twin Wave Previz",
+    "files": [
+      "main/**",
+      "renderer/**",
+      "data/**",
+      "package.json",
+      "node_modules/**"
+    ],
+    "asarUnpack": [
+      "node_modules/node-syphon/**"
+    ],
+    "mac": {
+      "category": "public.app-category.entertainment",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "extendInfo": {
+        "NSCameraUsageDescription": "Twin Wave Previz reads video inputs (NDI Virtual Input, virtual cameras) to show them on the projection surfaces.",
+        "NSLocalNetworkUsageDescription": "Twin Wave Previz listens for Art-Net and sACN lighting data from Lightkey.",
+        "NSMicrophoneUsageDescription": "Twin Wave Previz records the song from an audio input (an audio interface or a loopback such as BlackHole) into its videos."
+      },
+      "identity": null,
+      "artifactName": "Twin-Wave-Previz-${version}-${arch}.${ext}"
+    }
+  }
+}

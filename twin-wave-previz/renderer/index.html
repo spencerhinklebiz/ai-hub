@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-Qowt31D5tlE67mm07bDLqQ3Zuw4TXTHpJLyZkORDRFE='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; connect-src 'self'" />
+  <title>Twin Wave Previz</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script type="importmap">
+    { "imports": {
+        "three": "../node_modules/three/build/three.module.js",
+        "three/addons/": "../node_modules/three/examples/jsm/"
+    } }
+  </script>
+</head>
+<body>
+  <header id="topbar">
+    <div class="brand">Twin Wave Previz</div>
+    <select id="stagePick" title="Stage"></select>
+    <div class="pills">
+      <span id="pillDmx" class="pill">DMX: waiting</span>
+      <span id="pillVideo" class="pill">Video: test grid</span>
+      <span id="pillPower" class="pill" title="Estimate from the colour power rule; model-name wattages, not measured">Power: 0 W</span>
+      <span id="pillFps" class="pill">— fps</span>
+      <button id="pillUpdate" class="pill ok" hidden>Update available</button>
+    </div>
+    <button id="btnRecord" class="rec">● Record</button>
+  </header>
+  <main>
+    <div id="viewport">
+      <canvas id="view"></canvas>
+      <canvas id="recMonitor"></canvas>
+      <div id="camBar">
+        <select id="camMode" title="Camera">
+          <option value="walk">Walk</option>
+          <option value="fly">Fly</option>
+          <option value="orbit">Orbit</option>
+        </select>
+        <button data-preset="foh">Front of house</button>
+        <button data-preset="close">Close</button>
+        <button data-preset="far">Back of crowd</button>
+        <button data-preset="left">Left</button>
+        <button data-preset="right">Right</button>
+        <button data-preset="drift">Drift</button>
+        <button data-preset="walkupL">Walk up left</button>
+        <button data-preset="walkup">Walk up</button>
+        <button data-preset="walkupR">Walk up right</button>
+        <button data-preset="arc">Arc</button>
+        <button data-preset="top">Top</button>
+      </div>
+      <div id="label"></div>
+      <div id="placeBanner" hidden><span></span> <button id="placeCancel">Cancel</button></div>
+      <div id="editBar" hidden><span></span> <button id="editMove" title="Then click where it goes">Move</button> <button id="editAim" title="Then click what it points at">Aim</button> <button id="editReset" title="Put it back as the stage design has it">Reset</button> <button id="editDone">Done</button></div>
+      <div id="hint">Drag to look · WASD to walk · Shift to hurry · Tab hides the panels</div>
+    </div>
+    <aside id="panel">
+      <nav id="tabs">
+        <button data-tab="stage" class="on">Stage</button>
+        <button data-tab="patch">Patch</button>
+        <button data-tab="fixtures">Fixture types</button>
+        <button data-tab="dmx">DMX in</button>
+        <button data-tab="video">Video</button>
+        <button data-tab="view">View</button>
+        <button data-tab="record">Record</button>
+        <button data-tab="phone">Phone</button>
+      </nav>
+      <section id="tab-stage" class="tab on"></section>
+      <section id="tab-patch" class="tab"></section>
+      <section id="tab-fixtures" class="tab"></section>
+      <section id="tab-dmx" class="tab"></section>
+      <section id="tab-video" class="tab"></section>
+      <section id="tab-view" class="tab"></section>
+      <section id="tab-record" class="tab"></section>
+      <section id="tab-phone" class="tab"></section>
+    </aside>
+  </main>
+  <div id="toast"></div>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
