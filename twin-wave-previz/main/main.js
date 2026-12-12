@@ -214,6 +214,21 @@ ipcMain.handle('save-binary', async (_e, { title, defaultName, data }) => {
   return r.filePath;
 });
 
+// design report: the renderer builds an HTML page; it is printed to PDF in a hidden window
+ipcMain.handle('html-to-pdf', async (_e, html) => {
+  const tmp = path.join(app.getPath('temp'), `twp-report-${process.pid}-${Date.now()}.html`);
+  fs.writeFileSync(tmp, html);
+  const w = new BrowserWindow({ show: false, width: 816, height: 1056, webPreferences: { offscreen: false, javascript: false, sandbox: true } });
+  try {
+    await w.loadFile(tmp);
+    const pdf = await w.webContents.printToPDF({ pageSize: 'Letter', printBackground: true, margins: { marginType: 'custom', top: 0.4, bottom: 0.4, left: 0.4, right: 0.4 } });
+    return new Uint8Array(pdf);
+  } finally {
+    w.destroy();
+    fs.rmSync(tmp, { force: true });
+  }
+});
+
 ipcMain.handle('save-files-to-folder', async (_e, { title, files }) => {
   const r = await dialog.showOpenDialog(win, { title, properties: ['openDirectory', 'createDirectory'] });
   if (r.canceled || !r.filePaths[0]) return null;

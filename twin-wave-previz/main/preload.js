@@ -46,6 +46,7 @@ window.previz = {
   openFile: (title, extensions, opts = {}) => ipcRenderer.invoke('open-file', { title, extensions, ...opts }),
   readBinary: (file) => ipcRenderer.invoke('read-binary', { file }),
   saveText: (title, defaultName, text) => ipcRenderer.invoke('save-text', { title, defaultName, text }),
+  htmlToPdf: (html) => ipcRenderer.invoke('html-to-pdf', html),
   saveBinary: (title, defaultName, data) => ipcRenderer.invoke('save-binary', { title, defaultName, data }),
   saveFilesToFolder: (title, files) => ipcRenderer.invoke('save-files-to-folder', { title, files }),
   dmxConfig: (cfg) => ipcRenderer.invoke('dmx-config', cfg),

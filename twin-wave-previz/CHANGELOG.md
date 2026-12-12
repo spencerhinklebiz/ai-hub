@@ -1,5 +1,8 @@
 # Twin Wave Previz changes
 
+## 0.8.0
+- **Design report (PDF)** (Stage tab → Design report (PDF)…): one click saves a PDF of the current stage, ready to send to a rigger or a client. It has two pictures (your current view and one from above), the idea and key numbers, a top plan and front and side elevations drawn to scale on a 10′ grid (masts, guys, bars, cables, fabric, the crowd area, every fixture and every projector with its throw line), the parts list (from the kit, to buy or rent), the checks, a projector table (position, what it hits, throw distance, throw ratio, image width, lumens) and a fixture schedule with profile, DMX address and position. Fixtures you moved in the fixture editor are drawn where you put them and marked "(moved)". If nothing is lit when you make it, the pictures use the Warm wash look. Loads, sag and wind are not calculated, and the report says so.
+
 ## 0.7.0
 - **Shadows.** Fixture light now stops at solid things: sails, solid walls, the scrim, the booth, riser and stacks, the DJ and the crowd all cast shadows, so a raking flood throws people's shadows across the floor and the booth shadows the floor behind it. Gauze lets light through, and LED tubes cast none. View tab → Shadows turns them off if the laptop slows down. Moving heads redraw their shadows as they move; still fixtures cost nothing once drawn.
 - **Built-in looks** (DMX tab → Built-in looks): Warm wash, Mirrored fan, Crowd sweep, Colour chase and Strobe hit, to preview a stage without Lightkey. Each look writes DMX through your patch (same universes, addresses, profiles, inverts and offsets Lightkey would use), and moving heads always move mirrored and in unison. While a look plays, DMX from Lightkey is not shown; Off (Lightkey) shows it again.

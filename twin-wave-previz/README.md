@@ -87,6 +87,10 @@ The group **In the round (Dec 11)** holds ten designs with the DJ in the middle 
 
 The scrim, where a design has one, stands at the edge behind the booth. The two short-throw projectors stand in the clear zone round the booth and throw over the crowd's heads at the walls on the far side.
 
+## Design report
+
+Stage tab → **Design report (PDF)…** saves a PDF of the current stage for a rigger or a client: two pictures, the idea and key numbers, a top plan and front and side elevations to scale (10′ grid), the parts list and checks, a projector table with throw distances, and a fixture schedule with DMX addresses. It needs the desktop app (the browser build can't print to PDF). Throw distance is measured along each projector's lens axis to the first surface it hits.
+
 ## Backgrounds
 
 In the **View** tab, under **Background**:
@@ -141,6 +145,7 @@ To make a release:
 - Shadows: drawn per fixture at 256 × 256, so small things (cables, fixture bodies) don't cast them, and very wide floods (over 150°) are unshadowed at their edges. The frame rate with shadows on hasn't been measured on the M1.
 - Built-in looks are written for the default profiles' behaviour; a fixture with an unusual profile may show a different colour or aim than intended.
 - **Immersive and in-the-round stages:** none of the structure is engineered (mast and cable loads, sag, anchors, wind). Fabric sizes for custom canopies are estimates from the 3D shape.
+- Design report: checked as PDFs made on Linux, not yet on the Mac. The drawings show positions only; nothing in them is engineered.
 - The laser is not drawn.
 - **Three-view recording on the M1:**
   - The speed hasn't been measured: it draws three views every frame.

@@ -38,6 +38,7 @@ export function getBridge() {
     }),
     readBinary: async () => ({ error: 'Not available in a browser.' }),
     saveText: async (_t, name, text) => download(name, new Blob([text], { type: 'application/json' })),
+    htmlToPdf: async () => null, // a PDF needs the desktop app
     saveBinary: async (_t, name, data) => download(name, new Blob([data])),
     saveFilesToFolder: async (_t, files) => { files.forEach((f) => download(f.name, new Blob([f.data]))); return 'Downloads'; },
     dmxConfig: async () => ({ artnet: false, sacn: false, universes: [], errors: ['DMX input needs the desktop app.'], addresses: [] }),

@@ -7,6 +7,7 @@ import { FAMILY_LABEL } from './lightkey.js';
 import { BACKGROUNDS } from './backgrounds.js';
 import { LOOKS } from './looks.js';
 import { BOOTHS } from './booths.js';
+import { buildReport } from './report.js';
 
 function fill(node, ...kids) {
   node.replaceChildren(...kids.flat().filter((k) => k !== null && k !== undefined && k !== false));
@@ -133,6 +134,16 @@ export function buildPanels(app) {
       el('div', { class: 'row' },
         el('button', { onclick: () => app.menu('screenshot') }, 'Save screenshot…'),
         el('button', { onclick: () => app.menu('export-masks') }, 'Export projector masks…')),
+      el('div', { class: 'row' },
+        el('button', { title: 'Plan, front and side drawings, parts, checks and projector throws, as a PDF for a rigger or a client', onclick: async (e) => {
+          const b = e.currentTarget; b.disabled = true;
+          try {
+            const pdf = await app.bridge.htmlToPdf(buildReport(app));
+            if (!pdf) { app.toast('The design report needs the desktop app.', true); return; }
+            const r = await app.bridge.saveBinary('Save the design report', `${app.stage.key}-report.pdf`, pdf);
+            if (r) app.toast(`Saved ${r}`);
+          } catch (err) { app.toast(`Design report: ${err.message}`, true); } finally { b.disabled = false; }
+        } }, 'Design report (PDF)…')),
       el('p', { class: 'small' }, 'A show file keeps the patch, your fixture types, the video layout, projector settings and the view.'),
     );
   }
