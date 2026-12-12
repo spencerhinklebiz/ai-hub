@@ -138,7 +138,8 @@ To make a release:
 - Syphon has not been tested on a Mac yet.
 - M1 frame rate has not been measured.
 - Brightness is relative, not calibrated to lux.
-- Fixture light is not shadowed by the sails.
+- Shadows: drawn per fixture at 256 × 256, so small things (cables, fixture bodies) don't cast them, and very wide floods (over 150°) are unshadowed at their edges. The frame rate with shadows on hasn't been measured on the M1.
+- Built-in looks are written for the default profiles' behaviour; a fixture with an unusual profile may show a different colour or aim than intended.
 - **Immersive and in-the-round stages:** none of the structure is engineered (mast and cable loads, sag, anchors, wind). Fabric sizes for custom canopies are estimates from the 3D shape.
 - The laser is not drawn.
 - **Three-view recording on the M1:**

@@ -1,5 +1,11 @@
 # Twin Wave Previz changes
 
+## 0.7.0
+- **Shadows.** Fixture light now stops at solid things: sails, solid walls, the scrim, the booth, riser and stacks, the DJ and the crowd all cast shadows, so a raking flood throws people's shadows across the floor and the booth shadows the floor behind it. Gauze lets light through, and LED tubes cast none. View tab → Shadows turns them off if the laptop slows down. Moving heads redraw their shadows as they move; still fixtures cost nothing once drawn.
+- **Built-in looks** (DMX tab → Built-in looks): Warm wash, Mirrored fan, Crowd sweep, Colour chase and Strobe hit, to preview a stage without Lightkey. Each look writes DMX through your patch (same universes, addresses, profiles, inverts and offsets Lightkey would use), and moving heads always move mirrored and in unison. While a look plays, DMX from Lightkey is not shown; Off (Lightkey) shows it again.
+- **Smaller AR files.** The same stage is now about a quarter of the size (Light box: 30 MB → 6.8 MB) with nothing visible lost: vertices are shared instead of repeated, walls and scrims bake onto their own grid (smoother, no seams), and numbers are written with only the precision that matters (0.1 mm). Checked with Pixar's own USD library.
+- **Pick the lighting for AR.** On the phone page, choose "As on the laptop now" or one of the built-in looks before tapping Open in AR (also in the Phone tab next to Save AR file…). The look is frozen at its best moment with strobes held on, and the laptop goes back to what it was showing.
+
 ## 0.6.0
 - Ten stages in the round (group "In the round (Dec 11)"): the DJ in the middle, the crowd all round, and the structure wrapped round the outside of the crowd instead of overhead. Nothing hangs over the crowd. Six are for a 60′ × 40′ crowd and four for a 100′ × 60′ crowd: Corolla, Ripple wall, Lantern ring, Twisted fins, Crown, Arcade, Light box, Canyon, Grove and Nautilus. They use your kit and rig plus extras, and the Stage tab lists the parts and what to check for each one. The moving heads stand on 8′-6″ stands round the booth so their beams start above head height. Loads, sag and wind are not calculated.
 - Round stages scatter the crowd all round the booth, leaving a clear zone round it, and the camera views (Far, Walk up, Arc) stay inside the crowd instead of passing through the walls.

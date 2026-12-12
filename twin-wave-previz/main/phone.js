@@ -3,7 +3,8 @@
 // The phone link: a small web server on the local Wi-Fi that a phone reaches by scanning a QR code.
 //
 //   GET  /              the phone page (renderer/phone/index.html)
-//   GET  /stage.usdz    the stage as it looks right now, for Apple's AR Quick Look (made on request)
+//   GET  /stage.usdz    the stage as it looks right now, for Apple's AR Quick Look (made on request);
+//                       ?look=<id> freezes one of the built-in looks instead
 //   GET  /frame.jpg     the newest live picture (waits briefly for one newer than ?after=)
 //   POST /pose          where the phone looks and stands, for the live picture
 //   GET  /info          the stage name and whether the live picture is running
@@ -147,14 +148,14 @@ class PhoneServer {
     }
   }
 
-  _askExport() {
+  _askExport(look = null) {
     const win = this.getWindow();
     if (!win) return Promise.reject(new Error('The previz window is closed.'));
     const id = ++this.exportSeq;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => { this.exports.delete(id); reject(new Error('The previz took too long to make the AR file.')); }, 90000);
       this.exports.set(id, { resolve, reject, timer });
-      win.webContents.send('phone-export', id);
+      win.webContents.send('phone-export', id, look);
     });
   }
 
@@ -201,7 +202,8 @@ class PhoneServer {
       return;
     }
     if (req.method === 'GET' && p === '/stage.usdz') {
-      const data = await this._askExport();
+      const look = (url.searchParams.get('look') || '').replace(/[^\w-]/g, '').slice(0, 32) || null;
+      const data = await this._askExport(look);
       res.writeHead(200, {
         'Content-Type': 'model/vnd.usdz+zip', 'Content-Length': data.length, 'Cache-Control': 'no-store',
         'Content-Disposition': `inline; filename="${(this.info.key || 'stage').replace(/[^\w-]/g, '_')}.usdz"`,

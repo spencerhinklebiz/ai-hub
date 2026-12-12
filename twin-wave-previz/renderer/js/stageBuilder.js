@@ -247,6 +247,7 @@ function gridSurface(points, sub) {
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setIndex(idx);
   g.computeVertexNormals();
+  g.userData.gridUV = true;   // its texture coordinates don't overlap (the AR bake uses them)
   return ensureEdge(g);
 }
 

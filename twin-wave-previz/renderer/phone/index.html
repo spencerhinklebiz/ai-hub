@@ -36,6 +36,8 @@
            border-radius: 14px; padding: 14px; display: none; font-size: 14px; }
   #sheet.on { display: block; }
   #sheet a { color: var(--accent); font-weight: 600; }
+  .pick { display: block; margin: 0 0 12px; }
+  .pick select { font: 16px -apple-system, system-ui; margin-left: 8px; padding: 6px 8px; border-radius: 8px; }
 </style>
 </head>
 <body>
@@ -46,8 +48,9 @@
   <div class="card">
     <h2>Walk it in AR</h2>
     <p>The stage at full size in your camera, as it looks on the laptop right now. Walk around it and through the crowd.</p>
+    <label class="pick">Lighting <select id="arLook"><option value="">As on the laptop now</option></select></label>
     <a id="arLink" class="big" rel="ar" href="/stage.usdz#allowsContentScaling=0"><img src="/ar.svg" alt="">Open in AR</a>
-    <p class="note">It takes a few seconds to build. Pinch to shrink it to a model on the floor; tap 100% to go back to full size. Change something on the laptop, then open it again to see the change. Needs an iPhone or iPad (AR Quick Look).</p>
+    <p class="note">It takes a few seconds to build and opens at full size. Change something on the laptop, then open it again to see the change. Needs an iPhone or iPad (AR Quick Look).</p>
   </div>
 
   <div class="card">
@@ -95,13 +98,26 @@ async function refreshInfo() {
     const j = await r.json();
     Object.assign(info, j);
     $('stage').textContent = j.title || 'Previz';
+    fillLooks(j.looks);
   } catch { $('stage').textContent = 'Not connected: is the previz still open, with Phone on?'; }
 }
 refreshInfo();
 setInterval(refreshInfo, 4000);
 
 // a fresh address each time, so AR Quick Look never shows an old copy
-$('arLink').addEventListener('click', () => { $('arLink').href = `/stage.usdz?t=${Date.now()}#allowsContentScaling=0`; });
+$('arLink').addEventListener('click', () => {
+  const look = $('arLook').value;
+  $('arLink').href = `/stage.usdz?t=${Date.now()}${look ? `&look=${encodeURIComponent(look)}` : ''}#allowsContentScaling=0`;
+});
+// the built-in looks, from the laptop
+function fillLooks(looks) {
+  const sel = $('arLook');
+  if (!looks || sel.options.length === looks.length + 1) return;
+  const keep = sel.value;
+  sel.length = 1;
+  for (const l of looks) sel.add(new Option(l.label, l.id));
+  sel.value = keep;
+}
 if (!/iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent)) {
   $('arLink').insertAdjacentHTML('afterend', '<p class="note">This phone may not open .usdz files in AR: AR Quick Look is Apple only.</p>');
 }

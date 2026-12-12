@@ -71,7 +71,7 @@ window.previz = {
     onStatus: (fn) => ipcRenderer.on('phone-status', (_e, s) => fn(s)),
     onLive: (fn) => ipcRenderer.on('phone-live', (_e, on) => fn(on)),
     onPose: (fn) => ipcRenderer.on('phone-pose', (_e, p) => fn(p)),
-    onExport: (fn) => ipcRenderer.on('phone-export', (_e, id) => fn(id)),
+    onExport: (fn) => ipcRenderer.on('phone-export', (_e, id, look) => fn(id, look)),
   },
   updates: {
     check: (opts) => ipcRenderer.invoke('update-check', opts || {}),

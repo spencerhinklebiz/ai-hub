@@ -8,6 +8,7 @@
 // says where it looks either by its motion sensors (turning the phone) or by dragging, and moves
 // by jumping to a spot (front, middle, back of the crowd, the sides, behind the DJ) or stepping.
 
+import { LOOKS } from './looks.js';
 import * as THREE from 'three';
 import { ARExporter } from './arExport.js';
 import { toV3 } from './util.js';
@@ -46,7 +47,7 @@ export class PhoneLink {
     this.ph.onStatus((s) => { this.status = s; this.app.emit('phone'); });
     this.ph.onLive((on) => { this.live = on; if (on && !this.pos) this.goSpot('front'); this.app.emit('phone'); });
     this.ph.onPose((p) => this.pose(p));
-    this.ph.onExport((id) => this._export(id));
+    this.ph.onExport((id, look) => this._export(id, look));
     this.ph.status().then((s) => { this.status = s; });
   }
 
@@ -72,7 +73,8 @@ export class PhoneLink {
 
   sendInfo() {
     if (!this.ph || !this.app.stage) return;
-    this.ph.setInfo({ title: this.app.stage.title, key: this.app.stage.key, spots: Object.keys(this.spots()) });
+    this.ph.setInfo({ title: this.app.stage.title, key: this.app.stage.key, spots: Object.keys(this.spots()),
+      looks: LOOKS.map((l) => ({ id: l.id, label: l.label })), look: this.app.looks.look?.id || null });
     if (this.pos) this.goSpot(this.spot);  // keep the same spot on the new stage
   }
 
@@ -210,11 +212,11 @@ export class PhoneLink {
     }, 'image/jpeg', 0.72);
   }
 
-  async _export(id) {
+  async _export(id, look = null) {
     this.exporting = true;
     this.app.emit('phone');
     try {
-      const data = await this.exporter.exportUSDZ();
+      const data = look ? await this.exportLook(look) : await this.exporter.exportUSDZ();
       this.ph.exportResult({ id, data, stats: this.exporter.lastStats });
     } catch (e) {
       console.error(e);
@@ -225,9 +227,28 @@ export class PhoneLink {
     }
   }
 
+  // One of the built-in looks, frozen at its best moment (strobes held on), then the laptop goes
+  // back to whatever it was showing.
+  async exportLook(lookId) {
+    const app = this.app;
+    const was = { look: app.looks.look, time: app.looks.time };
+    try {
+      app.looks.freeze(lookId);
+      for (let k = 0; k < 4; k++) app.rig.applyDmx(app.looks.update(0), app.time, 1);  // let colour wheels settle
+      app.rig.update(app.view, app.shared, app.cam.camera);
+      app.shadows.update(app.rig.lights || []);
+      app.shadows.update(app.rig.lights || []);  // a second pass draws any tiles over the per-frame budget
+      return await this.exporter.exportUSDZ();
+    } finally {
+      app.looks.look = was.look;
+      app.looks.time = was.time;
+      app.looks.still = false;
+    }
+  }
+
   // the same file, saved on this computer (to AirDrop, for instance)
-  async saveFile() {
-    const data = await this.exporter.exportUSDZ();
+  async saveFile(look = null) {
+    const data = look ? await this.exportLook(look) : await this.exporter.exportUSDZ();
     return this.app.bridge.saveBinary('Save the AR file', `${this.app.stage.key}.usdz`, data);
   }
 }

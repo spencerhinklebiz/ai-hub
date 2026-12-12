@@ -309,9 +309,9 @@ export class FixtureRig {
         const conc = Math.min((60 / Math.max(it.beamAngle, 1)) ** 2, 40);
         const watt = profile?.watts || 50;
         if (it.tube) {
-          lights.push({ pos: it.pos, dir: UP, col: it.color, i: I * watt * 0.012, cone: [-1, -1] });
+          lights.push({ key: it, tube: true, pos: it.pos, dir: UP, col: it.color, i: I * watt * 0.012, cone: [-1, -1] });
         } else {
-          lights.push({ pos: it.head, dir: it.dir, col: it.color, i: I * watt * 0.022 * conc, cone: [Math.cos(half * 1.25), Math.cos(half * 0.55)] });
+          lights.push({ key: it, pos: it.head, dir: it.dir, col: it.color, i: I * watt * 0.022 * conc, cone: [Math.cos(half * 1.25), Math.cos(half * 0.55)] });
         }
       }
 
@@ -344,6 +344,7 @@ export class FixtureRig {
     // strongest lights first if there are too many for the shader
     lights.sort((a, b) => b.i - a.i);
     const n = Math.min(lights.length, MAX_LIGHTS);
+    this.lights = lights.slice(0, n);   // in uniform order (shadows.js)
     uniforms.uLightCount.value = n;
     for (let k = 0; k < n; k++) {
       const L = lights[k];

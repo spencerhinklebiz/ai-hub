@@ -5,6 +5,7 @@ import { CHANNEL_TYPES, CATEGORIES, sanitiseProfile } from './patch.js';
 import { VIEW_CHOICES, pickVideoType } from './recorder.js';
 import { FAMILY_LABEL } from './lightkey.js';
 import { BACKGROUNDS } from './backgrounds.js';
+import { LOOKS } from './looks.js';
 import { BOOTHS } from './booths.js';
 
 function fill(node, ...kids) {
@@ -69,8 +70,8 @@ export function buildPanels(app) {
       const pd = $('pillDmx');
       const st = app.dmxStatus;
       const listening = st && (st.artnet || st.sacn);
-      pd.textContent = live ? 'DMX: receiving' : listening ? 'DMX: listening, nothing yet' : 'DMX: not listening';
-      pd.className = `pill ${live ? 'ok' : listening ? 'warn' : 'bad'}`;
+      pd.textContent = app.looks.active ? `Look: ${app.looks.look.label}` : live ? 'DMX: receiving' : listening ? 'DMX: listening, nothing yet' : 'DMX: not listening';
+      pd.className = `pill ${app.looks.active || live ? 'ok' : listening ? 'warn' : 'bad'}`;
       const src = app.projection.source;
       const pv = $('pillVideo');
       const hasTex = !!src.texture();
@@ -243,7 +244,10 @@ export function buildPanels(app) {
       el('p', {}, s.live ? `A phone is watching live (${ph.fps} pictures a second).` : 'No phone is watching live.'),
       el('p', {}, ph.exporting ? 'Making the AR file…' : last ? `Last AR file: ${(last.bytes / 1e6).toFixed(1)} MB at ${new Date(last.at).toLocaleTimeString()}.` : 'No AR file sent yet.'),
       el('div', { class: 'row' },
-        el('button', { onclick: async () => { try { const r = await ph.saveFile(); if (r) app.toast(`Saved ${r}`); } catch (e) { app.toast(`AR file: ${e.message}`, true); } } }, 'Save AR file…'),
+        (() => {
+          const sel = el('select', {}, el('option', { value: '' }, 'As it looks now'), ...LOOKS.map((l) => el('option', { value: l.id }, l.label)));
+          return el('span', {}, sel, ' ', el('button', { onclick: async () => { try { const r = await ph.saveFile(sel.value || null); if (r) app.toast(`Saved ${r}`); } catch (e) { app.toast(`AR file: ${e.message}`, true); } } }, 'Save AR file…'));
+        })(),
         el('button', { onclick: () => ph.stop() }, 'Turn off')),
       el('p', { class: 'small' }, 'The AR file is the look at the moment the phone opens it: lights, colours and the projected picture, but no moving beams or video. Turn on House lights (View tab) first to see unlit structure. Turning the phone to look needs the secure page: Safari warns once about its certificate, which this computer made itself.'),
       s.secureUrl ? null : el('p', { class: 'small' }, 'The secure page isn\'t running, so phones can only drag to look.'));
@@ -406,6 +410,11 @@ export function buildPanels(app) {
     const cfg = { artnet: true, sacn: true, artnetOffset: 1, ...(app.settings.dmx || {}) };
     const apply = async () => { app.settings.dmx = cfg; app.save(); app.dmxStatus = await app.bridge.dmxConfig(cfg); app.joinUniverses(); renderDmx(); };
     fill(t, 
+      el('h3', {}, 'Built-in looks'),
+      el('p', { class: 'small' }, 'Preview the stage without Lightkey. A look writes DMX through your patch, the same channels Lightkey would send. While one plays, DMX from Lightkey is not shown.'),
+      el('div', { class: 'row looks' }, ...LOOKS.map((l) => el('button', { class: app.looks.look?.id === l.id ? 'on' : '', title: l.note, onclick: () => { app.playLook(l.id); renderDmx(); } }, l.label)),
+        el('button', { class: app.looks.active ? '' : 'on', onclick: () => { app.playLook(null); renderDmx(); } }, 'Off (Lightkey)')),
+      app.looks.active ? el('p', { class: 'small' }, app.looks.look.note) : null,
       el('h3', {}, 'DMX in'),
       el('p', {}, 'Lightkey drives every fixture here. Point a Lightkey output at this computer, on the universes in the Patch tab.'),
       el('div', { class: 'row' }, el('label', {}, 'Art-Net'), el('input', { type: 'checkbox', checked: cfg.artnet, onchange: (e) => { cfg.artnet = e.target.checked; apply(); } }), el('span', { class: 'small' }, 'UDP 6454')),
@@ -595,6 +604,7 @@ export function buildPanels(app) {
       check('Fixture bodies', 'showBodies'),
       check('Crowd', 'crowd'),
       check('House lights', 'houseLights'),
+      check('Shadows', 'shadows'),
       slider('DJ glow', 'djGlow', 0, 1, 0.01),
       el('div', { class: 'row' }, el('label', {}, 'DJ table'),
         el('select', { onchange: (e) => app.setBooth(e.target.value) },

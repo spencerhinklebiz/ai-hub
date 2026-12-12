@@ -12,7 +12,8 @@
 
 import * as THREE from 'three';
 import { USDZExporter } from 'three/addons/exporters/USDZExporter.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { unzipSync, zipSync } from 'three/addons/libs/fflate.module.js';
 import { toV3 } from './util.js';
 
 const BAKE_VS = /* glsl */ `
@@ -74,7 +75,30 @@ function triangleAtlas(geom, maxSize = 1024) {
 
 // the same triangles again, wound the other way with flipped normals, so the back can be seen
 export function withBackFaces(geom) {
-  const g = geom.index ? geom.toNonIndexed() : geom;
+  if (geom.index) {
+    // indexed: the vertices again with flipped normals, and every triangle wound the other way
+    const n = geom.getAttribute('position').count;
+    const merged = new THREE.BufferGeometry();
+    for (const [k, attr] of Object.entries(geom.attributes)) {
+      const arr = new attr.array.constructor(attr.array.length * 2);
+      arr.set(attr.array);
+      arr.set(attr.array, attr.array.length);
+      if (k === 'normal') for (let i = attr.array.length; i < arr.length; i++) arr[i] = -arr[i];
+      merged.setAttribute(k, new THREE.BufferAttribute(arr, attr.itemSize, attr.normalized));
+    }
+    const src = geom.index.array;
+    const idx = new Uint32Array(src.length * 2);
+    idx.set(src);
+    for (let t = 0; t < src.length; t += 3) {
+      idx[src.length + t] = src[t] + n;
+      idx[src.length + t + 1] = src[t + 2] + n;
+      idx[src.length + t + 2] = src[t + 1] + n;
+    }
+    merged.setIndex(new THREE.BufferAttribute(idx, 1));
+    geom.dispose();
+    return merged;
+  }
+  const g = geom;
   const n = g.getAttribute('position').count;
   const merged = new THREE.BufferGeometry();
   for (const [k, attr] of Object.entries(g.attributes)) {
@@ -92,9 +116,60 @@ export function withBackFaces(geom) {
     }
     merged.setAttribute(k, new THREE.BufferAttribute(arr, size, attr.normalized));
   }
-  if (g !== geom) g.dispose();
   geom.dispose();
   return merged;
+}
+
+// Share vertices that sit at the same place with the same normal and texture coordinate: the file
+// stores each vertex once instead of once per triangle (most of an AR file is geometry text).
+function shareVertices(geom) {
+  if (geom.index) return geom;
+  const g = mergeVertices(geom, 1e-4);
+  if (g !== geom) geom.dispose();
+  return g;
+}
+
+// Rewrite the exporter's geometry text more tightly: positions to 0.1 mm, normals to 0.001,
+// texture coordinates to 0.00001 (a twentieth of a texel at 2048), no trailing zeros, no spaces in
+// lists. Nothing visible changes; the file gets much smaller. Then zip it again with every file's
+// data starting on a 64-byte boundary, as USDZ requires.
+const NUM = /-?\d+\.\d+(?:e-?\d+)?/g;
+function trimNumber(t, places) {
+  let v = Number(t).toFixed(places);
+  if (v.includes('.')) v = v.replace(/0+$/, '').replace(/\.$/, '');
+  return v === '-0' ? '0' : v;
+}
+function compactLayer(text) {
+  return text.split('\n').map((line) => {
+    const m = line.match(/^\s*(point3f\[\] points|normal3f\[\] normals|texCoord2f\[\] primvars:st|int\[\] faceVertex\w+)\s*=/);
+    if (!m) return line;
+    const places = m[1].startsWith('point') ? 4 : m[1].startsWith('normal') ? 3 : 5;
+    const head = line.slice(0, line.indexOf('=') + 1);
+    let body = line.slice(head.length);
+    if (!m[1].startsWith('int')) body = body.replace(NUM, (t) => trimNumber(t, places));
+    return head + body.replace(/, /g, ',');
+  }).join('\n');
+}
+export function compactUSDZ(data) {
+  const files = unzipSync(data);
+  const enc = new TextEncoder(), dec = new TextDecoder();
+  const out = {};
+  let offset = 0;
+  for (const [name, bytes] of Object.entries(files)) {
+    const file = name.endsWith('.usda') ? enc.encode(compactLayer(dec.decode(bytes))) : bytes;
+    const nameLen = enc.encode(name).length;
+    // local header (30 bytes) + name, then the extra field (4-byte header + padding) when needed
+    let start = offset + 30 + nameLen;
+    if (start % 64 === 0) {
+      out[name] = file;
+    } else {
+      const pad = (64 - ((start + 4) % 64)) % 64;
+      out[name] = [file, { extra: { 12345: new Uint8Array(pad) } }];
+      start += 4 + pad;
+    }
+    offset = start + file.length;
+  }
+  return zipSync(out, { level: 0, mtime: new Date() });
 }
 
 export class ARExporter {
@@ -105,6 +180,11 @@ export class ARExporter {
 
   // the stage as it looks now, as a .usdz (Uint8Array)
   async exportUSDZ() {
+    this.busy = true;
+    try { return await this._exportUSDZ(); } finally { this.busy = false; }
+  }
+
+  async _exportUSDZ() {
     const app = this.app;
     const out = new THREE.Group();
     const stats = { baked: 0, flat: 0, beams: 0 };
@@ -235,7 +315,9 @@ export class ARExporter {
     // AR Quick Look draws one side of each face only, and USDZ from three can't flag a material as
     // two-sided: give every two-sided surface (sails, scrims, gauze, beams) a back face of its own
     out.traverse((o) => {
-      if (!o.isMesh || o.material.side !== THREE.DoubleSide) return;
+      if (!o.isMesh) return;
+      o.geometry = shareVertices(o.geometry);
+      if (o.material.side !== THREE.DoubleSide) return;
       o.geometry = withBackFaces(o.geometry);
       o.material.side = THREE.FrontSide;
     });
@@ -247,8 +329,9 @@ export class ARExporter {
     });
     out.traverse((o) => { o.geometry?.dispose(); o.material?.dispose?.(); });
     dispose.forEach((t) => t.dispose());
-    this.lastStats = { ...stats, bytes: data.byteLength };
-    return data;
+    const small = compactUSDZ(data);
+    this.lastStats = { ...stats, bytes: small.byteLength, before: data.byteLength };
+    return small;
   }
 
   // a beam cone whose every edge ray stops at the first thing it meets (fabric, the floor, the DJ,
@@ -324,6 +407,7 @@ export class ARExporter {
 
   // draw a mesh into its own texture with its own surface shader; returns { geometry, texture }
   _bake(mesh, exposure) {
+    if (mesh.geometry.userData.gridUV) return this._bakeGrid(mesh, exposure);
     let g = mesh.geometry.clone();
     if (!g.getAttribute('normal')) g.computeVertexNormals();
     if (g.index) g = g.toNonIndexed();
@@ -344,6 +428,33 @@ export class ARExporter {
     eg.setAttribute('position', g.getAttribute('position').clone().applyMatrix4(mesh.matrixWorld));
     eg.setAttribute('normal', g.getAttribute('normal').clone().applyNormalMatrix(new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld)));
     eg.setAttribute('uv', g.getAttribute('bakeUV'));
+    g.dispose();
+    return { geometry: eg, texture: tex };
+  }
+
+  // A grid surface (scrim, canopy, wall) has its own non-overlapping texture coordinates: bake into
+  // those, so the geometry keeps its shared vertices and the texture has no seams. Texture size
+  // follows the surface's size (about 3 cm a texel, between 256 and 2048).
+  _bakeGrid(mesh, exposure) {
+    const g = mesh.geometry.clone();
+    if (!g.getAttribute('edge')) g.setAttribute('edge', new THREE.BufferAttribute(new Float32Array(g.getAttribute('position').count).fill(1), 1));
+    g.setAttribute('bakeUV', g.getAttribute('uv').clone());
+    g.computeBoundingBox();
+    const span = g.boundingBox.getSize(new THREE.Vector3()).applyMatrix4(new THREE.Matrix4().extractRotation(mesh.matrixWorld)).length();
+    const size = Math.min(2048, Math.max(256, THREE.MathUtils.ceilPowerOfTwo(Math.round(span / 0.03))));
+    const src = mesh.material;
+    const bakeMat = new THREE.ShaderMaterial({
+      uniforms: src.uniforms, vertexShader: BAKE_VS, fragmentShader: src.fragmentShader,
+      side: THREE.DoubleSide, depthTest: false, depthWrite: false, blending: THREE.NoBlending,
+    });
+    const pixels = this._render(g, mesh.matrixWorld, bakeMat, size);
+    bakeMat.dispose();
+    const tex = this._toTexture(pixels, size, exposure, false);
+    const eg = new THREE.BufferGeometry();
+    eg.setAttribute('position', g.getAttribute('position').clone().applyMatrix4(mesh.matrixWorld));
+    eg.setAttribute('normal', g.getAttribute('normal').clone().applyNormalMatrix(new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld)));
+    eg.setAttribute('uv', g.getAttribute('uv').clone());
+    eg.setIndex(g.index.clone());
     g.dispose();
     return { geometry: eg, texture: tex };
   }
@@ -458,9 +569,10 @@ export class ARExporter {
   _instanced(o, add) {
     const parts = [];
     const m = new THREE.Matrix4();
-    let base = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+    let base = o.geometry.clone();
     for (const k of Object.keys(base.attributes)) if (!['position', 'normal'].includes(k)) base.deleteAttribute(k);
     if (!base.getAttribute('normal')) base.computeVertexNormals();
+    base = shareVertices(base);
     for (let i = 0; i < o.count; i++) {
       o.getMatrixAt(i, m);
       parts.push(base.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(o.matrixWorld, m)));

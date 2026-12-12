@@ -14,6 +14,8 @@ import { CameraRig } from './camera.js';
 import { buildPanels } from './ui.js';
 import { MultiViewRecorder } from './recorder.js';
 import { FixtureEditor } from './fixtureEditor.js';
+import { Shadows } from './shadows.js';
+import { LookPlayer, lookById } from './looks.js';
 import { PhoneLink } from './phone.js';
 import { Background } from './backgrounds.js';
 import { LightkeyLink } from './lkLink.js';
@@ -22,7 +24,7 @@ import { toStage, NAMED } from './util.js';
 
 const DEFAULT_VIEW = {
   haze: 0.6, fixtureLevel: 1, beamLevel: 1, projectorLevel: 1, exposure: 1,
-  halos: true, washBeams: false, showBodies: true, crowd: true, houseLights: false, quality: 'medium',
+  halos: true, washBeams: false, showBodies: true, crowd: true, houseLights: false, quality: 'medium', shadows: true,
   djGlow: 0.15,                       // the DJ figure's own glow (was always full white before 0.3.3)
   booth: 'classic',                   // DJ table design (booths.js)
   background: 'none', bgLevel: 1,     // surroundings and their moonlight
@@ -41,6 +43,8 @@ class App {
     this.shared = createSharedUniforms();
     this.cam = new CameraRig(this.canvas);
     this.projection = new Projection(this.renderer, this.shared);
+    this.shadows = new Shadows(this.renderer, this.shared);
+    this.looks = new LookPlayer(this);
     this.scene.add(this.projection.coneGroup);
     this.patch = new Patch();
     this.universes = {};
@@ -143,6 +147,7 @@ class App {
     }
     this._buildRig();
     this.projection.setStage(stage, this.built, (this.settings.projectors || {})[key] || []);
+    this.shadows.setStage(this.built, { crowd: this.view.crowd });
     if (this.projection.source.kind === 'grid') this.projection.source.useGrid(this.projection.layout, this.projection.projectors.map((p) => p.name));
     else if (this.projection.source.kind === 'bloom') this.useBloom();
     if (!this.cam.setStage(stage, this.built)) this.cam.preset('foh');
@@ -405,6 +410,9 @@ class App {
     this.renderer.toneMappingExposure = v.exposure;
     this.shared.uAmbient.value.setScalar(v.houseLights ? 0.35 : 0.012);
     if (this.built) this.built.crowd.visible = v.crowd;
+    this.shadows.enabled = v.shadows !== false;
+    if (this.built && this.shadows.built === this.built && this._shadowCrowd !== v.crowd) this.shadows.setStage(this.built, { crowd: v.crowd });
+    this._shadowCrowd = v.crowd;
     if (this.built?.djWhite) this.built.djWhite.uniforms.uEmissive.value.setScalar(0.95 * v.djGlow);
     this.bg.setLevels(v.bgLevel, v.bgPhotoLevel);
     const ratio = { low: 0.7, medium: 1, high: Math.min(2, window.devicePixelRatio || 1) }[v.quality] || 1;
@@ -474,6 +482,8 @@ class App {
   }
 
   frame() {
+    // while an AR file is being written, don't draw: the writer needs the main thread
+    if (this.phone?.exporter?.busy) { this.last = performance.now(); return; }
     const now = performance.now();
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
@@ -483,8 +493,10 @@ class App {
     if (!this._fpsT) this._fpsT = now;
     if (now - this._fpsT >= 500) { this.fps = (this._fpsN * 1000) / (now - this._fpsT); this._fpsN = 0; this._fpsT = now; }
     this.cam.update(dt);
-    this.rig.applyDmx(this.universes, this.time, dt);
+    // a built-in look, while one plays, stands in for Lightkey's DMX (which keeps arriving underneath)
+    this.rig.applyDmx(this.looks.active ? this.looks.update(dt) : this.universes, this.time, dt);
     this.rig.update(this.view, this.shared, this.cam.camera);
+    this.shadows.update(this.rig.lights || []);
     this.projection.update(this.view);
     this.shared.uTime.value = this.time;
     this.phone.render();  // the phone's own view, when a phone is watching (drawn before the screen's)
@@ -495,6 +507,12 @@ class App {
 
   emit(evt) { for (const fn of this.listeners) fn(evt); }
   on(fn) { this.listeners.add(fn); }
+
+  playLook(id) {
+    if (id && lookById(id)) this.looks.play(id); else this.looks.stop();
+    this.emit('look');
+    this.phone?.sendInfo?.();
+  }
 
   dmxLive() { return performance.now() - this.dmxSeen < 2000; }
 

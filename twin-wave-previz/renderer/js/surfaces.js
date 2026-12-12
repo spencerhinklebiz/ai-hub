@@ -7,6 +7,41 @@ import * as THREE from 'three';
 
 export const MAX_LIGHTS = 64;
 export const MAX_PROJ = 3;
+export const ATLAS = 2048;      // shadow atlas size (shadows.js)
+export const ATLAS_N = 8;       // tiles per side: one per light
+const TILE = ATLAS / ATLAS_N;
+
+// GLSL used by the surface shader: 1 = lit, 0 = in shadow, soft at the edges (4 taps).
+const shadowGlsl = /* glsl */ `
+  uniform vec3 uLightShadow[${MAX_LIGHTS}];   // x: tile (-1 none), y: tan(half angle)
+  uniform sampler2D uShadowAtlas;
+  uniform float uShadowOn;
+  float lightVisible(int i, vec3 Lv, float dist) {
+    vec3 S = uLightShadow[i];
+    if (uShadowOn < 0.5 || S.x < 0.0) return 1.0;
+    vec3 f = uLightDir[i];
+    vec3 upr = abs(f.y) > 0.99 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
+    vec3 r = normalize(cross(f, upr));
+    vec3 u = cross(r, f);
+    vec3 v = -Lv;
+    float z = dot(v, f);
+    if (z <= 0.05) return 1.0;
+    vec2 ndc = vec2(dot(v, r), dot(v, u)) / (z * S.y);
+    if (abs(ndc.x) > 1.0 || abs(ndc.y) > 1.0) return 1.0;
+    vec2 cell = vec2(mod(S.x, ${ATLAS_N}.0), floor(S.x / ${ATLAS_N}.0));
+    vec2 inTile = clamp(ndc * 0.5 + 0.5, 1.5 / ${TILE}.0, 1.0 - 1.5 / ${TILE}.0);
+    vec2 uv = (cell + inTile) / ${ATLAS_N}.0;
+    float bias = 0.07 + 0.012 * dist;
+    float o = 0.75 / ${ATLAS}.0;
+    float lit = 0.0;
+    lit += step(dist, texture2D(uShadowAtlas, uv + vec2(-o, -o)).r + bias);
+    lit += step(dist, texture2D(uShadowAtlas, uv + vec2( o, -o)).r + bias);
+    lit += step(dist, texture2D(uShadowAtlas, uv + vec2(-o,  o)).r + bias);
+    lit += step(dist, texture2D(uShadowAtlas, uv + vec2( o,  o)).r + bias);
+    return lit * 0.25;
+  }
+`;
+
 
 export function createSharedUniforms() {
   const arr = (n, f) => Array.from({ length: n }, f);
@@ -29,6 +64,9 @@ export function createSharedUniforms() {
     uCanvas: { value: null },
     uHasCanvas: { value: 0 },
     uTime: { value: 0 },
+    uLightShadow: { value: arr(MAX_LIGHTS, () => new THREE.Vector3(-1, 1, 0)) },
+    uShadowAtlas: { value: null },
+    uShadowOn: { value: 0 },
   };
 }
 
@@ -77,7 +115,7 @@ const fragment = /* glsl */ `
   varying vec3 vWorld;
   varying vec3 vNormal;
   varying float vEdge;
-
+${shadowGlsl}
   float projDist(int i, vec2 uv) {
     if (i == 0) return texture2D(uProjDist0, uv).r;
     if (i == 1) return texture2D(uProjDist1, uv).r;
@@ -97,7 +135,10 @@ const fragment = /* glsl */ `
       if (cone <= 0.0) continue;
       float ndl = dot(N, L);
       ndl = uTwoSided > 0.5 ? abs(ndl) * (ndl > 0.0 ? 1.0 : 0.75) : max(ndl, 0.0);
-      light += uLightCol[i] * (cone * ndl / (d2 + 0.25));
+      if (ndl <= 0.0) continue;
+      float vis = lightVisible(i, Lv, sqrt(d2));
+      if (vis <= 0.0) continue;
+      light += uLightCol[i] * (cone * ndl * vis / (d2 + 0.25));
     }
 
     vec3 proj = vec3(0.0);
