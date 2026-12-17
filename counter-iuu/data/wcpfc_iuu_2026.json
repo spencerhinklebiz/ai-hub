@@ -1,0 +1,62 @@
+{
+  "source": "WCPFC",
+  "list_name": "WCPFC IUU Vessel List",
+  "list_year": 2026,
+  "effective_date": "2026-02-03",
+  "retrieved": "2026-12-17",
+  "provenance": {
+    "names_and_status": "WCPFC Secretariat / TCC22 outcomes (meetings.wcpfc.int)",
+    "flags": "RPOA-IUU table (secondary, provisional) and WCPFC 2020 list — NOT authoritative"
+  },
+  "note": "SEED BOOTSTRAP ONLY. Vessel names and listing status are from the official WCPFC 2026 listing. IMO/MMSI are NOT published in the sources consulted and are left null on purpose — do not invent them. Flags marked provisional come from a secondary RPOA-IUU table and MUST be verified against the official WCPFC list before any operational use. Replace this file with an official WCPFC export via WCPFCSource.from_csv() to get authoritative owner/operator/flag/IMO fields.",
+  "vessels": [
+    {
+      "name": "NEPTUNE",
+      "imo": null,
+      "mmsi": null,
+      "flag": null,
+      "flag_note": "Unknown (2026 list)",
+      "wcpfc_ref": "M-00545",
+      "status": "listed",
+      "listed_year": 2026,
+      "maintain_2027_recommended": true,
+      "notes": "WCPFC record reference M-00545 (this is NOT an IMO number)."
+    },
+    {
+      "name": "FU LIEN No.1",
+      "imo": null,
+      "mmsi": null,
+      "flag": null,
+      "flag_note": "Unknown (2026 list); listed as Georgia-flagged on the 2020 list (provisional, secondary source)",
+      "wcpfc_ref": null,
+      "status": "listed",
+      "listed_year": 2026,
+      "maintain_2027_recommended": true,
+      "notes": ""
+    },
+    {
+      "name": "YU FONG 168",
+      "imo": null,
+      "mmsi": null,
+      "flag": null,
+      "flag_note": "Unknown (2026 list)",
+      "wcpfc_ref": null,
+      "status": "listed",
+      "listed_year": 2026,
+      "maintain_2027_recommended": true,
+      "notes": "Chinese Taipei reported the licence was revoked in 2009 and the vessel deregistered in 2017 (per TCC extract)."
+    },
+    {
+      "name": "KUDA LAUT 03",
+      "imo": null,
+      "mmsi": null,
+      "flag": "PH",
+      "flag_note": "Philippines (provisional, RPOA-IUU secondary source — verify against official WCPFC list)",
+      "wcpfc_ref": null,
+      "status": "listed",
+      "listed_year": 2026,
+      "maintain_2027_recommended": true,
+      "notes": ""
+    }
+  ]
+}
