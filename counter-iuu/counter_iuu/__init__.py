@@ -10,4 +10,4 @@ package for referral to enforcement bodies (RFMOs, flag states, INTERPOL NCBs).
 It does not touch, probe, or interfere with any vessel system.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

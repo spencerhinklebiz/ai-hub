@@ -1,0 +1,16 @@
+{
+  "note": "EXAMPLE / ILLUSTRATIVE zones only. These are NOT authoritative boundaries. Replace with real MPA / EEZ / seasonal-closure geometry from authoritative sources (e.g. Marine Regions marineregions.org for EEZs, Protected Planet protectedplanet.net for MPAs, and the relevant RFMO for seasonal closures) before any operational use. Coordinates are [lon, lat].",
+  "zones": [
+    {
+      "name": "EXAMPLE Equatorial MPA (square)",
+      "kind": "mpa",
+      "polygon": [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]]
+    },
+    {
+      "name": "EXAMPLE Seasonal Closure (bbox, Nov-Feb)",
+      "kind": "closure",
+      "bbox": [150.0, -10.0, 160.0, 0.0],
+      "effective": {"start": "11-01", "end": "02-28"}
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "note": "SYNTHETIC / ILLUSTRATIVE events ONLY — invented to demonstrate the scoring engine end-to-end without a GFW token. These are NOT real observations of any vessel. Never treat a flag produced from this file as a real finding. Loaded only when run.py is given --demo-events.",
+  "by_vessel_name": {
+    "KUDA LAUT 03": [
+      {"type": "encounter", "start": "2026-11-15T04:00:00Z", "lat": 0.2, "lon": 0.3,
+       "meta": {"counterpart": "SYNTHETIC reefer"}},
+      {"type": "fishing", "start": "2026-11-20T09:00:00Z", "lat": 0.5, "lon": 0.5},
+      {"type": "gap", "start": "2026-11-22T00:00:00Z", "end": "2026-11-23T18:00:00Z",
+       "lat": 0.9, "lon": 0.9, "meta": {"hours": 42}}
+    ]
+  }
+}

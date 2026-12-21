@@ -78,6 +78,11 @@ class Vessel:
     individuals: list[Person] = field(default_factory=list)
 
     notes: str = ""
+
+    # --- behavioural scoring (Layer C), populated by scoring.py ---
+    risk_score: int = 0
+    flags: list[str] = field(default_factory=list)
+
     provenance: dict[str, str] = field(default_factory=dict)
 
     # ------------------------------------------------------------------
@@ -95,6 +100,7 @@ class Vessel:
         d = asdict(self)
         d.pop("individuals", None)
         d.pop("provenance", None)
+        d["flags"] = ";".join(self.flags)
         return d
 
 

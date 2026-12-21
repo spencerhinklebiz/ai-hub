@@ -21,7 +21,7 @@ Scoped to **WCPFC** (Western & Central Pacific) first.
 | **A — Blacklists** | Who is already IUU-listed? | ✅ working (WCPFC seed; drop-in CSV for authoritative fields) |
 | **Ownership** | Who controls the vessels? | ✅ interfaces + publish/protect split; enrichment stubbed pending credentials |
 | **B — Positions** | Where are they? | ⏳ Global Fishing Watch, activates when `GFW_API_TOKEN` is set |
-| **C — Behaviour** | Which act like offenders? | ⏳ GFW events (fishing / port / encounters), same gate |
+| **C — Behaviour** | Which act like offenders? | ✅ scoring engine built + unit-tested; needs GFW events (token) for live data |
 
 ## Run it
 
@@ -33,6 +33,8 @@ cd counter-iuu
 python3 run.py build --no-gfw          # blacklist + ownership only (no token)
 python3 run.py build                   # also runs GFW if GFW_API_TOKEN is set
 python3 run.py build --days 180        # GFW event look-back window
+python3 run.py build --demo-events     # score SYNTHETIC demo events to see the engine
+python3 -m unittest discover -t . -s tests -v   # run the scoring tests
 ```
 
 Outputs land in `build/`:
@@ -40,7 +42,27 @@ Outputs land in `build/`:
 - `wcpfc_vessels.json` / `.csv` — full normalized, de-duplicated vessel table
 - `public_network_report.csv` — **publishable**: vessel + company/entity ownership only
 - `restricted_annex.csv` — **restricted**: individual identities, enforcement-only
+- `watchlist_ranked.csv` — vessels ranked by behavioural risk (Layer C)
+- `watchlist_evidence.json` — the evidenced flags behind each ranked vessel
 - `summary.json` — run summary
+
+## Behavioural scoring (Layer C)
+
+`counter_iuu/scoring.py` turns movement into weighted, **evidenced** flags:
+
+- `TRANSSHIPMENT` — at-sea encounter/transshipment (catch laundering)
+- `CLOSED_ZONE_FISHING` — apparent fishing inside an MPA / closure / foreign EEZ
+- `AIS_GAP_NEAR_ZONE` / `AIS_GAP` — transponder "going dark" (worse near a sensitive zone)
+- `LOITERING`
+
+Zones are config, not code: see `data/zones_example.json` (bbox or polygon, optional
+seasonal window). **These are illustrative placeholders** — replace with authoritative
+boundaries (Marine Regions for EEZs, Protected Planet for MPAs, the RFMO for closures).
+Every flag carries its own evidence (time, location, zone) so a human can verify it.
+
+> **Synthetic-data guardrail.** `data/demo_events.json` is invented, for demonstration
+> only, and loads *only* with `--demo-events`. A normal run pulls events solely from GFW;
+> with no token it produces **zero** flags rather than anything fabricated.
 
 ## The publish-vs-protect rule (enforced in code)
 
@@ -88,5 +110,6 @@ vessels = WCPFCSource.from_csv("official_wcpfc_list.csv")
 1. Get a free (non-commercial) GFW API token → set `GFW_API_TOKEN` → Layers B+C activate.
 2. Replace the seed with the official WCPFC export for authoritative identity fields.
 3. Wire real ownership enrichment (Equasis/GISIS/registries) behind the existing interfaces.
-4. Add behavioural scoring (AIS gaps near MPAs/EEZs, transshipment, closed-zone fishing).
+4. ~~Behavioural scoring~~ ✅ done (`scoring.py`). Next: load **real** MPA/EEZ/closure
+   boundaries in place of the example zones.
 5. Expand to other RFMOs (ICCAT, CCAMLR, IOTC) by adding sources under `counter_iuu/sources/`.

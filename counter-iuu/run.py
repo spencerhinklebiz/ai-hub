@@ -20,10 +20,13 @@ def main() -> None:
     b.add_argument("--region", default="WCPFC")
     b.add_argument("--no-gfw", action="store_true", help="skip Global Fishing Watch")
     b.add_argument("--days", type=int, default=90, help="GFW event look-back (days)")
+    b.add_argument("--demo-events", action="store_true",
+                   help="score SYNTHETIC demo events to show the engine (not real data)")
     args = ap.parse_args()
 
     if args.cmd == "build":
-        summary = run(region=args.region, with_gfw=not args.no_gfw, days=args.days)
+        summary = run(region=args.region, with_gfw=not args.no_gfw, days=args.days,
+                      demo_events=args.demo_events)
         print(json.dumps(summary, indent=2))
 
 
