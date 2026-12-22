@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ISV Surround</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="brand">ISV Surround <span id="version"></span></div>
+  <div class="tempo">
+    <span id="bpm">---</span><span class="unit">BPM</span>
+    <span class="dots"><i></i><i></i><i></i><i></i></span>
+    <select id="tempoSource" title="Where the tempo comes from">
+      <option value="auto">Auto</option><option value="manual">Manual / tap</option>
+      <option value="midi">MIDI clock</option><option value="osc">OSC beats</option>
+    </select>
+    <button id="tap">Tap</button>
+    <button id="downbeat" title="Make the current beat beat 1 of the bar">Set beat 1</button>
+  </div>
+  <div class="health"><span id="conn" class="bad">Offline</span> <span id="cpu"></span> <span id="lat"></span></div>
+</header>
+<nav>
+  <button data-tab="perform" class="on">Perform</button>
+  <button data-tab="effects">Effects</button>
+  <button data-tab="rig">Rig</button>
+  <button data-tab="lights">Light sync</button>
+</nav>
+
+<main>
+<section id="perform" class="tab on">
+  <div class="perform">
+    <div class="mapwrap">
+      <canvas id="room"></canvas>
+      <div class="maphint">Drag on the map to place the Drag Pad sound. Front (stage) is at the top.</div>
+    </div>
+    <div id="cards" class="cards"></div>
+  </div>
+  <div id="ticker" class="ticker"></div>
+</section>
+
+<section id="effects" class="tab">
+  <div id="panels" class="panels"></div>
+</section>
+
+<section id="rig" class="tab">
+  <div class="rig">
+    <div class="mapwrap">
+      <canvas id="rigmap"></canvas>
+      <div class="maphint">Drag speakers to where they stand. Grid lines are 1 m apart. Front (stage) is at the top.</div>
+      <div class="row">
+        <label>Low-end check at <select id="lfFreq"><option>40</option><option>50</option><option selected>63</option><option>80</option><option>100</option></select> Hz</label>
+        <button id="lfBtn">Show where the low end cancels</button>
+        <button id="lfClear">Hide</button>
+      </div>
+      <div id="lfReport" class="note"></div>
+    </div>
+    <div class="rigside">
+      <h3>Room settings</h3>
+      <div id="globals" class="form"></div>
+      <h3>Selected speaker</h3>
+      <div id="spkForm" class="form"><p class="note">Click a speaker on the map.</p></div>
+      <div class="row">
+        <button id="addSpk">Add speaker</button>
+        <button id="delSpk">Remove selected</button>
+      </div>
+      <h3>Delays and levels</h3>
+      <table id="alignTable"></table>
+      <div class="row">
+        <button id="saveLayout" class="primary">Save and use this layout</button>
+        <button id="downloadLayout">Download layout</button>
+        <label class="file">Load layout<input type="file" id="uploadLayout" accept=".json"></label>
+      </div>
+      <h3>Auto-align with a mic</h3>
+      <p class="note">Put a measurement mic in the middle of the crowd area, on input <span id="micIn">5</span>.
+        Each speaker plays a short sweep in turn. Keep the room quiet for about <span id="alignSecs">20</span> seconds.</p>
+      <div class="row"><button id="alignStart">Start measuring</button><span id="alignStatus" class="note"></span></div>
+      <table id="alignResults"></table>
+      <div class="row"><button id="alignApply" disabled>Use these trims</button></div>
+    </div>
+  </div>
+</section>
+
+<section id="lights" class="tab">
+  <div class="lights">
+    <div>
+      <h3>Send to</h3>
+      <div id="targets"></div>
+      <div class="row"><button id="addTarget">Add target</button><button id="lightTest">Send a test beat and drop</button></div>
+      <h3>Ports</h3>
+      <div class="form" id="lightForm"></div>
+      <h3>Automatic moves</h3>
+      <div class="form" id="autoForm"></div>
+      <div class="row"><button id="saveLights" class="primary">Save light sync settings</button></div>
+      <div id="lightStatus" class="note"></div>
+    </div>
+    <div>
+      <h3>What gets sent</h3>
+      <pre class="ref">OSC out
+/isv/surround/beat      beat-in-bar (1-4), beat number, BPM
+/isv/surround/drop
+/isv/surround/breakdown
+/isv/surround/chase     step, speaker index, speaker id, x, y
+/isv/surround/fx        effect name, state
+/isv/surround/object    name, x, y (-1 to 1), level
+
+OSC in (listen port)
+/isv/surround/beat [beat-in-bar] [BPM]
+/isv/surround/bpm BPM
+/isv/surround/tap
+/isv/surround/downbeat
+/isv/surround/drop
+/isv/surround/trigger "flyby.fire" | "reverb.throw" | "reverb.grow"
+/isv/surround/set "orbit.feedback" 0.7
+
+MIDI out (channel 1)
+36 beat 1   37 other beats   38 drop   39 breakdown
+48 + speaker index = chase step
+60 fly-by  61 throw  62 grow
+
+MIDI in
+Clock and start, for tempo
+Notes 60 fly-by, 61 throw, 62 grow, 63 freeze,
+      64 tap, 65 set beat 1, 66 drop, 67 chase on/off
+CC 20-28 effect levels, in the order of the Effects tab</pre>
+      <h3>Recent</h3>
+      <div id="log" class="log"></div>
+    </div>
+  </div>
+</section>
+</main>
+<script src="rig.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
