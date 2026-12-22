@@ -20,6 +20,8 @@ ONSET_LAG = -0.009     # s: the onset curve marks a kick this much before it lan
 WIN = 2048
 LOW_BAND = (30.0, 150.0)
 HIGH_BAND = (4000.0, 16000.0)
+SEMI_LOW = 415.3       # G#4: semitone levels start here (kick and bass stay out of a song's fingerprint)
+SEMI_BANDS = 40        # ... and run up to B7
 
 
 @dataclass
@@ -33,6 +35,7 @@ class Frame:
     low_share: float = 0.0      # share of the frame's power in the kick band (kicks are mostly low end)
     chroma: np.ndarray | None = None  # 12 pitch classes, for chord changes (where bars start)
     bands: np.ndarray | None = None   # 8 coarse log bands: the overall sound (for telling songs apart)
+    semis: np.ndarray | None = None   # level of each semitone (log10): recognising songs you've studied
 
 
 class FeatureExtractor:
@@ -46,9 +49,25 @@ class FeatureExtractor:
         self.tonal = np.flatnonzero(tonal)
         self.pc = (np.round(12 * np.log2(freqs[tonal] / 440.0)).astype(int)) % 12
         self.band_idx = np.searchsorted(freqs, np.geomspace(40.0, 12000.0, 9))
+        self._semi_weights(freqs)
         self.buf = np.zeros(0, dtype=np.float32)
         self.buf_t = None            # time of buf[0]
         self.prev_log = None
+
+    def _semi_weights(self, freqs: np.ndarray) -> None:
+        """How much of each FFT bin falls in each semitone: shares of a bin, not whole bins, so a
+        44.1 kHz file and a 48 kHz interface measure the same thing."""
+        half = (freqs[1] - freqs[0]) / 2
+        edges = SEMI_LOW * 2 ** ((np.arange(SEMI_BANDS + 1) - 0.5) / 12)
+        self.semi_bins = slice(int(np.searchsorted(freqs, edges[0] - half)),
+                               int(np.searchsorted(freqs, edges[-1] + half)) + 1)
+        f = freqs[self.semi_bins][:, None]
+        share = np.minimum(f + half, edges[1:]) - np.maximum(f - half, edges[:-1])
+        self.semi_w = (np.maximum(share, 0) / np.diff(edges)).astype(np.float32)
+
+    def semitones(self, power: np.ndarray) -> np.ndarray:
+        """Level of each semitone band, for one frame's power spectrum or a stack of them."""
+        return np.log10(power[..., self.semi_bins] @ self.semi_w + 1e-9)
 
     def feed(self, samples: np.ndarray, t0: float) -> list[Frame]:
         if samples.ndim > 1:
@@ -81,6 +100,7 @@ class FeatureExtractor:
                 low_share=lo_p / (float(p[1:].sum()) + eps),
                 chroma=chroma,
                 bands=bands,
+                semis=self.semitones(p),
             ))
             self.buf = self.buf[HOP:]
             self.buf_t += HOP / self.sr
@@ -150,70 +170,68 @@ def disambiguate_tempo(bpm: float, low_pow: np.ndarray | None, fps: float,
     return best
 
 
-def estimate_tempo(env: np.ndarray, fps: float, center_bpm: float = 128.0,
-                   lo: float = 70.0, hi: float = 185.0) -> tuple[float, float]:
-    """Tempo (bpm) and a 0..1 confidence from an onset envelope."""
-    if len(env) < fps * 3:
-        return 0.0, 0.0
+def tempo_curve(env: np.ndarray, fps: float, lo: float = 70.0, hi: float = 185.0) -> tuple[np.ndarray, np.ndarray]:
+    """How well every tempo from lo to hi repeats in an onset envelope: (bpms, score)."""
+    bpms = np.arange(lo, hi, 0.05)
+    score = np.zeros_like(bpms)
     x = env - env.mean()
     n = len(x)
     spec = np.fft.rfft(x, 2 * n)
     ac = np.fft.irfft(spec * np.conj(spec))[:n]
     if ac[0] <= 0:
-        return 0.0, 0.0
+        return bpms, score
     ac = ac / ac[0]
-    bpms = np.arange(lo, hi, 0.05)
     lags = 60.0 * fps / bpms
-    score = np.zeros_like(bpms)
     for k, w in ((1, 1.0), (2, 0.7), (4, 0.7), (8, 0.5)):
         if (lags * k).max() < n - 1:
             score += w * _interp(ac, lags * k)
-    prior = np.exp(-0.5 * (np.log2(bpms / center_bpm) / 0.45) ** 2)
-    total = score * prior
-    i = int(np.argmax(total))
-    best = float(bpms[i])
-    conf = float(max(0.0, min(1.0, score[i] / 3.0)))
-    return best, conf
+    return bpms, score
 
 
-def _kick_power(low_pow: np.ndarray, idx: np.ndarray) -> float:
-    """Mean of the strongest low-band power just after each position (where a kick peaks)."""
-    n = len(low_pow)
-    tot, cnt = 0.0, 0
-    for i in idx:
-        a = int(round(i))
-        if 0 <= a < n:
-            tot += float(low_pow[a:min(n, a + 4)].max())
-            cnt += 1
-    return tot / max(cnt, 1)
+def tempo_prior(bpms: np.ndarray, center_bpm: float) -> np.ndarray:
+    return np.exp(-0.5 * (np.log2(bpms / center_bpm) / 0.45) ** 2)
 
 
-def resolve_offbeat(low_pow: np.ndarray, positions: np.ndarray, period: float) -> bool:
-    """True if the half-beat-shifted grid hits harder in the low end (we locked to the offbeat)."""
-    half = positions + period / 2
-    half = half[(half >= 0) & (half < len(low_pow))]
-    on = positions[(positions >= 0) & (positions < len(low_pow))]
-    if len(on) < 2 or len(half) < 2:
-        return False
-    k_half, k_on = _kick_power(low_pow, half), _kick_power(low_pow, on)
-    if max(k_half, k_on) < 4 * float(np.median(low_pow)):
-        return False        # no kick to go by (intro, breakdown): trust the comb
-    return k_half > 1.25 * k_on
+def estimate_tempo(env: np.ndarray, fps: float, center_bpm: float = 128.0,
+                   lo: float = 70.0, hi: float = 185.0) -> tuple[float, float]:
+    """Tempo (bpm) and a 0..1 confidence from an onset envelope."""
+    if len(env) < fps * 3:
+        return 0.0, 0.0
+    bpms, score = tempo_curve(env, fps, lo, hi)
+    if not score.any():
+        return 0.0, 0.0
+    i = int(np.argmax(score * tempo_prior(bpms, center_bpm)))
+    return float(bpms[i]), float(max(0.0, min(1.0, score[i] / 3.0)))
 
 
-def best_kick_shift(low_pow: np.ndarray, positions: np.ndarray, period: float) -> float:
+def _kick_at(low_pow: np.ndarray, idx: np.ndarray, env: np.ndarray | None = None) -> float:
+    """How much it sounds like a kick lands at these positions: the low end jumps up right there,
+    on a clear hit. (How LOUD the low end is just after says less: a long, boomy kick is loudest
+    a good 16th after it lands.)"""
+    a = np.round(np.asarray(idx)).astype(int)
+    a = a[(a >= 0) & (a < len(low_pow))]
+    if len(a) < 2:
+        return 0.0
+    lp = np.pad(low_pow, (3, 6), mode="edge")
+    after = np.max([lp[a + 3 + k] for k in range(6)], axis=0)
+    before = np.mean([lp[a + k] for k in range(3)], axis=0)
+    jump = float(np.maximum(after - before, 0.0).mean())
+    if env is None:
+        return jump
+    e = np.pad(env, 1, mode="edge")
+    return jump * float(np.max([e[a + k] for k in range(3)], axis=0).mean())
+
+
+def best_kick_shift(low_pow: np.ndarray, positions: np.ndarray, period: float,
+                    env: np.ndarray | None = None) -> float:
     """How far (in frames, later) the grid should move so beats sit on the kick: checks every
     16th of the beat, because hats, rimshots and rolling bass can pull the comb a 16th or 8th off."""
-    def at(shift):
-        p = positions + shift
-        p = p[(p >= 0) & (p < len(low_pow))]
-        return _kick_power(low_pow, p) if len(p) >= 2 else 0.0
-    here = at(0.0)
-    cands = {q * period / 4: at(q * period / 4) for q in (1, 2, 3)}
-    shift, best = max(cands.items(), key=lambda kv: kv[1])
-    if max(best, here) < 4 * float(np.median(low_pow)):
+    if float(np.max(low_pow, initial=0.0)) < 4 * float(np.median(low_pow)):
         return 0.0        # no kick to go by (intro, breakdown): trust the comb
-    return shift if best > 1.25 * here else 0.0
+    here = _kick_at(low_pow, positions, env)
+    cands = {q * period / 4: _kick_at(low_pow, np.asarray(positions) + q * period / 4, env) for q in (1, 2, 3)}
+    shift, best = max(cands.items(), key=lambda kv: kv[1])
+    return shift if best > 1.25 * here and best > 0 else 0.0
 
 
 def estimate_phase(env: np.ndarray, fps: float, bpm: float, t_last: float,
@@ -232,7 +250,7 @@ def estimate_phase(env: np.ndarray, fps: float, bpm: float, t_last: float,
     ph = phases[j]
     if low_pow is not None:
         pos = (n - 1) - ph - k * period
-        ph = (ph - best_kick_shift(low_pow, pos[::-1], period)) % period
+        ph = (ph - best_kick_shift(low_pow, pos[::-1], period, env)) % period
     return t_last - ph / fps, conf
 
 
@@ -274,6 +292,7 @@ class StructureState:
     key: str = ""                     # the current song's key, e.g. "A min"
     change_score: float = 0.0         # how far the music has drifted from this song (4+ = new song)
     winding_down: bool = False        # late in the song and thinning out / fading: the outro, kick or not
+    track: dict | None = None         # a song from your library recognised: its layout and where we are in it
     events: list = field(default_factory=list)
 
 
@@ -289,6 +308,9 @@ class StructureTracker:
         self._bars: deque[BarStats] = deque(maxlen=128)
         self._recent_frames: deque[Frame] = deque(maxlen=400)
         self.songs = SongTracker(clock.phrase_bars)
+        self.bar_log: list = []                      # (bar, low, high, rms, harmony, kick) for every bar heard
+        self._song_i = 0                             # where the current song starts in bar_log
+        self.library = None                          # a Library: recognises songs you've studied
         self._bar_chroma: list = []
         self._down_acc = np.zeros(ACC)
         self._phrase_acc = np.zeros(32)
@@ -333,6 +355,10 @@ class StructureTracker:
         """A new song: forget the last one's bars, kick level, downbeat and phrase evidence."""
         self._bars.clear()
         self._beats.clear()
+        self._song_i = len(self.bar_log)
+        self.state.track = None
+        if self.library is not None:
+            self.library.forget()
         self._down_acc[:] = 0
         self._phrase_acc[:] = 0
         self._chroma_hist.clear()
@@ -722,7 +748,21 @@ class StructureTracker:
             rhythm[steps + k] += max(f.flux - f.low_flux, 0.0) / 50.0
         bands = [f.bands for f in fr if f.bands is not None]
         sound = (np.mean(bands, axis=0) - np.mean(bands)) if bands else None
+        self.bar_log.append((bar, bs.low_db, bs.high_db, bs.rms_db, harmony, bs.kick))
+        if len(self.bar_log) > 6000:
+            cut = len(self.bar_log) - 4000
+            del self.bar_log[:cut]
+            self._song_i = max(0, self._song_i - cut)
         began = self.songs.on_bar(bar, harmony, rhythm, sound, bs.kick, c.phrase_offset)
+        if began is not None:
+            # a new song came in under the old one: it owns the bars from where it began
+            self._song_i = next((i for i in range(len(self.bar_log) - 1, -1, -1)
+                                 if self.bar_log[i][0] < began), -1) + 1
+            s.track = None
+            if self.library is not None:
+                self.library.forget()
+        if self.library is not None:
+            s.track = self.library.follow(self.bar_log[self._song_i:], self.clock.bpm, bar)
         key, conf = self.songs.key()
         s.key = key if conf > 0.2 else s.key
         s.change_score = self.songs.score
@@ -1094,6 +1134,7 @@ class TrackAnalysis:
     drops: list[int]                         # beat indices
     events: list
     songs: list[int] = field(default_factory=list)   # bars where a new song began (blends included)
+    bar_log: list = field(default_factory=list)      # per-bar sound, as the live tracker hears it
 
 
 def analyze_track(samples: np.ndarray, sr: int, center_bpm: float = 128.0,
@@ -1123,7 +1164,7 @@ def analyze_track(samples: np.ndarray, sr: int, center_bpm: float = 128.0,
     scores = _interp(env, idx.ravel()).reshape(idx.shape).sum(axis=1)
     ph = phases[int(np.argmax(scores))]
     low_pow = 10 ** (np.array([f.low_db for f in frames]) / 10)
-    ph = (ph + best_kick_shift(low_pow, ph + k * period, period)) % period
+    ph = (ph + best_kick_shift(low_pow, ph + k * period, period, env)) % period
     t0 = frames[0].t if frames else 0.0
     first_beat = t0 + ph / fps
     clock = BeatClock(bpm=bpm, anchor=first_beat, phrase_bars=phrase_bars)
@@ -1149,7 +1190,7 @@ def analyze_track(samples: np.ndarray, sr: int, center_bpm: float = 128.0,
     drops = [e[1] for e in events if e[0] == "drop" and e[1] not in cancelled]
     return TrackAnalysis(bpm=bpm, first_beat=first_beat, duration=len(samples) / sr,
                          clock=clock, bars=list(st._bars), sections=sections,
-                         drops=drops, events=events, songs=songs)
+                         drops=drops, events=events, songs=songs, bar_log=list(st.bar_log))
 
 
 def _refine_bpm(env: np.ndarray, fps: float, bpm: float) -> float:
